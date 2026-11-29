@@ -35,3 +35,11 @@ Deno.test("celular fora da equipe ou curto demais não libera", () => {
   assertEquals(findTeamMemberByPhone(team, "16991112222"), null);
   assertEquals(findTeamMemberByPhone(team, "1531"), null);
 });
+
+Deno.test("Marcelo Cestari operacional é reconhecido pelo telefone informado", () => {
+  const members = [{ id: "marcelo-cestari", whatsapp_number: "5516981372000", role: "operacao" }];
+  assertEquals(findTeamMemberByPhone(members, "+55 16 98137-2000")?.id, "marcelo-cestari");
+  assertEquals(findTeamMemberByPhone(members, "16981372000")?.id, "marcelo-cestari");
+  assertEquals(findTeamMemberByPhone(members, "551681372000")?.id, "marcelo-cestari");
+  assertEquals(findTeamMemberByPhone(members, "5511981372000"), null);
+});
