@@ -891,6 +891,8 @@ Deno.serve(async (req) => {
         status: "assinado",
         signed_at: signedAt,
         signed_user_agent: req.headers.get("user-agent") ?? null,
+        // trigger fn_kol_validate_status exige signed_ip; "unknown" evita travar a assinatura se o header faltar
+        signed_ip: (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "unknown",
         accepted_text_hash: textHash,
         accepted_phone_last10: phoneDigits.slice(-10) || null,
         acceptance_method: "portal_assinatura_digital",
