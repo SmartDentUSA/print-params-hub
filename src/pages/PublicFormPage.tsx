@@ -1463,7 +1463,8 @@ export default function PublicFormPage() {
               </div>
             )}
 
-            {kolCoupons && kolCoupons.coupons.length > 0 && (
+            {/* Cupons KOL ocultos: não estão ativos para o cliente. Remover o `false &&` para reativar. */}
+            {false && kolCoupons && kolCoupons.coupons.length > 0 && (
               <div className="rounded-lg border bg-card p-4 space-y-3">
                 <p className="text-sm text-muted-foreground">
                   Para descontos exclusivos na loja online referentes à parceria com{" "}
