@@ -76,7 +76,7 @@ export const sidebarGroups: SidebarGroupDef[] = [
       { id: "so-copilot", title: "🤖 Copilot", icon: Cpu },
       { id: "so-rayshape", title: "Rayshape", icon: Printer },
       { id: "so-stripe", title: "Stripe / Pagamentos", icon: CreditCard },
-      { id: "so-cursos", title: "Cursos", icon: GraduationCap },
+      { id: "so-cursos", title: "Profissionais", icon: GraduationCap },
     ],
   },
   {

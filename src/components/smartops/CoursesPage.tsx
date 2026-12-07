@@ -299,8 +299,8 @@ export default function CoursesPage() {
         <div className="flex items-center gap-3">
           <GraduationCap className="w-6 h-6 text-primary" />
           <div>
-            <h2 className="text-2xl font-semibold">Cursos</h2>
-            <p className="text-sm text-muted-foreground">KOLs cadastrados e cursos</p>
+            <h2 className="text-2xl font-semibold">Profissionais</h2>
+            <p className="text-sm text-muted-foreground">Profissionais parceiros e cursos</p>
           </div>
         </div>
         <div className="flex items-center gap-2">

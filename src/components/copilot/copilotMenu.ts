@@ -178,7 +178,7 @@ export const SECTION_SUBTABS: Record<string, CopilotSubtab[]> = {
   ],
   "so-rayshape": one("Rayshape", "Painel Rayshape."),
   "so-stripe": one("Stripe / Pagamentos", "Pagamentos via Stripe."),
-  "so-cursos": one("Cursos", "Cursos de profissionais parceiros."),
+  "so-cursos": one("Profissionais", "Profissionais parceiros e seus cursos."),
   // Ferramentas
   tools: one("Ferramentas", "Ferramentas de conteúdo e exportação."),
   "pandavideo-test": one("PandaVideo", "Vídeos do PandaVideo."),
