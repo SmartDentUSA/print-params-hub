@@ -1,0 +1,2 @@
+# Context rules
+- Visitor language is resolved once in `LanguageContext` (saved manual choice > language of the URL > country from the country-only `api/geo` endpoint on the www host > browser > pt; rule in `src/lib/geoLanguage.ts`); only Portuguese Knowledge Base addresses redirect to the visitor's language, and crawlers, link previews and the SEO snapshot always get the URL's language, so hreflang/SEO stay intact and no IP is stored.
