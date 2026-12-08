@@ -80,11 +80,15 @@ Deno.serve(async (req) => {
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return json({ error: "Acesso não autorizado" }, 401);
-  if (token !== serviceKey && !isServiceToken(token)) {
+  let authorized = token === serviceKey || isServiceToken(token);
+  let signedIn = false;
+  if (!authorized) {
     const { data: u } = await admin.auth.getUser(token);
-    if (!u?.user) return json({ error: "Acesso não autorizado" }, 401);
-    const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });
-    if (isAdmin !== true) return json({ error: "Apenas administradores podem traduzir landing pages" }, 403);
+    if (u?.user) {
+      signedIn = true;
+      const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });
+      authorized = isAdmin === true;
+    }
   }
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -97,6 +101,13 @@ Deno.serve(async (req) => {
     .eq("id", landing_page_id)
     .maybeSingle();
   if (error) return json({ error: "Não foi possível ler a landing page" }, 500);
+  if (!authorized) {
+    // Tradução inicial em lote: a marca `_pending` recente só pode ser gravada pelo banco (visitantes não escrevem
+    // nesta tabela) e vale como autorização única para traduzir exatamente esta página, sem refazer o que já existe.
+    const pendingAt = Date.parse(String((row?.content_i18n as Record<string, unknown> | null)?._pending ?? ""));
+    const fresh = Number.isFinite(pendingAt) && Date.now() - pendingAt < 15 * 60_000;
+    if (!fresh || force) return json({ error: signedIn ? "Apenas administradores podem traduzir landing pages" : "Acesso não autorizado" }, signedIn ? 403 : 401);
+  }
   if (!row) return json({ error: "Landing page não encontrada" }, 404);
   if (!row.content || !(row.content as Record<string, unknown>).hero) {
     return json({ error: "Esta landing não tem textos estruturados para traduzir" }, 422);
