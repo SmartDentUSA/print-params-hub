@@ -1964,6 +1964,214 @@ export type Database = {
           },
         ]
       }
+      cad_credit_ledger: {
+        Row: {
+          brl_value: number | null
+          cad_request_id: string | null
+          created_at: string
+          created_by: string | null
+          credits: number
+          description: string | null
+          expires_at: string | null
+          id: string
+          kind: string
+          lead_id: string
+          reference: string | null
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          brl_value?: number | null
+          cad_request_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          credits: number
+          description?: string | null
+          expires_at?: string | null
+          id?: string
+          kind: string
+          lead_id: string
+          reference?: string | null
+          source?: string
+        }
+        Update: {
+          brl_value?: number | null
+          cad_request_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          credits?: number
+          description?: string | null
+          expires_at?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string
+          reference?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cad_credit_ledger_cad_request_id_fkey"
+            columns: ["cad_request_id"]
+            isOneToOne: false
+            referencedRelation: "cad_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cad_price_table: {
         Row: {
           cadista_id: string | null
@@ -11685,6 +11893,228 @@ export type Database = {
           timestamp?: string
         }
         Relationships: []
+      }
+      lead_equipment_units: {
+        Row: {
+          activation_date: string | null
+          brand: string | null
+          created_at: string
+          deal_id: string | null
+          equipment_type: string
+          id: string
+          lead_id: string
+          model: string
+          nfe_number: string | null
+          notes: string | null
+          origin: string
+          purchase_date: string | null
+          serial_number: string | null
+          serial_registered_at: string | null
+          serial_registered_by: string | null
+          source: string
+          status: string
+          unit_seq: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          activation_date?: string | null
+          brand?: string | null
+          created_at?: string
+          deal_id?: string | null
+          equipment_type: string
+          id?: string
+          lead_id: string
+          model: string
+          nfe_number?: string | null
+          notes?: string | null
+          origin?: string
+          purchase_date?: string | null
+          serial_number?: string | null
+          serial_registered_at?: string | null
+          serial_registered_by?: string | null
+          source?: string
+          status?: string
+          unit_seq?: number
+          updated_at?: string
+        }
+        Update: {
+          activation_date?: string | null
+          brand?: string | null
+          created_at?: string
+          deal_id?: string | null
+          equipment_type?: string
+          id?: string
+          lead_id?: string
+          model?: string
+          nfe_number?: string | null
+          notes?: string | null
+          origin?: string
+          purchase_date?: string | null
+          serial_number?: string | null
+          serial_registered_at?: string | null
+          serial_registered_by?: string | null
+          source?: string
+          status?: string
+          unit_seq?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_equipment_units_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       lead_form_submissions: {
         Row: {
@@ -35061,6 +35491,173 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      v_cad_credit_balance: {
+        Row: {
+          balance: number | null
+          last_movement: string | null
+          lead_id: string | null
+          next_expiry: string | null
+          total_granted: number | null
+          total_spent: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_credit_ledger_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       v_classifieds_public: {
         Row: {
           category: string | null
@@ -40266,6 +40863,11 @@ export type Database = {
         Args: { p_lead_id: string }
         Returns: undefined
       }
+      fn_equipment_brand: { Args: { p_name: string }; Returns: string }
+      fn_equipment_type: {
+        Args: { p_cat: string; p_name: string }
+        Returns: string
+      }
       fn_event_campaign_metrics: {
         Args: { p_event_id?: string }
         Returns: {
@@ -40813,6 +41415,10 @@ export type Database = {
           sequence_id: string
           was_active: boolean
         }[]
+      }
+      fn_merge_flat_equipment: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       fn_merge_lead_into: {
         Args: { p_canon: string; p_dup: string }
@@ -41561,6 +42167,7 @@ export type Database = {
         }[]
       }
       get_copilot_brain: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_ficha_extras: { Args: { p_lead_id?: string }; Returns: Json }
       get_leads_for_opportunity_engine: {
         Args: { p_cols?: string; p_cutoff: string; p_limit?: number }
         Returns: {
@@ -42252,6 +42859,19 @@ export type Database = {
         Returns: Database["public"]["Enums"]["app_role"]
       }
       get_vault_secret: { Args: { p_name: string }; Returns: string }
+      grant_cad_credits: {
+        Args: {
+          p_brl_value?: number
+          p_credits: number
+          p_description?: string
+          p_expires_at?: string
+          p_kind?: string
+          p_lead_id: string
+          p_reference?: string
+          p_source?: string
+        }
+        Returns: string
+      }
       has_panel_access: { Args: { user_id: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -42384,6 +43004,7 @@ export type Database = {
         Args: { p_lead_id: string; p_new_tags: string[] }
         Returns: undefined
       }
+      my_lead_id: { Args: Record<PropertyKey, never>; Returns: string }
       normalize_name_for_compare: { Args: { n: string }; Returns: string }
       normalize_text: { Args: { text_input: string }; Returns: string }
       painel_atividades_refresh: {
@@ -42549,6 +43170,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      register_equipment_serial: {
+        Args: { p_serial: string; p_unit_id: string }
+        Returns: Json
+      }
       release_cognitive_analysis_lock: {
         Args: { target_lead_id: string }
         Returns: boolean
@@ -42643,9 +43268,22 @@ export type Database = {
           value: string
         }[]
       }
+      spend_cad_credits: {
+        Args: {
+          p_credits: number
+          p_description?: string
+          p_lead_id: string
+          p_request_id?: string
+        }
+        Returns: number
+      }
       suggest_training_post_slot: {
         Args: { _format?: string; _platform: string; _window_days?: number }
         Returns: Json
+      }
+      sync_equipment_units_from_deals: {
+        Args: { p_since?: string }
+        Returns: number
       }
       try_acquire_briefing_lock: {
         Args: { p_lead_id: string }
