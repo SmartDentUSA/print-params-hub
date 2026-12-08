@@ -17,7 +17,12 @@ function formatPhone(v: string) {
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 
-export default function ClientLogin() {
+interface ClientLoginProps {
+  embedded?: boolean;
+  onSuccess?: () => void;
+}
+
+export default function ClientLogin({ embedded = false, onSuccess }: ClientLoginProps = {}) {
   const { token } = useParams<{ token?: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -43,7 +48,8 @@ export default function ClientLogin() {
     } catch {
       /* ignore */
     }
-    navigate(nextPath, { replace: true });
+    onSuccess?.();
+    if (!embedded) navigate(nextPath, { replace: true });
   };
 
   useEffect(() => {
@@ -123,7 +129,7 @@ export default function ClientLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-surface flex items-center justify-center p-4">
+    <div className={embedded ? "flex justify-center" : "min-h-screen bg-gradient-surface flex items-center justify-center p-4"}>
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
           <div className="flex justify-center mb-4">

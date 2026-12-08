@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import UsadosDetail from '@/pages/UsadosDetail';
+import UsadosMeusAnuncios from '@/pages/UsadosMeusAnuncios';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,8 @@ export default function KbTabClassificados() {
   const [uf, setUf] = useState(ALL);
   const [order, setOrder] = useState('recent');
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
   const filtersKey = useMemo(
@@ -80,13 +82,31 @@ export default function KbTabClassificados() {
   }
 
   useEffect(() => {
-    if (selectedSlug) detailRef.current?.scrollIntoView({ block: 'start' });
-  }, [selectedSlug]);
+    if (selectedSlug || accountOpen) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [selectedSlug, accountOpen]);
+
+  if (accountOpen) {
+    return (
+      <div ref={detailRef} className="kb-tab-classificados mx-auto w-full max-w-6xl">
+        <UsadosMeusAnuncios
+          embedded
+          initialEditId={editId}
+          onBack={() => { setAccountOpen(false); setEditId(null); }}
+          onOpenListing={(slug) => { setAccountOpen(false); setEditId(null); setSelectedSlug(slug); }}
+        />
+      </div>
+    );
+  }
 
   if (selectedSlug) {
     return (
       <div ref={detailRef} className="kb-tab-classificados mx-auto w-full max-w-6xl">
-        <UsadosDetail slug={selectedSlug} embedded onBack={() => setSelectedSlug(null)} />
+        <UsadosDetail
+          slug={selectedSlug}
+          embedded
+          onBack={() => setSelectedSlug(null)}
+          onEdit={(id) => { setSelectedSlug(null); setEditId(id); setAccountOpen(true); }}
+        />
       </div>
     );
   }
@@ -98,10 +118,8 @@ export default function KbTabClassificados() {
           Scanners, impressoras 3D e fresadoras negociados diretamente entre profissionais.
           Anunciar é gratuito — clientes Smart Dent publicam na hora.
         </p>
-        <Button asChild className="shrink-0">
-          <Link to="/usados/meus-anuncios">
-            <PlusCircle className="mr-2 h-4 w-4" /> Anunciar meu equipamento
-          </Link>
+        <Button className="shrink-0" onClick={() => { setEditId(null); setAccountOpen(true); }}>
+          <PlusCircle className="mr-2 h-4 w-4" /> Anunciar meu equipamento
         </Button>
       </div>
 

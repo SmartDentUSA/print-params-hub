@@ -31,9 +31,10 @@ interface UsadosDetailProps {
   slug?: string;
   embedded?: boolean;
   onBack?: () => void;
+  onEdit?: (listingId: string) => void;
 }
 
-export default function UsadosDetail({ slug: slugProp, embedded = false, onBack }: UsadosDetailProps = {}) {
+export default function UsadosDetail({ slug: slugProp, embedded = false, onBack, onEdit }: UsadosDetailProps = {}) {
   const { slug: routeSlug } = useParams<{ slug: string }>();
   const slug = slugProp ?? routeSlug;
   const { toast } = useToast();
@@ -198,13 +199,17 @@ export default function UsadosDetail({ slug: slugProp, embedded = false, onBack 
               <Link to="/usados"><ArrowLeft className="mr-1 h-4 w-4" /> Equipamentos usados</Link>
             </Button>
           )}
-          {isOwner && (
+          {isOwner && (onEdit ? (
+            <Button size="sm" variant="outline" onClick={() => onEdit(listing.id)}>
+              <Pencil className="mr-2 h-4 w-4" /> Editar anúncio
+            </Button>
+          ) : (
             <Button asChild size="sm" variant="outline">
               <Link to={`/usados/meus-anuncios?edit=${listing.id}`}>
                 <Pencil className="mr-2 h-4 w-4" /> Editar anúncio
               </Link>
             </Button>
-          )}
+          ))}
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">

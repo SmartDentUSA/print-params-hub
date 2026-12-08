@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import ClientLogin from "@/pages/ClientLogin";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +53,19 @@ const emptyForm = {
   images: [] as string[],
 };
 
-export default function UsadosMeusAnuncios() {
+interface UsadosMeusAnunciosProps {
+  embedded?: boolean;
+  initialEditId?: string | null;
+  onBack?: () => void;
+  onOpenListing?: (slugOrId: string) => void;
+}
+
+export default function UsadosMeusAnuncios({
+  embedded = false,
+  initialEditId = null,
+  onBack,
+  onOpenListing,
+}: UsadosMeusAnunciosProps = {}) {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const [userId, setUserId] = useState<string | null>(null);
@@ -169,16 +182,18 @@ export default function UsadosMeusAnuncios() {
 
   // Abre direto o formulário quando vem de /usados/:slug com ?edit=<id>.
   useEffect(() => {
-    const editId = params.get("edit");
+    const editId = initialEditId || params.get("edit");
     if (!editId || autoEdited.current || listings.length === 0) return;
     const target = listings.find((l) => l.id === editId);
     if (!target) return;
     autoEdited.current = true;
     editListing(target);
-    params.delete("edit");
-    setParams(params, { replace: true });
+    if (!embedded) {
+      params.delete("edit");
+      setParams(params, { replace: true });
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [listings, params, setParams]);
+  }, [listings, params, setParams, initialEditId, embedded]);
 
 
 
@@ -202,6 +217,24 @@ export default function UsadosMeusAnuncios() {
   if (checking) return <div className="p-8"><Skeleton className="h-40 w-full" /></div>;
 
   if (!userId) {
+    if (embedded) {
+      return (
+        <div className="mx-auto max-w-md px-3 py-4 sm:px-6">
+          {onBack && (
+            <Button variant="ghost" size="sm" className="-ml-2 mb-3" onClick={onBack}>
+              <ArrowLeft className="mr-1 h-4 w-4" /> Voltar para classificados
+            </Button>
+          )}
+          <div className="mb-4 text-center">
+            <h1 className="text-xl font-bold">Entre para anunciar</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Use seu celular cadastrado. Clientes Smart Dent têm publicação imediata.
+            </p>
+          </div>
+          <ClientLogin embedded />
+        </div>
+      );
+    }
     return (
       <div className="mx-auto max-w-md p-6 text-center">
         <h1 className="text-xl font-bold">Entre para anunciar</h1>
@@ -215,11 +248,17 @@ export default function UsadosMeusAnuncios() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className={embedded ? "bg-background pb-8" : "min-h-screen bg-background"}>
       <div className="mx-auto max-w-3xl px-4 py-5">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 mb-3">
-          <Link to="/usados"><ArrowLeft className="mr-1 h-4 w-4" /> Equipamentos usados</Link>
-        </Button>
+        {onBack ? (
+          <Button variant="ghost" size="sm" className="-ml-2 mb-3" onClick={onBack}>
+            <ArrowLeft className="mr-1 h-4 w-4" /> Voltar para classificados
+          </Button>
+        ) : (
+          <Button asChild variant="ghost" size="sm" className="-ml-2 mb-3">
+            <Link to="/usados"><ArrowLeft className="mr-1 h-4 w-4" /> Equipamentos usados</Link>
+          </Button>
+        )}
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">Meus anúncios</h1>
           {!showForm && (
@@ -416,11 +455,13 @@ export default function UsadosMeusAnuncios() {
                     <p className="mt-1 text-xs text-destructive">Motivo: {l.moderation_reason}</p>
                   )}
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {l.status === "active" && (
+                    {l.status === "active" && (onOpenListing ? (
+                      <Button size="sm" variant="outline" onClick={() => onOpenListing(l.slug || l.id)}>Ver</Button>
+                    ) : (
                       <Button asChild size="sm" variant="outline">
                         <Link to={listingUrl(l.slug || l.id)}>Ver</Link>
                       </Button>
-                    )}
+                    ))}
                     <Button size="sm" variant="outline" onClick={() => editListing(l)}>Editar</Button>
                     {l.status === "active" && (
                       <Button size="sm" variant="secondary" onClick={() => markSold(l)}>Marcar vendido</Button>
