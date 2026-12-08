@@ -42057,6 +42057,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      fn_ticket_topic: {
+        Args: { p_cat: string; p_text: string }
+        Returns: string
+      }
       fn_total_vendas_mes: {
         Args: { p_ano?: number; p_mes?: number }
         Returns: {
