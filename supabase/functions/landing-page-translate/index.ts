@@ -64,8 +64,10 @@ ${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: s.text })))}`;
 /** Chave de serviço em outro formato (ex.: a do agendador): só vale se o próprio backend a aceitar numa operação restrita. */
 async function isServiceToken(url: string, token: string): Promise<boolean> {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    if (payload?.role !== "service_role") return false;
+    if (!/^sb_secret_/.test(token)) {
+      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      if (payload?.role !== "service_role") return false;
+    }
     const probe = createClient(url, token, { auth: { persistSession: false } });
     const { error } = await probe.auth.admin.listUsers({ page: 1, perPage: 1 });
     return !error;
