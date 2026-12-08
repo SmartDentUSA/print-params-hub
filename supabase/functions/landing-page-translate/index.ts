@@ -103,7 +103,8 @@ Deno.serve(async (req) => {
   }
 
   const strings = extractLandingStrings(row.content);
-  const prev = (row.content_i18n ?? {}) as Record<string, { strings?: Record<string, LandingI18nEntry> }>;
+  // `_pending` é só a marca da tradução inicial em lote; nunca é gravado de volta.
+  const { _pending: _ignored, ...prev } = (row.content_i18n ?? {}) as Record<string, { strings?: Record<string, LandingI18nEntry> }>;
   const plans = {
     en: planLandingTranslation(strings, prev.en?.strings, force),
     es: planLandingTranslation(strings, prev.es?.strings, force),
