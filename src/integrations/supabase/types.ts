@@ -20717,6 +20717,25 @@ export type Database = {
           },
         ]
       }
+      platform_support_config: {
+        Row: {
+          id: boolean
+          wa_instance: string | null
+          wa_number: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          wa_instance?: string | null
+          wa_number?: string | null
+        }
+        Update: {
+          id?: boolean
+          wa_instance?: string | null
+          wa_number?: string | null
+        }
+        Relationships: []
+      }
       post_group_instance_config: {
         Row: {
           created_at: string
@@ -42168,6 +42187,7 @@ export type Database = {
       }
       get_copilot_brain: { Args: Record<PropertyKey, never>; Returns: Json }
       get_ficha_extras: { Args: { p_lead_id?: string }; Returns: Json }
+      get_ficha_support: { Args: { p_lead_id?: string }; Returns: Json }
       get_leads_for_opportunity_engine: {
         Args: { p_cols?: string; p_cutoff: string; p_limit?: number }
         Returns: {
