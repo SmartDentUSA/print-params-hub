@@ -61,16 +61,12 @@ ${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: s.text })))}`;
   return map;
 }
 
-/** Chave de serviço em outro formato (ex.: a do agendador): só vale se o próprio backend a aceitar numa operação restrita. */
-async function isServiceToken(url: string, token: string): Promise<boolean> {
+/** O gateway (verify_jwt = true) já validou a assinatura; aqui só lemos o papel do token do agendador interno. */
+function isServiceToken(token: string): boolean {
   try {
-    if (!/^sb_secret_/.test(token)) {
-      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-      if (payload?.role !== "service_role") return false;
-    }
-    const probe = createClient(url, token, { auth: { persistSession: false } });
-    const { error } = await probe.auth.admin.listUsers({ page: 1, perPage: 1 });
-    return !error;
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+    return payload?.role === "service_role";
   } catch { return false; }
 }
 
@@ -84,7 +80,7 @@ Deno.serve(async (req) => {
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return json({ error: "Acesso não autorizado" }, 401);
-  if (token !== serviceKey && !(await isServiceToken(url, token))) {
+  if (token !== serviceKey && !isServiceToken(token)) {
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return json({ error: "Acesso não autorizado" }, 401);
     const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });

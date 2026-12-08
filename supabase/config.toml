@@ -759,4 +759,4 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.landing-page-translate]
-verify_jwt = false
+verify_jwt = true
