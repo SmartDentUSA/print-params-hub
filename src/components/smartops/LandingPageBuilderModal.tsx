@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { LandingTranslationsDialog, translateLanding } from "./LandingTranslationsDialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Loader2, Sparkles, FileText, ExternalLink, Rocket, Pencil, Package, Upload, ArrowUp, ArrowDown, GripVertical } from "lucide-react";
+import { Loader2, Sparkles, FileText, ExternalLink, Rocket, Pencil, Package, Upload, ArrowUp, ArrowDown, GripVertical, Languages } from "lucide-react";
 import {
   PremiumLandingTemplate,
   DEFAULT_LP_CONTENT,
@@ -92,6 +93,7 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [translationsOpen, setTranslationsOpen] = useState(false);
 
   useEffect(() => {
     if (!open || !form) return;
@@ -145,6 +147,14 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
 
   if (!form) return null;
   const publicUrl = `${window.location.origin}/lp/${form.slug}`;
+
+  // Landing publicada: mantém EN/ES em dia a cada salvamento (só o texto alterado é traduzido de novo).
+  function refreshTranslations(row: LP | null) {
+    if (!row?.id || row.status !== "published" || !(row.content as any)?.hero) return;
+    translateLanding(row.id)
+      .then((res) => { if (res.translated) toast.success(`Traduções em inglês e espanhol atualizadas (${res.translated} texto(s))`); })
+      .catch((e) => toast.error(`Traduções não atualizadas: ${(e as Error).message}`));
+  }
 
   async function persist(patch: Partial<LP> & { content?: LPContent }) {
     if (!form) return null;
@@ -281,6 +291,7 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
     if (saved) {
       setLp(saved);
       toast.success("Alterações salvas");
+      refreshTranslations(saved);
     }
   }
 
@@ -298,6 +309,7 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
     setSaving(false);
     if (saved) {
       setLp(saved);
+      refreshTranslations(saved);
       toast.success(nextStatus === "published" ? "Landing page publicada" : "Voltou para rascunho");
     }
   }
@@ -387,6 +399,11 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
               )}
               {content && (
                 <>
+                  {lp?.id && (
+                    <Button size="sm" variant="outline" onClick={() => setTranslationsOpen(true)} className="gap-2">
+                      <Languages className="w-4 h-4" /> Traduções
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={handleSaveEdits} disabled={saving}>
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Salvar"}
                 </Button>
@@ -519,6 +536,7 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
           </TabsContent>
         </Tabs>
       </DialogContent>
+      <LandingTranslationsDialog landingPageId={lp?.id ?? null} open={translationsOpen} onOpenChange={setTranslationsOpen} />
     </Dialog>
   );
 }

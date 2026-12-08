@@ -7,6 +7,7 @@ import { KnowledgeSEOHead } from '@/components/KnowledgeSEOHead';
 import { KnowledgeContentViewer } from '@/components/KnowledgeContentViewer';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { kbPathForLanguage } from '@/lib/geoLanguage';
 import { useKnowledge } from '@/hooks/useKnowledge';
 import KbTabSwitcher, { KbTab } from '@/components/knowledge/KbTabSwitcher';
 import KbTabParametros from '@/components/knowledge/KbTabParametros';
@@ -57,10 +58,20 @@ function getInitialTab(letter?: string, forcedTab?: KbTab): KbTab {
 export default function KnowledgeBase({ lang = 'pt', forcedTab }: KnowledgeBaseProps) {
   const { categoryLetter, contentSlug } = useParams();
   const navigate = useNavigate();
-  const { language, setLanguage, t } = useLanguage();
+  const { language, setLanguage, manualLanguage, autoLanguage, t } = useLanguage();
   const { fetchContentBySlug } = useKnowledge();
 
   useEffect(() => { setLanguage(lang); }, [lang, setLanguage]);
+
+  // Endereço em português: leva o visitante ao endereço equivalente no idioma dele
+  // (escolha salva ou país). Links já em inglês/espanhol e buscadores nunca são redirecionados.
+  useEffect(() => {
+    if (lang !== 'pt') return;
+    const target = manualLanguage ?? autoLanguage;
+    if (!target || target === 'pt') return;
+    const next = kbPathForLanguage(window.location.pathname, target);
+    if (next) navigate(next + window.location.search + window.location.hash, { replace: true });
+  }, [lang, manualLanguage, autoLanguage, navigate]);
 
   const [tab, setTab] = useState<KbTab>(() => getInitialTab(categoryLetter, forcedTab));
   // Sync tab when the URL categoryLetter changes (sidebar category click navigates route).

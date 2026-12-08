@@ -165,7 +165,7 @@ function normalizeLabel(s: string) {
     .trim();
 }
 
-function resolveAnchor(label: string, anchor?: string): string {
+export function resolveAnchor(label: string, anchor?: string): string {
   if (anchor) {
     const id = anchor.replace(/^#/, "");
     if (KNOWN_SECTION_IDS.includes(id)) return `#${id}`;

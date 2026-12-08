@@ -27195,6 +27195,7 @@ export type Database = {
         Row: {
           bio_cover: Json | null
           content: NonNullable<Json>
+          content_i18n: NonNullable<Json>
           content_version: number
           created_at: string
           custom_html: string | null
@@ -27215,6 +27216,7 @@ export type Database = {
         Insert: {
           bio_cover?: Json | null
           content?: NonNullable<Json>
+          content_i18n?: NonNullable<Json>
           content_version?: number
           created_at?: string
           custom_html?: string | null
@@ -27234,6 +27236,7 @@ export type Database = {
         Update: {
           bio_cover?: Json | null
           content?: NonNullable<Json>
+          content_i18n?: NonNullable<Json>
           content_version?: number
           created_at?: string
           custom_html?: string | null

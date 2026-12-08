@@ -3,7 +3,10 @@ import { useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Loader2 } from "lucide-react";
-import { PremiumLandingTemplate, type LPContent } from "@/components/lp/PremiumLandingTemplate";
+import { PremiumLandingTemplate, resolveAnchor, type LPContent } from "@/components/lp/PremiumLandingTemplate";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { LanguageSelector } from "@/components/LanguageSelector";
+import { hasLandingTranslation, localizeLandingContent } from "@/lib/lp/landingI18n";
 import { trackAttendanceEvent, buildLiaUrl } from "@/lib/attendanceChannel";
 import { AttendanceDialog } from "@/components/lia/AttendanceDialog";
 import { CustomLandingFrame } from "@/components/lp/CustomLandingFrame";
@@ -13,6 +16,7 @@ import { currentClickOrigin } from "@/lib/clickOrigin";
 type LandingPage = {
   id: string;
   content: LPContent | null;
+  content_i18n?: unknown;
   hero_image_url: string | null;
   status: string;
   custom_html: string | null;
@@ -36,6 +40,19 @@ export default function PublicLandingPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalChannel, setModalChannel] = useState<"form" | "specialist">("form");
   const [liaOpen, setLiaOpen] = useState(false);
+  const { language } = useLanguage();
+  // Textos no idioma do visitante (apresentação apenas); sem tradução pronta fica o português.
+  const translated = !!lp && (hasLandingTranslation(lp.content_i18n, "en") || hasLandingTranslation(lp.content_i18n, "es"));
+  const localizedContent = useMemo(() => {
+    if (!lp?.content || language === "pt" || !hasLandingTranslation(lp.content_i18n, language)) return lp?.content ?? null;
+    // Os atalhos do menu são resolvidos pelo rótulo em português antes da tradução.
+    const base: LPContent = lp.content.nav
+      ? { ...lp.content, nav: { ...lp.content.nav, items: lp.content.nav.items.map((it) => ({ ...it, anchor: it.anchor || resolveAnchor(it.label) })) } }
+      : lp.content;
+    const out = localizeLandingContent(base, lp.content_i18n, language);
+    // Os caminhos traduzidos referem-se ao conteúdo salvo; âncoras não são texto e não mudam.
+    return out;
+  }, [lp, language]);
   // Origem do clique (e-mail, SMS, WhatsApp...) que trouxe o visitante; segue para formulário e simulador.
   const origin = useMemo(() => currentClickOrigin(), []);
   const originQs = origin ? `&utm_term=${origin}` : "";
@@ -46,7 +63,7 @@ export default function PublicLandingPage() {
       setLoading(true);
       const { data } = await (supabase as any)
         .from("smartops_form_landing_pages")
-        .select("id, content, hero_image_url, status, custom_html, custom_simulators, smartops_forms:form_id(id,name,slug,title,subtitle,description,tracking_meta_pixel_id)")
+        .select("id, content, content_i18n, hero_image_url, status, custom_html, custom_simulators, smartops_forms:form_id(id,name,slug,title,subtitle,description,tracking_meta_pixel_id)")
         .eq("status", "published");
 
       const row = Array.isArray(data) ? data.find((r: any) => r.smartops_forms?.slug === slug) : null;
@@ -192,7 +209,7 @@ export default function PublicLandingPage() {
   return (
     <>
       <PremiumLandingTemplate
-        content={lp.content}
+        content={localizedContent ?? lp.content}
         formId={lp.smartops_forms.id}
         heroImageUrl={lp.hero_image_url}
         onCta={(source) => {
@@ -235,6 +252,11 @@ export default function PublicLandingPage() {
         </DialogContent>
       </Dialog>
       <AttendanceDialog open={liaOpen} onOpenChange={setLiaOpen} url={liaUrl} />
+      {translated && (
+        <div className="fixed bottom-4 left-4 z-40 rounded-full border border-black/10 bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur">
+          <LanguageSelector />
+        </div>
+      )}
     </>
   );
 }

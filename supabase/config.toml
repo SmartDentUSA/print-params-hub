@@ -757,3 +757,6 @@ verify_jwt = false
 
 [functions.loja-crm-lead]
 verify_jwt = false
+
+[functions.landing-page-translate]
+verify_jwt = false

@@ -1,10 +1,16 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 type Language = 'pt' | 'en' | 'es';
 
 interface LanguageContextType {
   language: Language;
+  /** Idioma imposto pelo endereço da página (ex.: /en/...); não conta como escolha do visitante. */
   setLanguage: (lang: Language) => void;
+  /** Escolha feita pelo visitante no seletor: fica salva e vence o país. */
+  chooseLanguage: (lang: Language) => void;
+  manualLanguage: Language | null;
+  /** Idioma sugerido pelo país (ou navegador); null enquanto não resolvido e para buscadores. */
+  autoLanguage: Language | null;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
 
@@ -14,6 +20,17 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 import ptTranslations from '@/locales/pt.json';
 import enTranslations from '@/locales/en.json';
 import esTranslations from '@/locales/es.json';
+import { cachedVisitorCountry, isBotUserAgent, resolveAutoLanguage, resolveVisitorCountry } from '@/lib/geoLanguage';
+
+const MANUAL_KEY = 'language_manual';
+const isLanguage = (v: unknown): v is Language => v === 'pt' || v === 'en' || v === 'es';
+function readManual(): Language | null {
+  try { const v = localStorage.getItem(MANUAL_KEY); return isLanguage(v) ? v : null; } catch { return null; }
+}
+/** Buscadores, pré-visualizações de link e a captura de páginas para SEO sempre recebem o idioma do endereço. */
+function isAutomatedVisitor(): boolean {
+  return isBotUserAgent(navigator.userAgent) || (window as any).__SMARTDENT_PRERENDER__ === true;
+}
 
 const translations = {
   pt: ptTranslations,
@@ -22,20 +39,30 @@ const translations = {
 };
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  const [manualLanguage, setManualLanguage] = useState<Language | null>(readManual);
+  const [autoLanguage, setAutoLanguage] = useState<Language | null>(null);
+  const routeForced = useRef(false);
+  const manualRef = useRef(manualLanguage);
   const [language, setLanguageState] = useState<Language>(() => {
-    // Get language from localStorage first
-    const saved = localStorage.getItem('language');
-    if (saved) return saved as Language;
-
-    // Auto-detect browser language
-    const browserLang = navigator.language.toLowerCase();
-    if (browserLang.startsWith('es')) return 'es';
-    if (browserLang.startsWith('en')) return 'en';
-    if (browserLang.startsWith('pt')) return 'pt';
-    
-    // Default to Portuguese
-    return 'pt';
+    // Ordem: escolha do visitante > país (já conhecido nesta visita) > navegador > português.
+    const manual = readManual();
+    if (manual) return manual;
+    if (isAutomatedVisitor()) return 'pt';
+    const country = cachedVisitorCountry();
+    return resolveAutoLanguage(country ?? null, navigator.language);
   });
+
+  useEffect(() => {
+    if (isAutomatedVisitor()) return;
+    let alive = true;
+    resolveVisitorCountry().then((country) => {
+      if (!alive) return;
+      const auto = resolveAutoLanguage(country, navigator.language);
+      setAutoLanguage(auto);
+      if (!manualRef.current && !routeForced.current) setLanguageState(auto);
+    });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('language', language);
@@ -50,6 +77,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   }, [language]);
 
   const setLanguage = useCallback((lang: Language) => {
+    routeForced.current = true;
+    setLanguageState(lang);
+  }, []);
+
+  const chooseLanguage = useCallback((lang: Language) => {
+    manualRef.current = lang;
+    setManualLanguage(lang);
+    try { localStorage.setItem(MANUAL_KEY, lang); } catch { /* noop */ }
     setLanguageState(lang);
   }, []);
 
@@ -85,8 +120,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(() => ({
     language,
     setLanguage,
+    chooseLanguage,
+    manualLanguage,
+    autoLanguage,
     t
-  }), [language, setLanguage, t]);
+  }), [language, setLanguage, chooseLanguage, manualLanguage, autoLanguage, t]);
 
   return (
     <LanguageContext.Provider value={value}>

@@ -13,13 +13,14 @@ const languages: { code: LangCode; name: string; flag: string }[] = [
 
 /** Seletor de idioma: três bandeiras redondas lado a lado, sem dropdown. */
 export function LanguageSelector() {
-  const { language, setLanguage } = useLanguage();
+  const { language, chooseLanguage } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
 
   const changeLanguage = (value: LangCode) => {
+    // Escolha do visitante: fica salva e vence o idioma sugerido pelo país.
+    chooseLanguage(value);
     if (value === language) return;
-    setLanguage(value);
 
     // Map language prefixes for Knowledge Base routes
     const knowledgeBasePaths: Record<LangCode, string> = {
