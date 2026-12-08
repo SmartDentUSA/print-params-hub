@@ -7,7 +7,7 @@ import { KnowledgeSEOHead } from '@/components/KnowledgeSEOHead';
 import { KnowledgeContentViewer } from '@/components/KnowledgeContentViewer';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { kbPathForLanguage } from '@/lib/geoLanguage';
+import { isBotUserAgent, kbPathForLanguage } from '@/lib/geoLanguage';
 import { useKnowledge } from '@/hooks/useKnowledge';
 import KbTabSwitcher, { KbTab } from '@/components/knowledge/KbTabSwitcher';
 import KbTabParametros from '@/components/knowledge/KbTabParametros';
@@ -66,7 +66,7 @@ export default function KnowledgeBase({ lang = 'pt', forcedTab }: KnowledgeBaseP
   // Endereço em português: leva o visitante ao endereço equivalente no idioma dele
   // (escolha salva ou país). Links já em inglês/espanhol e buscadores nunca são redirecionados.
   useEffect(() => {
-    if (lang !== 'pt') return;
+    if (lang !== 'pt' || isBotUserAgent(navigator.userAgent) || (window as any).__SMARTDENT_PRERENDER__) return;
     const target = manualLanguage ?? autoLanguage;
     if (!target || target === 'pt') return;
     const next = kbPathForLanguage(window.location.pathname, target);

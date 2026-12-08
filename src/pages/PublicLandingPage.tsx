@@ -40,7 +40,11 @@ export default function PublicLandingPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalChannel, setModalChannel] = useState<"form" | "specialist">("form");
   const [liaOpen, setLiaOpen] = useState(false);
-  const { language } = useLanguage();
+  const { language, setLanguage, manualLanguage, autoLanguage } = useLanguage();
+  useEffect(() => {
+    const preferred = manualLanguage ?? autoLanguage;
+    if (preferred) setLanguage(preferred);
+  }, [manualLanguage, autoLanguage, setLanguage]);
   // Textos no idioma do visitante (apresentação apenas); sem tradução pronta fica o português.
   const translated = !!lp && (hasLandingTranslation(lp.content_i18n, "en") || hasLandingTranslation(lp.content_i18n, "es"));
   const localizedContent = useMemo(() => {
@@ -253,7 +257,7 @@ export default function PublicLandingPage() {
       </Dialog>
       <AttendanceDialog open={liaOpen} onOpenChange={setLiaOpen} url={liaUrl} />
       {translated && (
-        <div className="fixed bottom-4 left-4 z-40 rounded-full border border-black/10 bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur">
+        <div className="fixed bottom-4 left-4 z-40 rounded-full border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur">
           <LanguageSelector />
         </div>
       )}

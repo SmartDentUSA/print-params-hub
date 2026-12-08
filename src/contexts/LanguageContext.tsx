@@ -65,7 +65,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('language', language);
+    try { localStorage.setItem('language', language); } catch { /* armazenamento bloqueado */ }
     
     // Sync HTML lang attribute
     const langMap = {

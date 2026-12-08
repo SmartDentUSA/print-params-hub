@@ -53,7 +53,8 @@ const FIXED: Record<"en" | "es", { specialist: string; faq: string; inlineForm: 
 /** Conteúdo no idioma do visitante; sem tradução pronta devolve o próprio conteúdo em português. */
 export function localizeLandingContent<T>(content: T, i18n: unknown, lang: LandingLang): T {
   if (!content || lang === "pt" || !hasLandingTranslation(i18n, lang)) return content;
-  const strings = (i18n as LandingI18n)[lang]!.strings!;
+  const strings = (i18n as LandingI18n | null)?.[lang]?.strings;
+  if (!strings) return content;
   const out: any = JSON.parse(JSON.stringify(content));
   for (const [path, entry] of Object.entries(strings)) {
     if (!entry || typeof entry.text !== "string" || !entry.text.trim()) continue;
