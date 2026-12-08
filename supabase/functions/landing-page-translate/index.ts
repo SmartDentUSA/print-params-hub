@@ -61,6 +61,17 @@ ${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: s.text })))}`;
   return map;
 }
 
+/** Chave de serviço em outro formato (ex.: a do agendador): só vale se o próprio backend a aceitar numa operação restrita. */
+async function isServiceToken(url: string, token: string): Promise<boolean> {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (payload?.role !== "service_role") return false;
+    const probe = createClient(url, token, { auth: { persistSession: false } });
+    const { error } = await probe.auth.admin.listUsers({ page: 1, perPage: 1 });
+    return !error;
+  } catch { return false; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
@@ -71,7 +82,7 @@ Deno.serve(async (req) => {
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return json({ error: "Acesso não autorizado" }, 401);
-  if (token !== serviceKey) {
+  if (token !== serviceKey && !(await isServiceToken(url, token))) {
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return json({ error: "Acesso não autorizado" }, 401);
     const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });
