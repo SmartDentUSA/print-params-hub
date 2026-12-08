@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 import { findCompatIssues } from './mediaCompat';
 
 const feeds = [
@@ -7,12 +8,11 @@ const feeds = [
 ];
 const media = (width: number, height: number) => [{ url: 'x', width, height, ratio: width / height }];
 
-describe('proporção de imagem no feed', () => {
-  it('aceita 3:4 (1:1.33) no feed do Instagram e do Facebook', () => {
-    expect(findCompatIssues(feeds, media(1080, 1440))).toEqual([]);
-    expect(findCompatIssues(feeds, media(1080, 1436))).toEqual([]);
-  });
-  it('continua avisando imagem vertical 9:16 no feed', () => {
-    expect(findCompatIssues(feeds, media(1080, 1920))).toHaveLength(2);
-  });
+test('feed do Instagram e do Facebook aceita imagem 3:4 (1:1.33)', () => {
+  assert.equal(findCompatIssues(feeds, media(1080, 1440)).length, 0);
+  assert.equal(findCompatIssues(feeds, media(1080, 1436)).length, 0);
+});
+
+test('feed continua avisando imagem vertical 9:16', () => {
+  assert.equal(findCompatIssues(feeds, media(1080, 1920)).length, 2);
 });
