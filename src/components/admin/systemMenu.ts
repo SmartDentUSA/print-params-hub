@@ -72,7 +72,7 @@ export const sidebarGroups: SidebarGroupDef[] = [
       { id: "so-distribuicao", title: "Distribuição", icon: Truck },
       { id: "so-reativacao", title: "Reativação & Fluxos", icon: Bot },
       { id: "so-eventos", title: "Eventos", icon: CalendarDays },
-      { id: "so-usados", title: "Equipamentos Usados", icon: Tag },
+      { id: "so-usados", title: "Classificados", icon: Tag },
       { id: "so-copilot", title: "🤖 Copilot", icon: Cpu },
       { id: "so-rayshape", title: "Rayshape", icon: Printer },
       { id: "so-stripe", title: "Stripe / Pagamentos", icon: CreditCard },
