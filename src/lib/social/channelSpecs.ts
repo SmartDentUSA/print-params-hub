@@ -17,11 +17,11 @@ export interface ChannelSpec {
 }
 
 export const CHANNEL_SPECS: Partial<Record<ChannelFormatKey, ChannelSpec>> = {
-  'instagram-feed':      { aspect: '4:5 (ou 1:1)', size: '1080×1350', maxMedia: 1, captionLimit: 2200, note: 'Aceita 4:5 até 1.91:1. Vídeo até 60 min.' },
+  'instagram-feed':      { aspect: '4:5 (ou 1:1)', size: '1080×1350', maxMedia: 1, captionLimit: 2200, note: 'Aceita 3:4 até 1.91:1. Vídeo até 60 min.' },
   'instagram-carousel':  { aspect: '4:5 (ou 1:1)', size: '1080×1350', maxMedia: 10, captionLimit: 2200, note: 'Todos os slides devem ter a mesma proporção.' },
   'instagram-stories':   { aspect: '9:16', size: '1080×1920', maxMedia: 1, captionLimit: 2200, note: 'Vídeo até 60s por card.' },
   'instagram-reels':     { aspect: '9:16', size: '1080×1920', maxMedia: 1, captionLimit: 2200, note: 'Vídeo de 3s a 90s.' },
-  'facebook-feed':       { aspect: '4:5 a 1.91:1', size: '1200×1500', maxMedia: 1, captionLimit: 5000 },
+  'facebook-feed':       { aspect: '3:4 a 1.91:1', size: '1200×1500', maxMedia: 1, captionLimit: 5000 },
   'facebook-album':      { aspect: '4:5 a 1.91:1', size: '1200×1500', maxMedia: 10, captionLimit: 5000 },
   'facebook-stories':    { aspect: '9:16', size: '1080×1920', maxMedia: 1, captionLimit: 5000, note: 'Vídeo até 60s.' },
   'facebook-reels':      { aspect: '9:16', size: '1080×1920', maxMedia: 1, captionLimit: 5000, note: 'Vídeo de 3s a 90s.' },

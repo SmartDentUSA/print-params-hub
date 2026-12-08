@@ -12,15 +12,15 @@ export interface ChannelAspectRule {
 
 /**
  * Faixas aceitas (width / height).
- * Feed IG/FB: 0.8 (4:5) — 1.91 (paisagem)
+ * Feed IG/FB: 3:4 — 1.91 (paisagem); 0.74 dá folga de arredondamento ao 3:4 (0.75)
  * Stories/Reels/TikTok/Shorts: 0.5 (1:2) — 1.0 (quadrado); ideal 9:16 (~0.5625)
  * LinkedIn/Twitter Post: 0.4 — 2.4
  */
 export const CHANNEL_ASPECT_RULES: Partial<Record<ChannelFormatKey, ChannelAspectRule>> = {
-  'instagram-feed':    { min: 0.8,  max: 1.91, ideal: '4:5 a 1.91:1', fixHint: 'recorte a imagem para 4:5 ou use Stories/Reels' },
+  'instagram-feed':    { min: 0.74, max: 1.91, ideal: '3:4 a 1.91:1', fixHint: 'recorte a imagem para 3:4 ou 4:5, ou use Stories/Reels' },
   'instagram-stories': { min: 0.5,  max: 1.0,  ideal: '9:16',          fixHint: 'use uma imagem vertical (até 1:1)' },
   'instagram-reels':   { min: 0.5,  max: 1.0,  ideal: '9:16',          fixHint: 'use vídeo/imagem vertical' },
-  'facebook-feed':     { min: 0.8,  max: 1.91, ideal: '4:5 a 1.91:1',  fixHint: 'recorte para 4:5 ou use Stories/Reels' },
+  'facebook-feed':     { min: 0.74, max: 1.91, ideal: '3:4 a 1.91:1',  fixHint: 'recorte para 3:4 ou 4:5, ou use Stories/Reels' },
   'facebook-stories':  { min: 0.5,  max: 1.0,  ideal: '9:16',          fixHint: 'use mídia vertical' },
   'facebook-reels':    { min: 0.5,  max: 1.0,  ideal: '9:16',          fixHint: 'use mídia vertical' },
   'youtube-video':     { min: 1.0,  max: 2.0,  ideal: '16:9',          fixHint: 'use vídeo horizontal 16:9' },
@@ -43,6 +43,7 @@ export function aspectLabel(width: number, height: number): string {
   if (Math.abs(r - 1) < 0.02) return '1:1';
   if (Math.abs(r - 9 / 16) < 0.02) return '9:16';
   if (Math.abs(r - 4 / 5) < 0.02) return '4:5';
+  if (Math.abs(r - 3 / 4) < 0.02) return '3:4';
   if (Math.abs(r - 16 / 9) < 0.02) return '16:9';
   if (Math.abs(r - 2 / 3) < 0.02) return '2:3';
   if (Math.abs(r - 1.91) < 0.05) return '1.91:1';

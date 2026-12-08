@@ -1,0 +1,1 @@
+- Testimonial articles and social kits (`training-testimonial-publish`, `training-testimonial-social-publish`) never receive `ctx.equipment` from `loadTrainingContext`: it lists what enrollees already own (often competitor devices), not what the course uses, and the model presented it as course equipment.

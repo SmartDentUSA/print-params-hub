@@ -30,6 +30,7 @@ SEPARAÇÃO OBRIGATÓRIA:
 1. A FALA DO PARTICIPANTE só pode vir da transcrição fornecida. Cite entre <blockquote> e use apenas trechos contínuos copiados da transcrição.
 2. O CONTEXTO INSTITUCIONAL (curso, etapas, equipamentos, produtos) só pode vir do CONTEXTO DA TURMA e das FONTES INTERNAS fornecidas.
 3. Nunca misture as duas coisas: não atribua ao participante nada que ele não disse, nem descreva o treinamento com informação que não esteja no contexto.
+4. Só cite marca ou modelo de equipamento que esteja nos "Produtos relacionados ao curso" ou nas FONTES INTERNAS. Equipamento mencionado apenas pelo participante fica dentro da citação dele, nunca como equipamento do curso, palavra-chave, FAQ ou hashtag.
 
 FICHA REAL DO PARTICIPANTE (obrigatório usar):
 - Use nome, cidade, estado (UF), especialidade e área de atuação exatamente como vierem na ficha — nunca invente nem troque esses dados, e nunca use dados que não estejam na ficha.
@@ -212,7 +213,7 @@ serve(async (req) => {
     const ragQuery = buildTrainingRagQuery({
       course_title: ctx.course.title,
       stage_topic: ctx.stages[0]?.topic ?? null,
-      equipment: ctx.equipment,
+      equipment: [],
       products: ctx.course.related_product_names,
       extra: (t.analysis?.topics || []).slice(0, 3).join(" "),
     });
@@ -226,7 +227,6 @@ serve(async (req) => {
       `- Período: ${ctx.turma.start_date || "?"} a ${ctx.turma.end_date || "?"}`,
       `- Local/modalidade: ${ctx.turma.location || "não informado"} / ${ctx.turma.modality || "não informado"}`,
       `- Etapas: ${ctx.stages.map((s) => `Dia ${s.day_number}: ${s.topic || "sem tópico"}`).join(" | ") || "não informado"}`,
-      `- Equipamentos citados nas inscrições: ${ctx.equipment.join(", ") || "não informado"}`,
       `- Produtos relacionados ao curso: ${ctx.course.related_product_names.join(", ") || "não informado"}`,
       ``,
       `FONTES INTERNAS (RAG):`,

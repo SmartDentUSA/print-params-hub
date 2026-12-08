@@ -188,7 +188,6 @@ serve(async (req) => {
       `- Duração do treinamento: ${diasTxt || "não informado"}`,
       `- @ do Instagram do participante: ${ficha.handle || "não cadastrado"}`,
       `- Produtos relacionados ao curso: ${ctx.course.related_product_names.join(", ") || "não informado"}`,
-      `- Equipamentos citados: ${ctx.equipment.slice(0, 6).join(", ") || "não informado"}`,
       ``,
       `TRANSCRIÇÃO DO DEPOIMENTO:`,
       transcript,
