@@ -56,3 +56,19 @@ export function planLandingTranslation(
   }
   return { kept, pending };
 }
+
+/** Removes numeric values (including prices) before copy reaches AI; restores them verbatim afterward. */
+export function protectLandingValues(text: string): { text: string; restore: (translated: string) => string | null } {
+  const values: string[] = [];
+  const masked = text.replace(/(?:R\$|US\$|U\$|\$|€)\s*\d[\d.,]*|\d[\d.,]*(?:\s*%)?/g, (value) => {
+    values.push(value);
+    return `__VALUE_${values.length - 1}__`;
+  });
+  return {
+    text: masked,
+    restore: (translated) => {
+      if (values.some((_, i) => translated.split(`__VALUE_${i}__`).length !== 2)) return null;
+      return translated.replace(/__VALUE_(\d+)__/g, (_, i) => values[Number(i)] ?? "");
+    },
+  };
+}

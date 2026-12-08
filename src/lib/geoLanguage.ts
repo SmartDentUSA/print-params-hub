@@ -58,7 +58,8 @@ const GEO_HOST = /^(?:www\.)?smartdent\.com\.br$|\.vercel\.app$/i;
 export function cachedVisitorCountry(): string | null | undefined {
   try {
     const v = sessionStorage.getItem(GEO_KEY);
-    return v === null ? undefined : v || null;
+    if (v === null) return undefined;
+    return /^[A-Z]{2}$/.test(v) ? v : null;
   } catch { return undefined; }
 }
 
@@ -71,8 +72,9 @@ export async function resolveVisitorCountry(): Promise<string | null> {
     try {
       const ctl = new AbortController();
       const timer = window.setTimeout(() => ctl.abort(), 2500);
-      const res = await fetch("/api/geo", { cache: "no-store", signal: ctl.signal });
-      window.clearTimeout(timer);
+      let res: Response;
+      try { res = await fetch("/api/geo", { cache: "no-store", signal: ctl.signal }); }
+      finally { window.clearTimeout(timer); }
       if (res.ok && (res.headers.get("content-type") || "").includes("json")) {
         const code = String((await res.json())?.country ?? "").toUpperCase();
         if (/^[A-Z]{2}$/.test(code)) country = code;

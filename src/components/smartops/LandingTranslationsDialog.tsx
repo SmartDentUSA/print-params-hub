@@ -19,6 +19,9 @@ export async function translateLanding(landingPageId: string, force = false): Pr
     }
     throw new Error(typeof msg === "string" && msg ? msg : "Não foi possível traduzir a landing page.");
   }
+  if (data?.missing?.en || data?.missing?.es) {
+    throw new Error("Alguns textos ainda não foram traduzidos. Os textos concluídos estão salvos; use ‘Traduzir o que falta’ novamente.");
+  }
   return data;
 }
 

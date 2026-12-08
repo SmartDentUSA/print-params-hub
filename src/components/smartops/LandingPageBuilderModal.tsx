@@ -261,6 +261,7 @@ export function LandingPageBuilderModal({ open, onOpenChange, form }: Props) {
         setHeroImage(nextHero);
         setTab("edit");
         toast.success("Landing page gerada");
+        refreshTranslations(saved);
       }
 
     } catch (e: any) {

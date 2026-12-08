@@ -1,11 +1,11 @@
 // Traduz os textos de uma landing page (pt-BR → en/es) e grava em content_i18n.
 // Apresentação apenas: não altera content, formulário, origem ou CRM. Só administradores (ou serviço interno).
-import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { corsHeaders } from "npm:@supabase/supabase-js@2.120.0/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { extractLandingStrings, planLandingTranslation, type LandingI18nEntry, type LandingString } from "../_shared/landing-i18n.ts";
+import { extractLandingStrings, planLandingTranslation, protectLandingValues, type LandingI18nEntry, type LandingString } from "../_shared/landing-i18n.ts";
 
 const Body = z.object({ landing_page_id: z.string().uuid(), force: z.boolean().optional() });
 const json = (body: unknown, status = 200) =>
@@ -14,18 +14,19 @@ const json = (body: unknown, status = 200) =>
 const BATCH = 80;
 
 async function translateBatch(items: LandingString[]): Promise<Map<number, { en: string; es: string }>> {
+  const protectedItems = items.map((s) => protectLandingValues(s.text));
   const prompt = `You translate the copy of a landing page from Brazilian Portuguese into English (US) and Spanish (neutral Latin American).
 The company is Smart Dent | Fluxo Digital (digital dentistry: 3D printing, resins, intraoral scanners, CAD software) and the readers are dentists and dental labs.
 
 Rules:
 - Translate faithfully. Do not add, remove or soften information. Keep a similar length (these are headlines, buttons, bullets and short paragraphs).
-- Never change numbers, prices, currency symbols (R$ stays R$), percentages, dates, measurement units, URLs, e-mails, emojis, line breaks or HTML tags.
+- Keep every __VALUE_N__ placeholder exactly once and unchanged. It is restored after translation. Never invent prices or commercial values. Keep measurement units, URLs, e-mails, emojis, line breaks and HTML tags unchanged.
 - Keep brand, company and product names exactly as written (Smart Dent, exocad, DentalCAD, exoplan, RayShape, BLZ, Vitality and any model name or code).
 - "path" only tells you where the text is used. Items whose path contains "headlineParts" are consecutive pieces of one headline: translate them so the pieces still read as one sentence in the same order.
 - Return every item, using the same "i".
 
 Items (JSON):
-${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: s.text })))}`;
+${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: protectedItems[i].text })))}`;
 
   const stream = await streamResponse({
     model: "openai/gpt-6-astra",
@@ -57,7 +58,13 @@ ${JSON.stringify(items.map((s, i) => ({ i, path: s.path, pt: s.text })))}`;
   }
   const parsed = JSON.parse(text) as { items: { i: number; en: string; es: string }[] };
   const map = new Map<number, { en: string; es: string }>();
-  for (const it of parsed.items ?? []) if (Number.isInteger(it.i)) map.set(it.i, { en: it.en, es: it.es });
+  for (const it of parsed.items ?? []) {
+    const original = protectedItems[it.i];
+    if (!Number.isInteger(it.i) || !original || typeof it.en !== "string" || typeof it.es !== "string") continue;
+    const en = original.restore(it.en);
+    const es = original.restore(it.es);
+    if (en !== null && es !== null) map.set(it.i, { en, es });
+  }
   return map;
 }
 
@@ -74,8 +81,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
 
-  const url = Deno.env.get("SUPABASE_URL")!;
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceKey) return json({ error: "Serviço indisponível" }, 500);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();

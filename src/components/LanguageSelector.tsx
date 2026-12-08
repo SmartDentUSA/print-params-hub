@@ -22,6 +22,12 @@ export function LanguageSelector() {
     chooseLanguage(value);
     if (value === language) return;
 
+    const homePaths: Record<LangCode, string> = { pt: '/', en: '/en/institutional', es: '/es/institucional' };
+    if (Object.values(homePaths).includes(location.pathname)) {
+      navigate(homePaths[value] + location.search + location.hash, { replace: true });
+      return;
+    }
+
     // Map language prefixes for Knowledge Base routes
     const knowledgeBasePaths: Record<LangCode, string> = {
       pt: '/base-conhecimento',
