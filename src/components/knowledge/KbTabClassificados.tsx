@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import UsadosDetail from '@/pages/UsadosDetail';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Loader2, MapPin, PlusCircle, Search, Eye } from 'lucide-react';
 import {
   CLASSIFIED_CATEGORIES, CLASSIFIED_CONDITIONS, UFS, categoryLabel, conditionLabel,
-  firstImage, formatPrice, listingUrl, type PublicListing,
+  firstImage, formatPrice, type PublicListing,
 } from '@/lib/classifieds';
 
 const PAGE_SIZE = 24;
@@ -28,6 +29,8 @@ export default function KbTabClassificados() {
   const [condition, setCondition] = useState(ALL);
   const [uf, setUf] = useState(ALL);
   const [order, setOrder] = useState('recent');
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const filtersKey = useMemo(
     () => [term, category, condition, uf, order].join('|'),
@@ -74,6 +77,18 @@ export default function KbTabClassificados() {
     setItems((prev) => [...prev, ...rows]);
     setDone(rows.length < PAGE_SIZE);
     setLoadingMore(false);
+  }
+
+  useEffect(() => {
+    if (selectedSlug) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [selectedSlug]);
+
+  if (selectedSlug) {
+    return (
+      <div ref={detailRef} className="kb-tab-classificados mx-auto w-full max-w-6xl">
+        <UsadosDetail slug={selectedSlug} embedded onBack={() => setSelectedSlug(null)} />
+      </div>
+    );
   }
 
   return (
@@ -151,7 +166,13 @@ export default function KbTabClassificados() {
             {items.map((l) => {
               const img = firstImage(l.images);
               return (
-                <Link key={l.id} to={listingUrl(l.slug || l.id)} className="group">
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setSelectedSlug(l.slug || l.id)}
+                  className="group block w-full text-left"
+                  aria-label={`Ver anúncio: ${l.title}`}
+                >
                   <Card className="h-full overflow-hidden transition-shadow group-hover:shadow-lg">
                     <div className="relative aspect-[4/3] bg-muted">
                       {img ? (
@@ -186,7 +207,7 @@ export default function KbTabClassificados() {
                       </p>
                     </CardContent>
                   </Card>
-                </Link>
+                </button>
               );
             })}
           </div>

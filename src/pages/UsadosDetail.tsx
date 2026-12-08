@@ -16,7 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Eye, Flag, Loader2, MapPin, MessageCircle, Pencil, PlayCircle, ShieldCheck, Share2 } from "lucide-react";
 import {
   CLASSIFIED_FIELD_LABELS, categoryLabel, conditionLabel, formatPrice, imageList, isVideoUrl,
-  splitDescription, whatsappLink, type ClassifiedFieldKey, type PublicListing,
+  listingUrl, splitDescription, whatsappLink, type ClassifiedFieldKey, type PublicListing,
 } from "@/lib/classifieds";
 
 const REPORT_REASONS = [
@@ -27,8 +27,15 @@ const REPORT_REASONS = [
   { value: "outro", label: "Outro motivo" },
 ];
 
-export default function UsadosDetail() {
-  const { slug } = useParams<{ slug: string }>();
+interface UsadosDetailProps {
+  slug?: string;
+  embedded?: boolean;
+  onBack?: () => void;
+}
+
+export default function UsadosDetail({ slug: slugProp, embedded = false, onBack }: UsadosDetailProps = {}) {
+  const { slug: routeSlug } = useParams<{ slug: string }>();
+  const slug = slugProp ?? routeSlug;
   const { toast } = useToast();
   const [listing, setListing] = useState<PublicListing | null>(null);
   const [loading, setLoading] = useState(true);
@@ -85,7 +92,9 @@ export default function UsadosDetail() {
   }
 
   async function share() {
-    const url = window.location.href;
+    const url = listing
+      ? new URL(listingUrl(listing.slug || listing.id), window.location.origin).toString()
+      : window.location.href;
     const text = `${listing?.title} — ${formatPrice(listing?.price ?? null)}\n${url}`;
     if (navigator.share) {
       try { await navigator.share({ title: listing?.title, text, url }); return; } catch { /* cancelado */ }
@@ -131,7 +140,11 @@ export default function UsadosDetail() {
       <div className="mx-auto max-w-md p-8 text-center">
         <h1 className="text-lg font-semibold">Anúncio não disponível</h1>
         <p className="mt-2 text-sm text-muted-foreground">Ele pode ter sido vendido ou expirado.</p>
-        <Button asChild className="mt-4"><Link to="/usados">Ver outros equipamentos</Link></Button>
+        {onBack ? (
+          <Button className="mt-4" onClick={onBack}>Ver outros equipamentos</Button>
+        ) : (
+          <Button asChild className="mt-4"><Link to="/usados">Ver outros equipamentos</Link></Button>
+        )}
       </div>
     );
   }
@@ -147,8 +160,8 @@ export default function UsadosDetail() {
     .map((k) => ({ label: CLASSIFIED_FIELD_LABELS[k], value: desc.fields[k] }));
 
   return (
-    <div className="min-h-screen bg-background pb-24">
-      <Helmet>
+    <div className={embedded ? "bg-background pb-8" : "min-h-screen bg-background pb-24"}>
+      {!embedded && <Helmet>
         <title>{`${listing.title} usado ${local ? `em ${local}` : ""} | Smart Dent`.slice(0, 60)}</title>
         <meta name="description" content={(listing.description || `${categoryLabel(listing.category)} usado à venda por ${formatPrice(listing.price)}.`).slice(0, 155)} />
         <link rel="canonical" href={`https://admin.smartdent.com.br/usados/${listing.slug || listing.id}`} />
@@ -172,13 +185,19 @@ export default function UsadosDetail() {
             availability: "https://schema.org/InStock",
           } : undefined,
         })}</script>
-      </Helmet>
+      </Helmet>}
 
       <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <Button asChild variant="ghost" size="sm" className="-ml-2">
-            <Link to="/usados"><ArrowLeft className="mr-1 h-4 w-4" /> Equipamentos usados</Link>
-          </Button>
+          {onBack ? (
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={onBack}>
+              <ArrowLeft className="mr-1 h-4 w-4" /> Voltar para classificados
+            </Button>
+          ) : (
+            <Button asChild variant="ghost" size="sm" className="-ml-2">
+              <Link to="/usados"><ArrowLeft className="mr-1 h-4 w-4" /> Equipamentos usados</Link>
+            </Button>
+          )}
           {isOwner && (
             <Button asChild size="sm" variant="outline">
               <Link to={`/usados/meus-anuncios?edit=${listing.id}`}>
@@ -291,7 +310,7 @@ export default function UsadosDetail() {
                     </dl>
                   )}
 
-                  <Button className="mt-5 hidden w-full bg-[#25D366] text-white hover:bg-[#1ebe5b] lg:flex"
+                  <Button className={`mt-5 w-full bg-[#25D366] text-white hover:bg-[#1ebe5b] ${embedded ? "flex" : "hidden lg:flex"}`}
                     size="lg" onClick={contact} disabled={contacting}>
                     {contacting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <MessageCircle className="mr-2 h-5 w-5" />}
                     Falar com o anunciante
@@ -361,8 +380,8 @@ export default function UsadosDetail() {
         </div>
       </div>
 
-      {/* CTA fixo no mobile */}
-      <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur lg:hidden">
+      {/* CTA fixo no mobile somente na página independente */}
+      {!embedded && <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur lg:hidden">
         <div className="mx-auto max-w-3xl">
           <Button className="w-full bg-[#25D366] text-white hover:bg-[#1ebe5b]" size="lg"
             onClick={contact} disabled={contacting}>
@@ -370,7 +389,7 @@ export default function UsadosDetail() {
             Falar com o anunciante
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
