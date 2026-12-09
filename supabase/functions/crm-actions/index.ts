@@ -21,7 +21,7 @@ const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "./agents.ts";
+import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "./agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -242,6 +242,7 @@ const AgentIn = z.object({
   name: z.string().trim().min(1).max(120), assistant_name: z.string().trim().min(1).max(120),
   personality: optText(2000), welcome_message: optText(2000), company_name: optText(200), company_description: optText(2000), instructions: optText(20000),
   is_active: z.boolean(), is_default: z.boolean(),
+  instance_ids: z.array(uuid).max(50).default([]),
   settings: z.object({
     temperature: z.number().min(0).max(1), debounce_seconds: z.number().int().min(0).max(60), wait_cadence: z.boolean(),
     segment_limit: z.number().int().min(50).max(2000), segment_min: z.number().int().min(0).max(500), history_max: z.number().int().min(1).max(200),
@@ -950,18 +951,33 @@ const TEST_VARS = { leadName: "Dr. Teste", leadCompany: "Clínica Teste", leadRo
 const agentRow = (a: AgentConfig) => ({
   name: a.name, assistant_name: a.assistant_name, personality: blank(a.personality), welcome_message: blank(a.welcome_message),
   company_name: blank(a.company_name), company_description: blank(a.company_description), instructions: blank(a.instructions),
-  is_active: a.is_active, is_default: a.is_default, settings: a.settings, tools: a.tools, followup: a.followup,
+  is_active: a.is_active, is_default: a.is_default, instance_ids: [...new Set(a.instance_ids ?? [])], settings: a.settings, tools: a.tools, followup: a.followup,
 });
+const INSTANCE_COLS = "id, nome_completo, ativo, messaging_provider, evolution_instance_name, evolution_phone, evolution_enabled, evolution_status, evo_go_status";
+async function instanceRows(): Promise<InstanceRow[]> {
+  const { data, error } = await sb.from("team_members").select(INSTANCE_COLS).eq("ativo", true).not("evolution_instance_name", "is", null);
+  if (error) throw new HttpError("Não foi possível carregar as instâncias de WhatsApp.", 500);
+  return (data ?? []) as InstanceRow[];
+}
 async function actionAgentList(ctx: Ctx) {
   requireAdmin(ctx, AGENT_ADMIN);
   const { data, error } = await sb.from("crm_agents").select("*").order("is_default", { ascending: false }).order("name");
   if (error) throw new HttpError("Não foi possível carregar os agentes.", 500);
-  return { agents: data ?? [], defaults: defaultAgent(), tool_labels: AGENT_TOOL_LABELS, followup_statuses: FOLLOWUP_STATUSES, timezones: AGENT_TIMEZONES };
+  const instances = agentInstances(await instanceRows(), data ?? []);
+  return { agents: data ?? [], instances, defaults: defaultAgent(), tool_labels: AGENT_TOOL_LABELS, followup_statuses: FOLLOWUP_STATUSES, timezones: AGENT_TIMEZONES };
 }
 async function actionAgentSave(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
   const input = parse(AgentIn, raw);
   const row = agentRow(input as AgentConfig);
+  if (row.instance_ids.length) {
+    const [rows, others] = await Promise.all([instanceRows(), sb.from("crm_agents").select("id, name, instance_ids").overlaps("instance_ids", row.instance_ids)]);
+    if (others.error) throw new HttpError("Não foi possível conferir as instâncias.", 500);
+    const known = new Map(rows.map((r) => [r.id, r]));
+    if (row.instance_ids.some((id) => !known.has(id))) throw new HttpError("Uma das instâncias escolhidas não existe mais ou está inativa. Atualize a tela.", 400);
+    const taken = instanceConflicts(row.instance_ids, others.data ?? [], input.id);
+    if (taken.length) throw new HttpError(`Instância já usada por outro agente: ${taken.map((t) => `${known.get(t.id)?.nome_completo ?? "instância"} (${t.agent})`).join(", ")}.`, 409);
+  }
   // Só um agente padrão: tira a marca dos outros antes de gravar este.
   if (row.is_default) {
     let q = sb.from("crm_agents").update({ is_default: false }).eq("is_default", true);

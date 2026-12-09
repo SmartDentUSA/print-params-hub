@@ -1,0 +1,2 @@
+ALTER TABLE public.crm_agents ADD COLUMN IF NOT EXISTS instance_ids uuid[] NOT NULL DEFAULT '{}';
+COMMENT ON COLUMN public.crm_agents.instance_ids IS 'team_members.id das instâncias de WhatsApp em que este agente é usado; cada instância pertence a no máximo um agente (validado em crm-actions agent_save).';

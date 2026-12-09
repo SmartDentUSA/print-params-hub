@@ -7,7 +7,7 @@ const schedule = () => ({ enabled: true, timezone: "America/Sao_Paulo", days: [d
 const tool = () => ({ enabled: false, triggers: [], examples: [] });
 const defaults = (): AgentDraft => ({
   name: "", assistant_name: "", personality: "", welcome_message: "", company_name: "Smart Dent", company_description: "", instructions: "",
-  is_active: false, is_default: false,
+  is_active: false, is_default: false, instance_ids: [],
   settings: { temperature: 0.7, debounce_seconds: 20, wait_cadence: true, segment_limit: 350, segment_min: 20, history_max: 30, hours: schedule() },
   tools: { update_status: tool(), add_tag: tool(), remove_tag: tool(), update_contact: tool(), stop_ai: tool() },
   followup: { enabled: false, statuses: ["Sem resultado"], mark_no_result: true, schedule: schedule(), steps: [] },
@@ -36,4 +36,11 @@ test("agente antigo abre com os padrões que faltam", () => {
   assert.equal(d.settings.temperature, 0.2);
   assert.equal(d.settings.segment_limit, 350);
   assert.equal(d.tools.stop_ai.enabled, false);
+});
+
+test("instâncias do agente: marca sem repetir e desmarca", async () => {
+  const { toggleInstance } = await import("./agents.ts");
+  assert.deepEqual(toggleInstance(["a"], "b", true), ["a", "b"]);
+  assert.deepEqual(toggleInstance(["a", "b"], "b", true), ["a", "b"]);
+  assert.deepEqual(toggleInstance(["a", "b"], "a", false), ["b"]);
 });

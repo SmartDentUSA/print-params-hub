@@ -4776,6 +4776,7 @@ export type Database = {
           created_by_name: string | null
           followup: NonNullable<Json>
           id: string
+          instance_ids: string[]
           instructions: string | null
           is_active: boolean
           is_default: boolean
@@ -4796,6 +4797,7 @@ export type Database = {
           created_by_name?: string | null
           followup?: NonNullable<Json>
           id?: string
+          instance_ids?: string[]
           instructions?: string | null
           is_active?: boolean
           is_default?: boolean
@@ -4815,6 +4817,7 @@ export type Database = {
           created_by_name?: string | null
           followup?: NonNullable<Json>
           id?: string
+          instance_ids?: string[]
           instructions?: string | null
           is_active?: boolean
           is_default?: boolean

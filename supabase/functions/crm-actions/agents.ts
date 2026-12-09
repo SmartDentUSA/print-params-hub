@@ -25,10 +25,41 @@ export type AgentConfig = {
   name: string; assistant_name: string; personality?: string | null; welcome_message?: string | null;
   company_name?: string | null; company_description?: string | null; instructions?: string | null;
   is_active: boolean; is_default: boolean;
+  /** team_members.id das instâncias de WhatsApp em que o agente é usado. */
+  instance_ids?: string[];
   settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string }[] };
 };
+
+export type InstanceRow = {
+  id: string; nome_completo: string | null; ativo: boolean | null; messaging_provider: string | null;
+  evolution_instance_name: string | null; evolution_phone: string | null; evolution_enabled: boolean | null;
+  evolution_status: string | null; evo_go_status: string | null;
+};
+export type AgentInstance = { id: string; owner: string; instance: string; phone: string | null; connected: boolean; used_by: { id: string; name: string } | null };
+type AgentRef = { id: string; name: string; instance_ids?: string[] | null };
+/** Instância ativa: membro ativo, instância habilitada e conectada no provedor que ele usa (Evolution ou Evolution Go). */
+export function instanceConnected(r: InstanceRow): boolean {
+  if (!r.ativo || !r.evolution_instance_name || !r.evolution_enabled) return false;
+  if (r.messaging_provider === "evolution_go") return r.evo_go_status === "connected";
+  return r.messaging_provider === "evolution" && r.evolution_status === "connected";
+}
+/** Lista do seletor: instâncias ativas, mais as já escolhidas por algum agente (marcadas como desconectadas) para não sumirem da tela. */
+export function agentInstances(rows: InstanceRow[], agents: AgentRef[]): AgentInstance[] {
+  const owner = new Map<string, { id: string; name: string }>();
+  for (const a of agents) for (const id of a.instance_ids ?? []) if (!owner.has(id)) owner.set(id, { id: a.id, name: a.name });
+  return rows
+    .filter((r) => r.evolution_instance_name && (instanceConnected(r) || owner.has(r.id)))
+    .map((r) => ({ id: r.id, owner: r.nome_completo ?? "", instance: r.evolution_instance_name!, phone: r.evolution_phone, connected: instanceConnected(r), used_by: owner.get(r.id) ?? null }))
+    .sort((a, b) => a.owner.localeCompare(b.owner, "pt-BR"));
+}
+/** Uma instância atende por um agente só: devolve as escolhidas que já pertencem a outro agente. */
+export function instanceConflicts(ids: string[], agents: AgentRef[], selfId?: string | null): { id: string; agent: string }[] {
+  const out: { id: string; agent: string }[] = [];
+  for (const a of agents) if (a.id !== selfId) for (const id of a.instance_ids ?? []) if (ids.includes(id)) out.push({ id, agent: a.name });
+  return out;
+}
 
 /** Semana de segunda a domingo; domingo começa fechado. */
 export const defaultSchedule = (enabled: boolean): AgentSchedule => ({
@@ -40,7 +71,7 @@ const emptyTool = (): AgentTool => ({ enabled: false, triggers: [], examples: []
 export function defaultAgent(): AgentConfig {
   return {
     name: "", assistant_name: "", personality: "", welcome_message: "", company_name: "Smart Dent", company_description: "", instructions: "",
-    is_active: false, is_default: false,
+    is_active: false, is_default: false, instance_ids: [],
     settings: { temperature: 0.7, debounce_seconds: 20, wait_cadence: true, segment_limit: 350, segment_min: 20, history_max: 30, hours: defaultSchedule(false) },
     tools: {
       update_status: emptyTool(), add_tag: emptyTool(), remove_tag: emptyTool(), update_contact: emptyTool(),

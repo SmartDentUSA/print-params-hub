@@ -25,13 +25,16 @@ export type AgentDraft = {
   name: string; assistant_name: string; personality: string; welcome_message: string;
   company_name: string; company_description: string; instructions: string;
   is_active: boolean; is_default: boolean;
+  /** Instâncias de WhatsApp (membros da equipe) em que o agente é usado. */
+  instance_ids: string[];
   settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: AgentFollowupStep[] };
 };
 export type CrmAgent = AgentDraft & { id: string; updated_at: string; created_by_name: string | null };
+export type AgentInstance = { id: string; owner: string; instance: string; phone: string | null; connected: boolean; used_by: { id: string; name: string } | null };
 export type CrmAgentList = {
-  agents: CrmAgent[]; defaults: AgentDraft; tool_labels: Record<AgentToolKey, string>; followup_statuses: string[]; timezones: string[];
+  agents: CrmAgent[]; instances?: AgentInstance[]; defaults: AgentDraft; tool_labels: Record<AgentToolKey, string>; followup_statuses: string[]; timezones: string[];
 };
 export const BUILDER_FIELD_LABELS = {
   assistant_name: "Nome do assistente", personality: "Personalidade", welcome_message: "Mensagem de boas-vindas", instructions: "Instruções",
@@ -52,6 +55,7 @@ export function toDraft(saved: Partial<AgentDraft> | null, defaults: AgentDraft)
     name: text(saved.name), assistant_name: text(saved.assistant_name), personality: text(saved.personality), welcome_message: text(saved.welcome_message),
     company_name: text(saved.company_name), company_description: text(saved.company_description), instructions: text(saved.instructions),
     is_active: !!saved.is_active, is_default: !!saved.is_default,
+    instance_ids: Array.isArray(saved.instance_ids) ? saved.instance_ids : [],
     settings: { ...d.settings, ...(saved.settings ?? {}), hours: { ...d.settings.hours, ...(saved.settings?.hours ?? {}) } },
     tools,
     followup: { ...d.followup, ...(saved.followup ?? {}), schedule: { ...d.followup.schedule, ...(saved.followup?.schedule ?? {}) } },
@@ -81,3 +85,6 @@ export function agentProblems(a: AgentDraft): string[] {
 }
 
 export const applyChanges = (a: AgentDraft, changes: BuilderChanges): AgentDraft => ({ ...a, ...changes });
+
+/** Marca ou desmarca uma instância no agente. */
+export const toggleInstance = (ids: string[], id: string, on: boolean): string[] => (on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));

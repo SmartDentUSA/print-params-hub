@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Clock, Copy, Eye, Globe, Hash, Loader2, Plus, Repeat, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import { Clock, Copy, Eye, Globe, Hash, Loader2, Plus, Repeat, Scissors, Smartphone, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { crmCall } from "@/lib/crm/api";
-import { AGENT_TOOL_HELP, AGENT_TOOL_KEYS, WEEK_DAY_LABELS, copyMonday, type AgentDraft, type AgentSchedule, type AgentTool, type AgentToolKey, type CrmAgentList } from "@/lib/crm/agents";
+import { AGENT_TOOL_HELP, AGENT_TOOL_KEYS, WEEK_DAY_LABELS, copyMonday, toggleInstance, type AgentDraft, type AgentSchedule, type AgentTool, type AgentToolKey, type CrmAgentList } from "@/lib/crm/agents";
 
 export type TabProps = { draft: AgentDraft; set: (patch: Partial<AgentDraft>) => void; meta: CrmAgentList };
 
@@ -123,11 +123,46 @@ export function ScheduleEditor({ label, value, timezones, onChange }: { label: s
   );
 }
 
+/** Instâncias de WhatsApp ativas em que o agente é usado; uma instância atende por um agente só. */
+function InstancesCard({ draft, set, meta }: TabProps) {
+  const list = meta.instances ?? [];
+  const ids = draft.instance_ids ?? [];
+  return (
+    <Card title="Instâncias de WhatsApp" icon={Smartphone}
+      hint="Escolha em quais instâncias ativas este agente é usado. Cada instância atende por um agente só."
+      action={<span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">{ids.length} selecionada{ids.length === 1 ? "" : "s"}</span>}>
+      {list.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">Nenhuma instância ativa e conectada no momento.</p>
+      ) : (
+        <ul aria-label="Instâncias de WhatsApp" className="divide-y rounded-lg border">
+          {list.map((i) => {
+            const other = i.used_by && i.used_by.id !== draft.id ? i.used_by.name : null;
+            const on = ids.includes(i.id);
+            return (
+              <li key={i.id} className={cn("flex items-center gap-3 px-3 py-2", other && "opacity-60")}>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{i.owner || i.instance}
+                    <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-medium", i.connected ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-destructive/10 text-destructive")}>{i.connected ? "Conectada" : "Desconectada"}</span>
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">{i.instance}{i.phone ? ` · +${i.phone}` : ""}{other ? ` · em uso pelo agente ${other}` : ""}</p>
+                </div>
+                <Switch aria-label={`Usar o agente em ${i.owner || i.instance}`} checked={on} disabled={!!other && !on}
+                  onCheckedChange={(v) => set({ instance_ids: toggleInstance(ids, i.id, v) })} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export function SettingsTab({ draft, set, meta }: TabProps) {
   const s = draft.settings;
   const upd = (patch: Partial<AgentDraft["settings"]>) => set({ settings: { ...s, ...patch } });
   return (
     <div className="space-y-3">
+      <InstancesCard draft={draft} set={set} meta={meta} />
       <Card title="Comportamento do modelo" hint="Ajusta como o agente formula respostas." icon={Sparkles}>
         <div className="divide-y">
           <Range label="Temperatura" hint="Controla a aleatoriedade das respostas. Valores mais altos (ex: 0.8) tornam a saída mais aleatória, enquanto valores mais baixos (ex: 0.2) a tornam mais determinística. Fica salva; o chat de teste ainda não a aplica."

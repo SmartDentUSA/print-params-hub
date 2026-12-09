@@ -38,3 +38,26 @@ Deno.test("só ferramentas ligadas entram no prompt, e o teste não as recebe", 
   assertEquals(agentSystemPrompt(a, { leadName: "Ana" }, true).includes("# Ferramentas"), true);
   assertEquals(test.includes("Nunca informe preços"), true);
 });
+
+Deno.test("instâncias: só ativas e conectadas entram; uma instância pertence a um agente", async () => {
+  const { agentInstances, instanceConflicts, instanceConnected } = await import("./agents.ts");
+  const base = { nome_completo: "Ana", ativo: true, messaging_provider: "evolution", evolution_instance_name: "ana", evolution_phone: "5516", evolution_enabled: true, evolution_status: "connected", evo_go_status: "unknown" };
+  const rows = [
+    { ...base, id: "a" },
+    { ...base, id: "b", nome_completo: "Bia", evolution_status: "disconnected" },
+    { ...base, id: "c", nome_completo: "Caio", messaging_provider: "evolution_go", evolution_status: "disconnected", evo_go_status: "connected" },
+    { ...base, id: "d", nome_completo: "Davi", ativo: false },
+    { ...base, id: "e", nome_completo: "Eva", evolution_enabled: false },
+    { ...base, id: "f", nome_completo: "Fábio", messaging_provider: "waleads" },
+  ];
+  const eq = (x: unknown, y: unknown) => { if (JSON.stringify(x) !== JSON.stringify(y)) throw new Error(`${JSON.stringify(x)} != ${JSON.stringify(y)}`); };
+  eq(rows.map(instanceConnected), [true, false, true, false, false, false]);
+  eq(agentInstances(rows, []).map((i) => i.id), ["a", "c"]);
+  // Bia desconectou, mas já estava escolhida: continua na lista, marcada.
+  const list = agentInstances(rows, [{ id: "ag1", name: "Comercial", instance_ids: ["b"] }]);
+  eq(list.map((i) => [i.id, i.connected, i.used_by?.name ?? null]), [["a", true, null], ["b", false, "Comercial"], ["c", true, null]]);
+  const agents = [{ id: "ag1", name: "Comercial", instance_ids: ["a"] }, { id: "ag2", name: "CS", instance_ids: ["c"] }];
+  eq(instanceConflicts(["a", "c"], agents, "ag1"), [{ id: "c", agent: "CS" }]);
+  eq(instanceConflicts(["a"], agents, "ag1"), []);
+  eq(instanceConflicts(["a"], agents, null), [{ id: "a", agent: "Comercial" }]);
+});
