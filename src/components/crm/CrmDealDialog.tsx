@@ -100,7 +100,11 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const q = useQuery({ queryKey: ["crm-deal", dealId], enabled: !!dealId, queryFn: () => crmCall<CrmDealDetail>("deal", { deal_id: dealId! }) });
+  const q = useQuery({
+    queryKey: ["crm-deal", dealId], enabled: !!dealId,
+    queryFn: () => { if (!dealId) throw new Error("Negócio não selecionado."); return crmCall<CrmDealDetail>("deal", { deal_id: dealId }); },
+    refetchInterval: (query) => query.state.data?.events.some((e) => e.event_type === "reuniao_briefing" && e.event_data?.status === "generating") ? 10_000 : false,
+  });
   const d = q.data;
   const nome = d?.lead?.nome || d?.person?.nome || d?.deal.deal_title || "Negócio";
   const ref: DealRef | null = d ? { id: d.deal.id, nome } : null;
