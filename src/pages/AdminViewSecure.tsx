@@ -12,6 +12,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AdminSidebar } from "@/components/AdminSidebar";
 import { Wrench, RefreshCw, Database, Zap, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { sectionSearchParams } from "@/lib/adminNavigation";
 
 // Admin sections — lazy-loaded so the auth shell paints fast
 const AdminStats = lazy(() => import("@/components/AdminStats").then(m => ({ default: m.AdminStats })));
@@ -197,6 +198,11 @@ export default function AdminViewSecure() {
 
   const isSmartOps = activeSection.startsWith('so-');
 
+  const openSection = useCallback((section: string, sub?: string) => {
+    setActiveSection(section);
+    setSearchParams((prev) => sectionSearchParams(prev, section, sub), { replace: true });
+  }, [setSearchParams]);
+
   useEffect(() => {
     const checkAuthAndRole = async () => {
       try {
@@ -242,24 +248,22 @@ export default function AdminViewSecure() {
   }, [loadUserAccess]);
 
   // Links diretos das abas do CRM também precisam abrir a seção correspondente no painel.
+  const crmTab = searchParams.get("crm_tab");
   useEffect(() => {
-    if (searchParams.has("crm_tab")) setActiveSection("so-crm");
-  }, [searchParams]);
+    if (crmTab !== null) setActiveSection("so-crm");
+  }, [crmTab]);
 
   // Botão "Abrir a tela" do Copilot: abre a mesma seção do menu lateral.
   useEffect(() => {
     const onOpen = (e: Event) => {
       const { section, sub } = (e as CustomEvent<{ section?: string; sub?: string }>).detail || {};
       if (!section) return;
-      setActiveSection(section);
-      if (sub) {
-        setSearchParams((prev) => { const next = new URLSearchParams(prev); next.set("sub", sub); return next; }, { replace: true });
-      }
+      openSection(section, sub);
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("admin:open-section", onOpen);
     return () => window.removeEventListener("admin:open-section", onOpen);
-  }, [setSearchParams]);
+  }, [openSection]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -400,7 +404,7 @@ export default function AdminViewSecure() {
               navigate('/suporte-tecnico');
               return;
             }
-            setActiveSection(section);
+            openSection(section);
           }}
           isAdmin={isAdmin}
           isAuthor={isAuthor}
