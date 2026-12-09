@@ -180,6 +180,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                         <td className="px-3 py-2">
                           <p className="leading-tight">{l.name}</p>
                           {l.list_price > l.unit_price && <p className="text-xs text-muted-foreground">Tabela {formatBRL(l.list_price)}</p>}
+                          {!(l.unit_price > 0) && <p className="text-xs font-medium text-destructive">Sem preço — informe o valor unitário.</p>}
                         </td>
                         <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="h-8 w-16 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
                         <td className="px-2 py-2"><Input aria-label={`Preço unitário de ${l.name}`} className="h-8 w-28 text-right" type="number" min={0} step={0.01} value={l.unit_price} onChange={(e) => patch(l.key, { unit_price: Number(e.target.value) })} /></td>
