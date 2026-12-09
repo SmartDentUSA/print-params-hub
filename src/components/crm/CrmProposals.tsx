@@ -19,7 +19,7 @@ import { buildProposalPdf, proposalFileName } from "@/lib/crm/proposalPdf";
 import { cn } from "@/lib/utils";
 import { useCrmRefresh } from "./CrmQuickDialogs";
 
-type Line = { key: string; name: string; sku: string | null; group: string | null; quantity: number; unit_price: number; list_price: number };
+type Line = { key: string; source: string | null; name: string; sku: string | null; group: string | null; quantity: number; unit_price: number; list_price: number };
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const FREIGHT_TYPES = ["CIF (por conta da Smart Dent)", "FOB (por conta do cliente)"];
 
@@ -63,12 +63,12 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
 
   const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
     ? ls.map((l) => (l.key === p.key ? { ...l, quantity: l.quantity + 1 } : l))
-    : [...ls, { key: p.key, name: p.name, sku: p.sku, group: p.group, quantity: p.default_qty || 1, unit_price: p.unit_price, list_price: p.list_price }]);
+    : [...ls, { key: p.key, source: p.price_source ?? null, name: p.name, sku: p.sku, group: p.group, quantity: p.default_qty || 1, unit_price: p.unit_price, list_price: p.list_price }]);
   const patch = (key: string, v: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...v } : l)));
   const addCustom = () => {
     const price = Number(custom.price.replace(",", "."));
     if (!custom.name.trim() || !(price >= 0) || custom.price === "") { toast.error("Informe o nome e o preço do item."); return; }
-    setLines((ls) => [...ls, { key: `avulso:${crypto.randomUUID()}`, name: custom.name.trim(), sku: null, group: null, quantity: 1, unit_price: price, list_price: price }]);
+    setLines((ls) => [...ls, { key: `avulso:${crypto.randomUUID()}`, source: "Item avulso (valor digitado)", name: custom.name.trim(), sku: null, group: null, quantity: 1, unit_price: price, list_price: price }]);
     setCustom({ name: "", price: "" });
   };
 
@@ -84,7 +84,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
         items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: l.list_price })),
         freight_value: freightValue, freight_type: freightType || null, payment_method: payment || null,
         installments: installments ? Number(installments) : null, valid_until: validity || null, notes: notes || null,
-        price_table_id: catalog.data?.table?.id ?? null, price_table_name: catalog.data?.source ?? null,
+        price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
       });
       try { openBlob(await attachPdf(dealId, r.proposal, r.seller)); return { ...r, pdf: true }; }
       catch { return { ...r, pdf: false }; }
@@ -103,7 +103,16 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
       <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>Gerar proposta</DialogTitle>
-          <DialogDescription>{catalog.data?.source ?? "Carregando preços…"}</DialogDescription>
+          <DialogDescription>{catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
+          {catalog.data?.sources && (
+            <ul aria-label="Origem dos preços" className="flex flex-wrap gap-1.5 pt-1">
+              {catalog.data.sources.map((x) => (
+                <li key={x.label} className={cn("rounded-full border px-2 py-0.5 text-[11px]", x.label.startsWith("Sem preço") ? "text-muted-foreground" : "bg-muted/60")}>
+                  {x.label} · <span className="font-semibold">{x.count}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </DialogHeader>
         <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto md:grid-cols-[440px_1fr] md:overflow-hidden">
           <div className="flex min-h-0 flex-col border-b p-4 md:border-b-0 md:border-r">
@@ -125,6 +134,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                         <span className="block break-words text-xs leading-snug">{p.product ?? p.name}</span>
                         {p.variation && <span className="mt-0.5 inline-block rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary">{p.variation}</span>}
                         <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{[p.sku ? `SKU ${p.sku}` : null, p.category].filter(Boolean).join(" · ")}</span>
+                        {p.price_source && <span className="block text-[10px] leading-tight text-muted-foreground">Preço: {p.price_source}</span>}
                       </span>
                       <span className="shrink-0 whitespace-nowrap text-right text-xs">
                         {p.list_price > p.unit_price && <span className="block text-[10px] text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
@@ -180,6 +190,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                         <td className="px-3 py-2">
                           <p className="leading-tight">{l.name}</p>
                           {l.list_price > l.unit_price && <p className="text-xs text-muted-foreground">Tabela {formatBRL(l.list_price)}</p>}
+                          {l.source && <p className="text-[11px] text-muted-foreground">Preço: {l.source}</p>}
                           {!(l.unit_price > 0) && <p className="text-xs font-medium text-destructive">Sem preço — informe o valor unitário.</p>}
                         </td>
                         <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="h-8 w-16 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
@@ -271,6 +282,7 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
                 <p className="text-xs text-muted-foreground">
                   {[p.party.name, ENTITY_LABEL[p.contract_entity], p.created_by_name, formatDateTime(p.created_at), p.valid_until ? `válida até ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
                 </p>
+                {p.price_table_name && <p className="text-xs text-muted-foreground">Origem dos preços: {p.price_table_name}</p>}
               </div>
               {p.status === "assinada" ? (
                 <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">{PROPOSAL_STATUS_LABEL.assinada}</span>

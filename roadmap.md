@@ -52,3 +52,4 @@
 - [ ] Catálogo: 65 itens (ATOS, parte das resinas, equipamentos como MEDIT i900, Asiga) sem preço em nenhum cadastro.
 - [x] CRM Vendas: 21 negócios abertos aqui e já ganhos/estagnados no PipeRun ficam como estão (decisão do usuário).
 - [x] CRM: cabeçalho com os botões da Agenda (Cadastrar indicações, Inscrição KOLs, Tabela vigente, Criativos).
+- [x] CRM proposta: origem de cada preço e tabela usada identificadas no cabeçalho, em cada item, na proposta gravada e na aba Propostas.

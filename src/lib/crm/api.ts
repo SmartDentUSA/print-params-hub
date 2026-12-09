@@ -82,8 +82,8 @@ export type CrmProposal = {
   payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;
   price_table_name: string | null; file_id: string | null; created_by_name: string | null; created_at: string;
 };
-export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null };
-export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; currency: string; products: CrmProduct[] };
+export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null; price_source?: string | null };
+export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; currency: string; products: CrmProduct[] };
 export type CrmSeller = { name: string; email: string | null; phone: string | null };
 
 export type CrmMessage = {

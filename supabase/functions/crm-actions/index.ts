@@ -687,7 +687,7 @@ async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
         const unit = Number(i.promotional_unit_price) || 0;
         if (unit <= 0) continue;
         products.push({ key: `combo:${i.id}`, name: i.name, product: i.name, variation: null, sku: i.sku ?? null, category: (sec as any).title, group: (sec as any).title,
-          list_price: Number(i.market_unit_price) || unit, unit_price: unit, default_qty: Number(i.quantity) || 1 });
+          list_price: Number(i.market_unit_price) || unit, unit_price: unit, default_qty: Number(i.quantity) || 1, price_source: `Tabela vigente "${t.name}"` });
       }
     }
   }
@@ -700,7 +700,10 @@ async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
   const byProduct = new Map<string, any[]>();
   for (const v of vars ?? []) byProduct.set(v.catalog_product_id, [...(byProduct.get(v.catalog_product_id) ?? []), v]);
   // Itens sem preço no catálogo (equipamentos, softwares): preço cheio ("mercado") da tabela comercial mais recente, nunca o promocional vencido.
-  const full = { byVar: new Map<string, number>(), byProd: new Map<string, number>(), byName: new Map<string, number>() };
+  type Full = { m: number; table: string };
+  const full = { byVar: new Map<string, Full>(), byProd: new Map<string, Full>(), byName: new Map<string, Full>() };
+  const SRC_CATALOG = "Cadastro do catálogo";
+  const srcFull = (f: Full) => `Preço cheio da tabela "${f.table}"`;
   const nameKey = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   {
     const recent = ((rows ?? []) as any[]).slice().sort((a, b) => String(b.valid_until ?? b.updated_at ?? "").localeCompare(String(a.valid_until ?? a.updated_at ?? ""))).slice(0, 6);
@@ -710,7 +713,7 @@ async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
       ? await sb.from("promotional_table_items").select("section_id, catalog_product_id, catalog_variation_id, name, market_unit_price").in("section_id", [...rank.keys()]).gt("market_unit_price", 0).limit(3000)
       : { data: [] as any[] };
     for (const i of (ritems ?? []).slice().sort((a: any, b: any) => (rank.get(a.section_id) ?? 9) - (rank.get(b.section_id) ?? 9))) {
-      const m = Number(i.market_unit_price) || 0;
+      const m: Full = { m: Number(i.market_unit_price) || 0, table: String(recent[rank.get(i.section_id) ?? 0]?.name ?? "").trim() || "comercial" };
       if (i.catalog_variation_id && !full.byVar.has(i.catalog_variation_id)) full.byVar.set(i.catalog_variation_id, m);
       if (i.catalog_product_id && !i.catalog_variation_id && !full.byProd.has(i.catalog_product_id)) full.byProd.set(i.catalog_product_id, m);
       const k = nameKey(i.name);
@@ -721,23 +724,32 @@ async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
     const category = p.product_category ?? "Outros";
     const variations = byProduct.get(p.id) ?? [];
     if (!variations.length) {
-      const base = Number(p.price) || full.byProd.get(p.id) || full.byName.get(nameKey(p.name)) || 0;
-      products.push({ key: p.id, name: p.name, product: p.name, variation: null, sku: null, category, group: null, list_price: base, unit_price: base, default_qty: 1 });
+      const fb = Number(p.price) > 0 ? null : full.byProd.get(p.id) ?? full.byName.get(nameKey(p.name)) ?? null;
+      const base = Number(p.price) || fb?.m || 0;
+      products.push({ key: p.id, name: p.name, product: p.name, variation: null, sku: null, category, group: null, list_price: base, unit_price: base, default_qty: 1,
+        price_source: base > 0 ? (fb ? srcFull(fb) : SRC_CATALOG) : null });
       continue;
     }
     for (const v of variations) {
       if (isFreeSample(p.product_category, p.product_subcategory, v.presentation_qty)) continue;
       const size = [v.presentation_qty, v.unidade].filter(Boolean).join(" ");
       const label = [size, v.color].filter(Boolean).join(" · ");
-      const base = Number(v.price_brl) || full.byVar.get(v.id) || (variations.length === 1 ? full.byProd.get(p.id) || full.byName.get(nameKey(p.name)) : 0) || 0;
+      const fb = Number(v.price_brl) > 0 ? null : full.byVar.get(v.id) ?? (variations.length === 1 ? full.byProd.get(p.id) ?? full.byName.get(nameKey(p.name)) ?? null : null);
+      const base = Number(v.price_brl) || fb?.m || 0;
       const hit = v.sku ? promo.get(String(v.sku).trim()) : undefined;
+      const unit = hit ? hit.unit : base;
       products.push({ key: v.id, name: label ? `${p.name} — ${label}` : p.name, product: p.name, variation: label || null, sku: v.sku ?? null, category, group: null,
-        list_price: hit ? Math.max(hit.list, base) : base, unit_price: hit ? hit.unit : base, default_qty: 1 });
+        list_price: hit ? Math.max(hit.list, base) : base, unit_price: unit, default_qty: 1,
+        price_source: hit ? `Tabela vigente "${t.name}"` : unit > 0 ? (fb ? srcFull(fb) : SRC_CATALOG) : null });
     }
   }
+  const counts = new Map<string, number>();
+  for (const x of products) { const k = String(x.price_source ?? "Sem preço cadastrado"); counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const sources = [...counts.entries()].map(([label, count]) => ({ label, count }));
   return {
     table: t ? { id: t.id, name: t.name, valid_until: t.valid_until } : null,
-    source: t ? `Catálogo completo · preços da tabela vigente: ${t.name}` : "Catálogo completo · preço de tabela",
+    source: t ? `Tabela vigente "${t.name}"` : "Sem tabela vigente hoje",
+    sources,
     without_price: products.filter((x) => !(Number(x.unit_price) > 0)).length,
     currency: "BRL", products,
   };
