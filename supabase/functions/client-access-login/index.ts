@@ -2,6 +2,10 @@
 // Ações: request (envia link), lookup (dados do token), confirm (cria sessão).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
+import { z } from "npm:zod@3.23.8";
+import { newPasswordError } from "./password.ts";
+
+const PasswordIn = z.object({ password: z.string().max(200).optional(), new_password: z.string().max(200).optional() });
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -105,9 +109,36 @@ Deno.serve(async (req) => {
         if (hit) teamMember = { id: hit.id, nome_completo: hit.nome_completo };
       }
 
+      // Entrada do CRM: só a equipe; mesma resposta de senha errada para não revelar quem é da equipe.
+      if (body?.team_only === true && !teamMember) {
+        return json({ ok: false, password_required: true, error: "Celular ou senha incorretos." });
+      }
       // Sem cadastro na base de clientes nem na equipe → não libera acesso.
       if (!lead && !teamMember) {
         return json({ ok: false, error: "Não encontramos este celular na nossa base de clientes." }, 404);
+      }
+
+      // Equipe: além do celular, exige a senha cadastrada (inicial com troca obrigatória).
+      // Respostas com status 200 para o navegador conseguir ler o motivo.
+      if (teamMember) {
+        const parsed = PasswordIn.safeParse({ password: body?.password ?? undefined, new_password: body?.new_password ?? undefined });
+        if (!parsed.success) return json({ ok: false, password_required: true, error: "Senha inválida." });
+        const password = parsed.data.password ?? "";
+        if (!password) return json({ ok: false, password_required: true, error: "Informe a sua senha." });
+        const { data: verdict, error: eV } = await supabase.rpc("fn_team_password_verify", { p_member: teamMember.id, p_password: password });
+        if (eV) throw eV;
+        if (verdict === "locked") return json({ ok: false, password_required: true, error: "Muitas tentativas seguidas. Aguarde 10 minutos e tente de novo." });
+        if (verdict === "must_change") {
+          const next = parsed.data.new_password ?? "";
+          if (!next) return json({ ok: false, password_required: true, must_change: true, error: "Crie uma nova senha para continuar." });
+          const problem = newPasswordError(next);
+          if (problem) return json({ ok: false, password_required: true, must_change: true, error: problem });
+          const { error: eSet } = await supabase.rpc("fn_team_password_set", { p_member: teamMember.id, p_password: next });
+          if (eSet) throw eSet;
+          await log("info", "team_password_changed", { team_member_id: teamMember.id });
+        } else if (verdict !== "ok") {
+          return json({ ok: false, password_required: true, error: "Celular ou senha incorretos." });
+        }
       }
 
       const email = technicalEmail(phone);

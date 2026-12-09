@@ -8,6 +8,8 @@ import { Smartphone, CheckCircle2, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { localPhoneDigits } from "@/lib/phoneInput";
+import { phoneLogin } from "@/lib/teamLogin";
+import { newPasswordError } from "@/lib/teamPassword";
 
 function formatPhone(v: string) {
   const d = localPhoneDigits(v);
@@ -64,6 +66,11 @@ export default function ClientLogin({ embedded = false, onSuccess }: ClientLogin
 
   const [phone, setPhone] = useState("");
   const [sending, setSending] = useState(false);
+  // Equipe Smart Dent: o servidor pede a senha (e a troca da senha inicial).
+  const [needPassword, setNeedPassword] = useState(false);
+  const [mustChange, setMustChange] = useState(false);
+  const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
 
   const [loadingToken, setLoadingToken] = useState(Boolean(token));
   const [invite, setInvite] = useState<{ nome: string | null; phone_masked: string } | null>(null);
@@ -86,18 +93,20 @@ export default function ClientLogin({ embedded = false, onSuccess }: ClientLogin
     e.preventDefault();
     setSending(true);
     try {
-      const { data, error } = await supabase.functions.invoke("client-access-login", {
-        body: { action: "direct", phone },
-      });
-      if (error || !data?.ok) {
-        throw new Error(data?.error || "Não encontramos este celular na nossa base de clientes.");
+      if (mustChange) {
+        const problem = newPasswordError(newPassword);
+        if (problem) throw new Error(problem);
       }
-      const { error: eSess } = await supabase.auth.verifyOtp({
-        type: "email",
-        token_hash: data.token_hash as string,
-      });
-      if (eSess) throw eSess;
-      const primeiro = String(data.nome ?? "").trim().split(/\s+/)[0];
+      const r = await phoneLogin({ phone, password: needPassword ? password : undefined, newPassword: mustChange ? newPassword : undefined });
+      if (r.status !== "ok") {
+        if (r.status === "error") throw new Error(r.message);
+        const first = !needPassword || (r.status === "must_change" && !mustChange);
+        setNeedPassword(true);
+        setMustChange(r.status === "must_change");
+        if (first) return;
+        throw new Error(r.message);
+      }
+      const primeiro = String(r.nome ?? "").trim().split(/\s+/)[0];
       toast({ title: `Bem-vindo(a)${primeiro ? `, ${primeiro}` : ""}!`, description: "Acesso liberado." });
       goNext();
     } catch (err) {
@@ -190,6 +199,18 @@ export default function ClientLogin({ embedded = false, onSuccess }: ClientLogin
                   required
                 />
               </div>
+              {needPassword && (
+                <div className="space-y-2">
+                  <Label htmlFor="client-password">Senha da equipe</Label>
+                  <Input id="client-password" type="password" autoComplete="current-password" maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+                </div>
+              )}
+              {mustChange && (
+                <div className="space-y-2">
+                  <Label htmlFor="client-new-password">Crie a sua nova senha (mínimo de 8 caracteres)</Label>
+                  <Input id="client-new-password" type="password" autoComplete="new-password" maxLength={72} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                </div>
+              )}
               <Button type="submit" className="w-full" disabled={sending || phone.replace(/\D+/g, "").length < 10}>
                 {sending ? (<><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Entrando...</>) : "Entrar"}
               </Button>

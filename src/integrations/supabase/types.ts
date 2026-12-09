@@ -31308,6 +31308,48 @@ export type Database = {
         }
         Relationships: []
       }
+      team_member_credentials: {
+        Row: {
+          changed_at: string | null
+          created_at: string
+          failed_attempts: number
+          locked_until: string | null
+          must_change: boolean
+          password_hash: string
+          team_member_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string | null
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          must_change?: boolean
+          password_hash: string
+          team_member_id: string
+          updated_at?: string
+        }
+        Update: {
+          changed_at?: string | null
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          must_change?: boolean
+          password_hash?: string
+          team_member_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_member_credentials_team_member_id_fkey"
+            columns: ["team_member_id"]
+            isOneToOne: true
+            referencedRelation: "team_members"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       team_members: {
         Row: {
           ativo: boolean
@@ -42750,6 +42792,15 @@ export type Database = {
         Returns: number
       }
       fn_team_member_by_phone: { Args: { p_phone: string }; Returns: string }
+      fn_team_password_reset: { Args: { p_member: string }; Returns: undefined }
+      fn_team_password_set: {
+        Args: { p_member: string; p_password: string }
+        Returns: undefined
+      }
+      fn_team_password_verify: {
+        Args: { p_member: string; p_password: string }
+        Returns: string
+      }
       fn_team_seller_stats: {
         Args: { _months?: number }
         Returns: {

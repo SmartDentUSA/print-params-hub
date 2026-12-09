@@ -992,6 +992,17 @@ async function actionSellerSet(ctx: Ctx, raw: unknown) {
   console.log("[crm-actions] seller_set", data.id, input.enabled, "por", ctx.userId);
   return { seller: { id: data.id, name: data.nome_completo, enabled: data.crm_enabled === true } };
 }
+/** Volta a senha de acesso da pessoa para a inicial, com troca obrigatória no próximo acesso. */
+async function actionSellerPasswordReset(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, "redefinem senhas da equipe");
+  const input = parse(z.object({ team_member_id: uuid }), raw);
+  const { data } = await sb.from("team_members").select("id, nome_completo").eq("id", input.team_member_id).maybeSingle();
+  if (!data) throw new HttpError("Pessoa não encontrada na equipe.", 404);
+  const { error } = await sb.rpc("fn_team_password_reset", { p_member: data.id });
+  if (error) throw new HttpError("Não foi possível redefinir a senha.", 500);
+  console.log("[crm-actions] seller_password_reset", data.id, "por", ctx.userId);
+  return { seller: { id: data.id, name: data.nome_completo } };
+}
 async function actionAgentList(ctx: Ctx) {
   requireAdmin(ctx, AGENT_ADMIN);
   const { data, error } = await sb.from("crm_agents").select("*").order("is_default", { ascending: false }).order("name");
@@ -1161,7 +1172,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
-  seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet,
+  seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
   agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,

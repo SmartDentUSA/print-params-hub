@@ -1,6 +1,8 @@
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Copy, Kanban, LayoutDashboard, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Copy, Kanban, KeyRound, LayoutDashboard, Loader2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -25,7 +27,13 @@ export function CrmSellers() {
   const openPage = (id: string, tab: "funil" | "dashboard") => setParams(() => {
     const n = new URLSearchParams(); if (tab === "dashboard") n.set("crm_tab", "dashboard"); n.set("crm_owner", id); return n;
   });
-  const link = `${window.location.origin}/crm`;
+  const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
+  const reset = useMutation({
+    mutationFn: (id: string) => crmCall<{ seller: { name: string } }>("seller_password_reset", { team_member_id: id }),
+    onSuccess: ({ seller }) => { toast.success(`Senha de ${seller.name} voltou para a inicial`); setResetFor(null); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const link = "https://www.smartdent.com.br/crm";
 
   if (q.isLoading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
   if (q.isError || !q.data) {
@@ -52,7 +60,7 @@ export function CrmSellers() {
         </Button>
       </div>
       <p role="note" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        O endereço é o mesmo para todos ({link}); a página muda conforme quem entra, por e-mail ou pelo celular cadastrado na equipe. Administradores entram sempre.
+        O endereço é o mesmo para todos ({link}); cada pessoa entra com o celular cadastrado na equipe e a própria senha, e vê só os seus negócios. A senha inicial é trocada no primeiro acesso; "Senha" devolve a inicial a quem esqueceu.
       </p>
       <ul aria-label="Vendedores do CRM" className="divide-y rounded-xl border bg-card">
         {sellers.map((s) => (
@@ -72,11 +80,24 @@ export function CrmSellers() {
             <p className="w-32 text-right text-sm tabular-nums"><span className="font-semibold">{s.open_deals.toLocaleString("pt-BR")}</span> <span className="text-xs text-muted-foreground">em aberto</span></p>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={!s.has_owner_code} aria-label={`Ver funil de ${s.name}`} onClick={() => openPage(s.id, "funil")}><Kanban className="h-3.5 w-3.5" /> Funil</Button>
+              <Button size="sm" variant="outline" aria-label={`Redefinir senha de ${s.name}`} onClick={() => setResetFor({ id: s.id, name: s.name })}><KeyRound className="h-3.5 w-3.5" /> Senha</Button>
               <Button size="sm" variant="outline" disabled={!s.has_owner_code} aria-label={`Ver dashboard de ${s.name}`} onClick={() => openPage(s.id, "dashboard")}><LayoutDashboard className="h-3.5 w-3.5" /> Dashboard</Button>
             </div>
           </li>
         ))}
       </ul>
+      <AlertDialog open={!!resetFor} onOpenChange={(o) => { if (!o) setResetFor(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Redefinir a senha de {resetFor?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>A senha volta para a inicial e a pessoa cria uma nova no próximo acesso.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction disabled={reset.isPending} onClick={(e) => { e.preventDefault(); if (resetFor) reset.mutate(resetFor.id); }}>Redefinir senha</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
