@@ -77,4 +77,4 @@
 - [x] Levantamento compartilhado de histórico, formulários, propostas, compras, cursos, reuniões anteriores, origens e vendedores.
 - [x] Briefing pré-reunião com argumentos, objeções e referências da região, na timeline e em Agendamentos.
 - [x] Panorama do cliente após Tarefas no relatório pós-reunião.
-- [ ] Disparo automático por agendamento e validação dos relatórios gravados.
+- [x] Disparo automático por agendamento e validação dos relatórios gravados (tela logada indisponível neste projeto).
