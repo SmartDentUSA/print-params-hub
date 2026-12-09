@@ -51,9 +51,11 @@ export function CrmAgents() {
     );
   }
   const meta = q.data;
-  const current = selected && selected !== "novo" ? meta.agents.find((a) => a.id === selected) ?? null : null;
-  if (selected === "novo" || current) {
-    return <AgentEditor key={current?.id ?? "novo"} meta={meta} saved={current} onBack={() => open(null)}
+  // Sem escolha na URL, a aba já abre nas configurações: o único agente, ou um novo quando não há nenhum. "lista" mantém a lista.
+  const auto = selected ? null : meta.agents.length === 1 ? meta.agents[0] : null;
+  const current = auto ?? (selected && selected !== "novo" ? meta.agents.find((a) => a.id === selected) ?? null : null);
+  if (selected === "novo" || current || (!selected && meta.agents.length === 0)) {
+    return <AgentEditor key={current?.id ?? "novo"} meta={meta} saved={current} onBack={() => open("lista")}
       onSaved={(a) => { qc.invalidateQueries({ queryKey: ["crm-agents"] }); if (!current) open(a.id); }} />;
   }
 

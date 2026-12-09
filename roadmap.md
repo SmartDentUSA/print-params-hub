@@ -56,3 +56,4 @@
 - [x] CRM: aba "Templates de propostas" (produtos + condições + textos do PDF; só administrador cria/edita; vendedor escolhe ao gerar a proposta)
 - [x] CRM: aba Agentes (lista, seis abas de configuração, Construtor com IA e chat de teste), só administrador; 5 testes de regras + 3 de tela; conferida com dados de exemplo e IA real fora da tela.
 - [ ] CRM Agentes: ligar o agente ao WhatsApp (responder leads, ferramentas, horários e follow-up em execução). Aguarda o usuário decidir e indicar o número; voz e base de conhecimento por agente não foram feitas.
+- [x] CRM Agentes: a aba abre direto nas seis sub-abas de configuração (novo agente quando não há nenhum; o único agente quando há um); a lista fica no link "Agentes".
