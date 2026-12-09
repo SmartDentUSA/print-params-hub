@@ -14,12 +14,13 @@ import {
   CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
   type CrmProduct, type CrmProposal, type CrmProposalCatalog, type CrmSeller, type ProposalStatus,
 } from "@/lib/crm/api";
-import { formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
+import { discountedPrice, formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
 import { buildProposalPdf, proposalFileName } from "@/lib/crm/proposalPdf";
 import { cn } from "@/lib/utils";
 import { useCrmRefresh } from "./CrmQuickDialogs";
 
-type Line = { key: string; source: string | null; name: string; sku: string | null; group: string | null; quantity: number; unit_price: number; list_price: number };
+/** `table_price` é o preço de tabela (editável); `unit_price` = preço de tabela menos o desconto da linha. */
+type Line = { key: string; source: string | null; name: string; product: string; variation: string | null; sku: string | null; group: string | null; quantity: number; table_price: number; discount_pct: number; unit_price: number; list_price: number };
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const FREIGHT_TYPES = ["CIF (por conta da Smart Dent)", "FOB (por conta do cliente)"];
 
@@ -89,25 +90,29 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
 
   const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
     ? ls.map((l) => (l.key === p.key ? { ...l, quantity: l.quantity + 1 } : l))
-    : [...ls, { key: p.key, source: p.price_source ?? null, name: p.name, sku: p.sku, group: p.group, quantity: p.default_qty || 1, unit_price: p.unit_price, list_price: p.list_price }]);
-  const patch = (key: string, v: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...v } : l)));
+    : [...ls, { key: p.key, source: p.price_source ?? null, name: p.name, product: p.product ?? p.name, variation: p.variation ?? null, sku: p.sku, group: p.group, quantity: p.default_qty || 1, table_price: p.unit_price, discount_pct: 0, unit_price: p.unit_price, list_price: p.list_price }]);
+  const patch = (key: string, v: Partial<Line>) => setLines((ls) => ls.map((l) => {
+    if (l.key !== key) return l;
+    const n = { ...l, ...v };
+    return { ...n, unit_price: discountedPrice(n.table_price, n.discount_pct) };
+  }));
   const addCustom = () => {
     const price = Number(custom.price.replace(",", "."));
     if (!custom.name.trim() || !(price >= 0) || custom.price === "") { toast.error("Informe o nome e o preço do item."); return; }
-    setLines((ls) => [...ls, { key: `avulso:${crypto.randomUUID()}`, source: "Item avulso (valor digitado)", name: custom.name.trim(), sku: null, group: null, quantity: 1, unit_price: price, list_price: price }]);
+    setLines((ls) => [...ls, { key: `avulso:${crypto.randomUUID()}`, source: "Item avulso (valor digitado)", name: custom.name.trim(), product: custom.name.trim(), variation: null, sku: null, group: null, quantity: 1, table_price: price, discount_pct: 0, unit_price: price, list_price: price }]);
     setCustom({ name: "", price: "" });
   };
 
   const freightValue = money(Number(freight.replace(",", ".")) || 0);
   const subtotal = money(lines.reduce((a, l) => a + l.quantity * money(l.unit_price), 0));
-  const listTotal = money(lines.reduce((a, l) => a + l.quantity * Math.max(l.list_price, l.unit_price), 0));
+  const listTotal = money(lines.reduce((a, l) => a + l.quantity * Math.max(l.list_price, l.table_price), 0));
   const total = money(subtotal + freightValue);
 
   const create = useMutation({
     mutationFn: async () => {
       const r = await crmCall<{ proposal: CrmProposal; seller: CrmSeller }>("proposal_save", {
         deal_id: dealId, contract_entity: entity,
-        items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: l.list_price })),
+        items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: Math.max(l.list_price, money(l.table_price)) })),
         freight_value: freightValue, freight_type: freightType || null, payment_method: payment || null,
         installments: installments ? Number(installments) : null, valid_until: validity || null, notes: notes || null,
         price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
@@ -122,7 +127,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const invalid = lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.unit_price >= 0)) || !party.name;
+  const invalid = lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100)) || !party.name;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
@@ -250,19 +255,28 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50 text-xs text-muted-foreground">
-                    <tr><th className="px-3 py-2 text-left font-medium">Produto</th><th className="px-2 py-2 font-medium">Qtd</th><th className="px-2 py-2 font-medium">Preço unitário</th><th className="px-3 py-2 text-right font-medium">Total</th><th /></tr>
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Nome do produto</th><th className="px-2 py-2 text-left font-medium">Variação</th>
+                      <th className="px-2 py-2 font-medium">Preço tabela</th><th className="px-2 py-2 font-medium">Quantidade</th>
+                      <th className="px-2 py-2 font-medium">% Desconto</th><th className="px-3 py-2 text-right font-medium">Total</th><th />
+                    </tr>
                   </thead>
                   <tbody>
                     {lines.map((l) => (
-                      <tr key={l.key} className="border-t">
+                      <tr key={l.key} className="border-t align-top">
                         <td className="px-3 py-2">
-                          <p className="leading-tight">{l.name}</p>
-                          {l.list_price > l.unit_price && <p className="text-xs text-muted-foreground">Tabela {formatBRL(l.list_price)}</p>}
+                          <p className="leading-tight">{l.product}</p>
+                          {l.list_price > l.table_price && <p className="text-xs text-muted-foreground">De {formatBRL(l.list_price)}</p>}
                           {l.source && <p className="text-[11px] text-muted-foreground">Preço: {l.source}</p>}
-                          {!(l.unit_price > 0) && <p className="text-xs font-medium text-destructive">Sem preço — informe o valor unitário.</p>}
+                          {!(l.table_price > 0) && <p className="text-xs font-medium text-destructive">Sem preço — informe o preço de tabela.</p>}
                         </td>
+                        <td className="px-2 py-2 text-xs">{l.variation ? <span className="font-semibold text-primary">{l.variation}</span> : <span className="text-muted-foreground">—</span>}</td>
+                        <td className="px-2 py-2"><Input aria-label={`Preço tabela de ${l.name}`} className="h-8 w-28 text-right" type="number" min={0} step={0.01} value={l.table_price} onChange={(e) => patch(l.key, { table_price: Number(e.target.value) })} /></td>
                         <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="h-8 w-16 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
-                        <td className="px-2 py-2"><Input aria-label={`Preço unitário de ${l.name}`} className="h-8 w-28 text-right" type="number" min={0} step={0.01} value={l.unit_price} onChange={(e) => patch(l.key, { unit_price: Number(e.target.value) })} /></td>
+                        <td className="px-2 py-2">
+                          <Input aria-label={`Desconto de ${l.name}`} className="h-8 w-20 text-center" type="number" min={0} max={100} step={0.5} value={l.discount_pct} onChange={(e) => patch(l.key, { discount_pct: Number(e.target.value) })} />
+                          {l.discount_pct > 0 && l.discount_pct <= 100 && <p className="mt-0.5 text-center text-[10px] text-muted-foreground">{formatBRL(l.unit_price)} un.</p>}
+                        </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right font-medium">{formatBRL(l.quantity * money(l.unit_price))}</td>
                         <td className="pr-2"><button type="button" aria-label={`Remover ${l.name}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 className="h-3.5 w-3.5" /></button></td>
                       </tr>

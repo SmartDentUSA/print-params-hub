@@ -41,3 +41,9 @@ export function formatDocument(doc: string | null | undefined): string {
 
 /** Data sem horário ("AAAA-MM-DD") → "DD/MM/AAAA", sem mudar de dia por fuso. */
 export const formatDay = (day: string | null | undefined) => (day ? String(day).slice(0, 10).split("-").reverse().join("/") : "—");
+
+/** Preço unitário depois do desconto da linha (0 a 100 %), em centavos inteiros. */
+export function discountedPrice(tablePrice: number, discountPct: number): number {
+  const pct = Math.min(100, Math.max(0, Number(discountPct) || 0));
+  return Math.round((Number(tablePrice) || 0) * (100 - pct)) / 100;
+}
