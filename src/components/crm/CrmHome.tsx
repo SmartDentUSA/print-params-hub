@@ -13,7 +13,7 @@ const TABS = [
   { id: "templates", label: "Templates de propostas", icon: LayoutTemplate },
 ] as const;
 
-/** Abas do CRM. A aba fica na URL (`crm_tab`); sem ela abre o funil, para os links de negócio continuarem valendo. */
+/** Abas do CRM (Dashboard, Funil de venda, Templates de propostas). A aba fica na URL (`crm_tab`); sem ela abre o funil, para os links de negócio continuarem valendo. */
 export function CrmHome() {
   const [params, setParams] = useSearchParams();
   const wanted = params.get("crm_tab");
