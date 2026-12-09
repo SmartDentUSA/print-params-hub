@@ -162,6 +162,9 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   const pipelineId = input.pipeline_id ?? VENDAS;
   const { pipeline, stages } = await stagesOf(pipelineId);
   if (!pipeline) throw new HttpError("Funil não encontrado.", 404);
+  const { data: pipelines, error: pipelinesError } = await sb.from("crm_pipelines")
+    .select("id, piperun_pipeline_id, piperun_name, display_name").eq("is_active", true).order("position");
+  if (pipelinesError) throw new HttpError("Não foi possível carregar a lista de funis.", 500);
 
   let all = false, ownerId = ctx.actor.ownerId, ownerName = ctx.actor.name, ownerKey = ctx.tm?.id ?? "all";
   let sellers: Array<{ id: string; nome: string }> = [];
@@ -184,7 +187,7 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   if (error) throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
-    pipeline, stages, sellers, owner: ownerKey, board,
+    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board,
   };
 }
 

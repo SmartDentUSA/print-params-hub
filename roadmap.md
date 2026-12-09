@@ -32,6 +32,7 @@
 - [x] Histórico WhatsApp API: coluna Segmentação (público), congelando os filtros dos próximos disparos e identificando os antigos como não registrados (12 testes; função publicada; tela autenticada indisponível nesta sessão).
 
 - [x] CRM nativo Fase 1: funil de vendas por vendedor (colunas, cards, janela do negócio com timeline do lead, atividades, notas, arquivos, reunião com Meet, conversa, ganho/perdido, nomes de funil/etapa editáveis); CRM no lugar do Bowtie no menu. 7 testes de regras + 2 de formatação; tela conferida com dados de exemplo.
+- [x] CRM: seletor de funis cadastrados ativos, preservando responsável e filtros; atualmente somente Vendas está cadastrado, demais kanbans seguem na Fase 2.
 - [ ] CRM: conferir com login real de vendedor (leitura do funil, mover etapa, ganho/perdido e nota chegando ao PipeRun). Bloqueio: não é possível abrir sessão de teste neste projeto.
 - [ ] CRM: "Novo negócio" abre a Inserção CRM da Agenda; excluir negócio (admin) e conclusão de atividade refletida como concluída no PipeRun não foram feitos.
 - [ ] CRM Fase 2: kanbans Distribuição, KOLs e Outra oportunidade; dashboard do vendedor; agenda Google individual e transcrição nas notas.

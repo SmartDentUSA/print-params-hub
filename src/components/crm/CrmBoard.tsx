@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowUpDown, CalendarRange, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { ArrowUpDown, CalendarRange, Kanban, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,12 +55,13 @@ export function CrmBoard() {
   const sort = params.get("crm_sort") ?? "recent";
   const period = params.get("crm_period") ?? "all";
   const owner = params.get("crm_owner");
+  const pipelineId = Number(params.get("crm_pipeline") ?? 18784);
   const openDealId = params.get("crm_deal");
 
   const [searchInput, setSearchInput] = useState(search);
   useEffect(() => { setSearchInput(search); }, [search]);
   const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner]);
+  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner, pipelineId]);
 
   const [dragging, setDragging] = useState<CrmCard | null>(null);
   const [conversation, setConversation] = useState<DealRef | null>(null);
@@ -68,11 +69,11 @@ export function CrmBoard() {
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const queryKey = ["crm-board", owner, search, sort, period, limit];
+  const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit];
   const q = useQuery({
     queryKey, placeholderData: keepPreviousData, refetchInterval: 120_000,
     queryFn: () => crmCall<CrmBoardResponse>("board", {
-      owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
+      pipeline_id: pipelineId, owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
     }),
   });
   const data = q.data;
@@ -166,6 +167,27 @@ export function CrmBoard() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Select value={String(data.pipeline.piperun_pipeline_id)} onValueChange={(v) => {
+          setParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("crm_pipeline", v);
+            next.delete("crm_deal");
+            return next;
+          }, { replace: true });
+          setConversation(null);
+          setActivityFor(null);
+          setNoteFor(null);
+          setSettingsOpen(false);
+        }} disabled={q.isFetching}>
+          <SelectTrigger aria-label="Selecionar funil" className="h-9 w-full gap-2 sm:w-[280px]">
+            <Kanban className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="shrink-0 text-muted-foreground">Funil</span>
+            <span className="min-w-0 flex-1 truncate text-left"><SelectValue /></span>
+          </SelectTrigger>
+          <SelectContent>{(data.pipelines?.length ? data.pipelines : [data.pipeline]).map((p) => (
+            <SelectItem key={p.id} value={String(p.piperun_pipeline_id)}>{p.display_name}</SelectItem>
+          ))}</SelectContent>
+        </Select>
         <Select value={sort} onValueChange={(v) => setParam("crm_sort", v === "recent" ? null : v)}>
           <SelectTrigger aria-label="Ordenar por" className="h-8 w-auto gap-2 rounded-full text-xs"><ArrowUpDown className="h-3.5 w-3.5" /><span className="text-muted-foreground">Última atividade</span><SelectValue /></SelectTrigger>
           <SelectContent>{Object.entries(SORTS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
