@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ExternalLink, FileText, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ExternalLink, FileText, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -56,10 +56,36 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
   const found = useMemo(() => {
     const q = search.trim().toLowerCase();
     const all = catalog.data?.products ?? [];
-    const hit = q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all;
-    // Itens com preço primeiro; os sem preço no cadastro ficam ao final (o vendedor digita o valor).
-    return [...hit].sort((a, b) => Number(b.unit_price > 0) - Number(a.unit_price > 0));
+    return q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all;
   }, [catalog.data, search]);
+  // Categoria → produto → variações. Combos da tabela vigente primeiro; dentro do produto, variações sem preço ao final.
+  const groups = useMemo(() => {
+    const cats = new Map<string, { name: string; combo: boolean; count: number; products: Map<string, CrmProduct[]> }>();
+    for (const p of found) {
+      const name = p.category || "Outros";
+      const c = cats.get(name) ?? { name, combo: !!p.group, count: 0, products: new Map<string, CrmProduct[]>() };
+      const key = p.product ?? p.name;
+      c.products.set(key, [...(c.products.get(key) ?? []), p]);
+      c.count += 1;
+      cats.set(name, c);
+    }
+    return [...cats.values()]
+      .sort((a, b) => Number(b.combo) - Number(a.combo) || Number(a.name === "Outros") - Number(b.name === "Outros") || a.name.localeCompare(b.name, "pt-BR", { numeric: true }))
+      .map((c) => ({ ...c, products: [...c.products.entries()].map(([name, items]) => ({
+        name, items: [...items].sort((x, y) => Number(y.unit_price > 0) - Number(x.unit_price > 0)),
+        source: items.every((i) => (i.price_source ?? null) === (items[0].price_source ?? null)) ? items[0].price_source ?? null : undefined,
+      })) }));
+  }, [found]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const toggle = (name: string) => setClosed((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
+  const priceCell = (p: CrmProduct) => (
+    <span className="shrink-0 whitespace-nowrap text-right text-xs">
+      {p.list_price > p.unit_price && <span className="block text-[10px] text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
+      {p.unit_price > 0
+        ? <span className="block font-semibold">{formatBRL(p.unit_price)}</span>
+        : <span className="block text-[10px] text-muted-foreground">Sem preço</span>}
+    </span>
+  );
 
   const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
     ? ls.map((l) => (l.key === p.key ? { ...l, quantity: l.quantity + 1 } : l))
@@ -124,29 +150,71 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               {catalog.isLoading && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
               {catalog.isError && <p className="p-3 text-sm text-destructive">{(catalog.error as Error).message}</p>}
               {catalog.data && found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
-              {catalog.data && found.length > 0 && <p className="px-2 pb-1 text-xs text-muted-foreground">{found.length} {found.length === 1 ? "item" : "itens"}</p>}
-              <ul className="divide-y">
-                {found.map((p) => (
-                  <li key={p.key}>
-                    <button type="button" onClick={() => add(p)} aria-label={`Adicionar ${p.name}`}
-                      className="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-muted">
-                      <span className="min-w-0 flex-1">
-                        <span className="block break-words text-xs leading-snug">{p.product ?? p.name}</span>
-                        {p.variation && <span className="mt-0.5 inline-block rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary">{p.variation}</span>}
-                        <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{[p.sku ? `SKU ${p.sku}` : null, p.category].filter(Boolean).join(" · ")}</span>
-                        {p.price_source && <span className="block text-[10px] leading-tight text-muted-foreground">Preço: {p.price_source}</span>}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-right text-xs">
-                        {p.list_price > p.unit_price && <span className="block text-[10px] text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
-                        {p.unit_price > 0
-                          ? <span className="block font-semibold">{formatBRL(p.unit_price)}</span>
-                          : <span className="block text-[10px] text-muted-foreground">Sem preço</span>}
-                      </span>
-                      <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              {catalog.data && found.length > 0 && <p className="px-2 pb-1 text-xs text-muted-foreground">{found.length} {found.length === 1 ? "item" : "itens"} em {groups.length} {groups.length === 1 ? "categoria" : "categorias"}</p>}
+              {groups.map((c) => {
+                const isOpen = !!search.trim() || !closed.has(c.name);
+                return (
+                  <section key={c.name} aria-label={c.name} className="mb-1">
+                    <button type="button" onClick={() => toggle(c.name)} aria-expanded={isOpen}
+                      className="sticky top-0 z-10 flex w-full items-center gap-1.5 border-b bg-muted px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide">
+                      <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", !isOpen && "-rotate-90")} />
+                      <span className="min-w-0 flex-1 break-words">{c.name}</span>
+                      <span className="shrink-0 font-normal normal-case text-muted-foreground">{c.count}</span>
                     </button>
-                  </li>
-                ))}
-              </ul>
+                    {isOpen && (
+                      <ul className="divide-y">
+                        {c.products.map((g) => {
+                          const single = g.items.length === 1 && !g.items[0].variation ? g.items[0] : null;
+                          if (single) return (
+                            <li key={single.key}>
+                              <button type="button" onClick={() => add(single)} aria-label={`Adicionar ${single.name}`}
+                                className="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-muted">
+                                <span className="min-w-0 flex-1">
+                                  <span className="block break-words text-xs font-medium leading-snug">{g.name}</span>
+                                  {(single.sku || single.price_source) && (
+                                    <span className="block text-[10px] leading-tight text-muted-foreground">
+                                      {[single.sku ? `SKU ${single.sku}` : null, single.price_source ? `Preço: ${single.price_source}` : null].filter(Boolean).join(" · ")}
+                                    </span>
+                                  )}
+                                </span>
+                                {priceCell(single)}
+                                <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                              </button>
+                            </li>
+                          );
+                          return (
+                            <li key={g.name} className="py-1.5">
+                              <p className="break-words px-2 text-xs font-medium leading-snug">{g.name}</p>
+                              <p className="px-2 text-[10px] leading-tight text-muted-foreground">
+                                {[`${g.items.length} ${g.items.length === 1 ? "variação" : "variações"}`, g.source ? `Preço: ${g.source}` : null].filter(Boolean).join(" · ")}
+                              </p>
+                              <ul aria-label={`Variações de ${g.name}`} className="ml-2 mt-1 border-l">
+                                {g.items.map((p) => (
+                                  <li key={p.key}>
+                                    <button type="button" onClick={() => add(p)} aria-label={`Adicionar ${p.name}`}
+                                      className="flex w-full items-center gap-2 py-1 pl-2 pr-2 text-left hover:bg-muted">
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block break-words text-[11px] font-semibold leading-snug text-primary">{p.variation ?? "Único"}</span>
+                                        {(p.sku || (g.source === undefined && p.price_source)) && (
+                                          <span className="block text-[10px] leading-tight text-muted-foreground">
+                                            {[p.sku ? `SKU ${p.sku}` : null, g.source === undefined && p.price_source ? `Preço: ${p.price_source}` : null].filter(Boolean).join(" · ")}
+                                          </span>
+                                        )}
+                                      </span>
+                                      {priceCell(p)}
+                                      <Plus className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
             </div>
             <div className="mt-3 border-t pt-3">
               <p className="mb-1.5 text-xs font-medium text-muted-foreground">Item fora da tabela</p>
