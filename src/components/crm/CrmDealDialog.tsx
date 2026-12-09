@@ -103,7 +103,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
     onError: (e: Error) => toast.error(e.message),
   });
   const sellers = useQuery({
-    queryKey: ["crm-sellers"], enabled: !!d?.can_edit_owner, staleTime: 5 * 60_000,
+    queryKey: ["crm-owner-options"], enabled: !!d?.can_edit_owner, staleTime: 5 * 60_000,
     queryFn: async () => (await crmCall<{ sellers: Array<{ id: string; nome: string }> }>("board", { limit: 1 })).sellers,
   });
   const toggle = useMutation({
