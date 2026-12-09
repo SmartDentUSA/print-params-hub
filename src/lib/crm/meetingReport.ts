@@ -13,7 +13,7 @@ export type MeetingAnalysis = {
   mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
 };
 export type MeetingReport = {
-  id: string; at: string; title: string | null; scheduled_start: string | null; seller_name: string | null;
+  id: string; at: string; title: string | null; scheduled_start: string | null; seller_name: string | null; lead_name?: string | null;
   meet_url: string | null; doc_url: string | null; analysis: MeetingAnalysis; transcript: string;
 };
 

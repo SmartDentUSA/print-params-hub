@@ -9,7 +9,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
+import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -103,6 +103,8 @@ Regras:
 - tarefas_sugeridas: tarefas pós-reunião concretas, cada uma com responsavel (vendedor ou lead). prazo_dias = dias após a reunião SOMENTE quando um prazo foi combinado no texto; caso contrário 0.
 - mapa_mental: tema central da reunião e de 4 a 7 ramos (ex.: Perfil do lead, Desafios, Interesse, Objeções, Decisões, Próximos passos), cada ramo com itens curtos de até 8 palavras.
 - Avalie a condução do vendedor (descoberta de necessidades, clareza técnica, tratamento de objeções, fechamento com próximo passo) com nota 0–10.
+- Nomes: chame o cliente sempre pelo nome (${ctx.leadName}) e o vendedor sempre pelo nome (${ctx.sellerName}). Nunca escreva "lead", "o cliente" genérico, "o vendedor" genérico, "Oraculo SmartDent" nem "conta organizadora" em nenhum campo de texto.
+- As falas do vendedor responsável aparecem no texto com o nome ${ctx.sellerName}; trate-as como dele.
 - Português do Brasil, objetivo.
 
 TEXTO DA REUNIÃO:
@@ -175,8 +177,11 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
   }
   const docUrl = `https://docs.google.com/document/d/${doc.id}/edit`;
   const { data: lead } = await sb.from("lia_attendances").select("nome, produto_interesse, produto_interesse_auto").eq("id", row.lead_id).maybeSingle();
+  // A conta que abre a sala fala pelo vendedor responsável: a transcrição guardada e a análise usam o nome dele.
+  if (st.seller_name) text = relabelSpeakers(text, String(st.seller_name));
+  const leadName = String((lead as any)?.nome ?? "").trim() || "Cliente";
   const analysis = await analyze(text, {
-    leadName: String((lead as any)?.nome ?? "Cliente"), sellerName: String(st.seller_name ?? "vendedor"),
+    leadName, sellerName: String(st.seller_name ?? "vendedor"),
     product: String((lead as any)?.produto_interesse ?? (lead as any)?.produto_interesse_auto ?? ""),
   });
   const now = new Date().toISOString();
@@ -185,13 +190,13 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     lead_id: row.lead_id, event_type: "reuniao_analisada", event_timestamp: now,
     entity_type: row.entity_type ?? "piperun_deal", entity_id: row.entity_id ?? String(st.deal_id), entity_name: st.crm_activity_id ? "Relatório da reunião" : "Relatório da Apresentação",
     source_channel: row.source_channel ?? "blueprint", dedupe_hash: analysisDedupe(st),
-    event_data: { deal_id: st.deal_id ?? null, crm_deal_uuid: st.crm_deal_uuid ?? null, crm_activity_id: st.crm_activity_id ?? null, title: st.title ?? null, scheduled_start: st.scheduled_start ?? null, seller_name: st.seller_name, seller_team_member_id: st.seller_team_member_id, meet_url: st.meet_url, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name, found_via: doc.via, analysis, notes_text: text, fonte: "blueprint-meeting-analyzer", dedupe_key: `meetanalysis:${st.deal_id}` },
+    event_data: { deal_id: st.deal_id ?? null, crm_deal_uuid: st.crm_deal_uuid ?? null, crm_activity_id: st.crm_activity_id ?? null, title: st.title ?? null, scheduled_start: st.scheduled_start ?? null, lead_name: leadName, seller_name: st.seller_name, seller_team_member_id: st.seller_team_member_id, meet_url: st.meet_url, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name, found_via: doc.via, analysis, notes_text: text, fonte: "blueprint-meeting-analyzer", dedupe_key: `meetanalysis:${st.deal_id}` },
   });
   if (insErr && insErr.code !== "23505") throw new Error(`timeline: ${insErr.message}`);
   // Análise refeita a pedido: o relatório já existente recebe a versão nova (a data do registro não muda).
   if (insErr && force) {
     const { data: old } = await sb.from("lead_activity_log").select("id, event_data").eq("lead_id", row.lead_id).eq("event_type", "reuniao_analisada").eq("dedupe_hash", analysisDedupe(st)).maybeSingle();
-    if (old) await sb.from("lead_activity_log").update({ event_data: { ...((old as any).event_data ?? {}), analysis, notes_text: text, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name } } as never).eq("id", (old as any).id);
+    if (old) await sb.from("lead_activity_log").update({ event_data: { ...((old as any).event_data ?? {}), analysis, notes_text: text, lead_name: leadName, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name } } as never).eq("id", (old as any).id);
   }
   // Tarefas no negócio (uma vez por reunião, mesmo quando a análise é refeita).
   let tasksCreated: number = a.tasks_created ?? -1;
@@ -202,7 +207,7 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
   // Negócio que só existe no CRM (sem número do PipeRun) não tem nota a enviar.
   let noteOk = !!a.note_posted || !Number(st.deal_id);
   if (!noteOk && PIPERUN_API_KEY) {
-    const n = await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), buildReportNote(analysis, docUrl, st.meet_url ?? null));
+    const n = await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), buildReportNote(analysis, docUrl, st.meet_url ?? null, { lead: leadName, seller: st.seller_name }));
     noteOk = n.success;
   }
   await save({ tasks_created: tasksCreated, status: noteOk ? "done" : "failed", doc_id: doc.id, doc_url: docUrl, note_posted: noteOk, temperatura: analysis.temperatura, nota_conducao: analysis.avaliacao_vendedor?.nota_conducao ?? null, last_error: noteOk ? null : "note_failed" });

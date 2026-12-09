@@ -22,7 +22,10 @@ function Items({ title, items }: { title: string; items?: string[] }) {
   return <Block title={title}><ul className="list-disc space-y-0.5 pl-4">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></Block>;
 }
 
-function Summary({ a }: { a: MeetingAnalysis }) {
+/** O relatório chama as pessoas pelo nome: nunca "lead" nem a conta que abriu a sala. */
+type Names = { lead: string; seller: string };
+
+function Summary({ a, names }: { a: MeetingAnalysis; names: Names }) {
   const p = a.perfil_comercial, v = a.avaliacao_vendedor;
   return (
     <div className="grid gap-3 md:grid-cols-2">
@@ -31,7 +34,7 @@ function Summary({ a }: { a: MeetingAnalysis }) {
       <Items title="Objeções" items={a.objecoes} />
       <Items title="Desafios hoje" items={a.desafios} />
       <Items title="Principais dores" items={a.dores} />
-      <Block title="Perfil do lead">
+      <Block title={`Perfil de ${names.lead}`}>
         <dl className="space-y-1">
           {a.conhece_smartdent && <div><dt className="inline font-medium">Smart Dent: </dt><dd className="inline">{KNOWS_LABEL[a.conhece_smartdent.nivel] ?? a.conhece_smartdent.nivel}{a.conhece_smartdent.evidencia ? ` — ${a.conhece_smartdent.evidencia}` : ""}</dd></div>}
           {a.experiencia_digital && <div><dt className="inline font-medium">Odontologia digital: </dt><dd className="inline">{DIGITAL_LABEL[a.experiencia_digital.nivel] ?? a.experiencia_digital.nivel}{a.experiencia_digital.evidencia ? ` — ${a.experiencia_digital.evidencia}` : ""}</dd></div>}
@@ -44,10 +47,10 @@ function Summary({ a }: { a: MeetingAnalysis }) {
         </dl>
       </Block>
       <Block title="Comportamento na reunião">
-        {a.comportamento_lead && <p><span className="font-medium">Lead: </span>{a.comportamento_lead}</p>}
+        {a.comportamento_lead && <p><span className="font-medium">{names.lead}: </span>{a.comportamento_lead}</p>}
         {v && (
           <div className="mt-1.5">
-            <p><span className="font-medium">Vendedor{v.nota_conducao != null ? ` (condução ${v.nota_conducao}/10)` : ""}: </span>{v.resumo}</p>
+            <p><span className="font-medium">{names.seller}{v.nota_conducao != null ? ` (condução ${v.nota_conducao}/10)` : ""}: </span>{v.resumo}</p>
             {!!v.pontos_fortes?.length && <p className="mt-1 text-muted-foreground">Pontos fortes: {v.pontos_fortes.join("; ")}</p>}
             {!!v.melhorias?.length && <p className="text-muted-foreground">A melhorar: {v.melhorias.join("; ")}</p>}
           </div>
@@ -137,7 +140,7 @@ function MindMap({ map }: { map?: MeetingAnalysis["mapa_mental"] }) {
   );
 }
 
-function Tasks({ a }: { a: MeetingAnalysis }) {
+function Tasks({ a, names }: { a: MeetingAnalysis; names: Names }) {
   const tasks = a.tarefas_sugeridas ?? [];
   const steps = a.proximos_passos ?? [];
   if (!tasks.length && !steps.length) return <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhuma tarefa saiu desta reunião.</p>;
@@ -150,7 +153,7 @@ function Tasks({ a }: { a: MeetingAnalysis }) {
             {tasks.map((t, i) => (
               <li key={i} className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
                 <span>{t.titulo}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{t.responsavel === "vendedor" ? "Vendedor" : "Lead"}{t.prazo_dias > 0 ? ` · em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""}` : ""}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{t.responsavel === "vendedor" ? names.seller : names.lead}{t.prazo_dias > 0 ? ` · em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""}` : ""}</span>
               </li>
             ))}
           </ul>
@@ -164,6 +167,7 @@ function Tasks({ a }: { a: MeetingAnalysis }) {
 function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["crm-meeting-report", dealId, eventId], staleTime: 5 * 60_000, queryFn: () => crmCall<{ report: MeetingReport }>("meeting_report", { deal_id: dealId, event_id: eventId }) });
   const r = q.data?.report;
+  const names: Names = { lead: r?.lead_name?.trim() || "Cliente", seller: r?.seller_name?.trim() || "Vendedor" };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
@@ -186,10 +190,10 @@ function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: s
                 <TabsTrigger value="mapa">Mapa mental</TabsTrigger>
                 <TabsTrigger value="tarefas">Tarefas</TabsTrigger>
               </TabsList>
-              <TabsContent value="resumo"><Summary a={r.analysis} /></TabsContent>
+              <TabsContent value="resumo"><Summary a={r.analysis} names={names} /></TabsContent>
               <TabsContent value="transcricao"><Transcript text={r.transcript} /></TabsContent>
               <TabsContent value="mapa"><MindMap map={r.analysis.mapa_mental} /></TabsContent>
-              <TabsContent value="tarefas"><Tasks a={r.analysis} /></TabsContent>
+              <TabsContent value="tarefas"><Tasks a={r.analysis} names={names} /></TabsContent>
             </Tabs>
           </>
         )}

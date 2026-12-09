@@ -611,7 +611,7 @@ async function actionMeetingReport(ctx: Ctx, raw: unknown) {
   const d = (row.event_data ?? {}) as Record<string, any>;
   return {
     report: {
-      id: row.id, at: row.event_timestamp, title: d.title ?? null, scheduled_start: d.scheduled_start ?? null, seller_name: d.seller_name ?? null,
+      id: row.id, at: row.event_timestamp, title: d.title ?? null, scheduled_start: d.scheduled_start ?? null, seller_name: d.seller_name ?? null, lead_name: d.lead_name ?? null,
       meet_url: d.meet_url ?? null, doc_url: d.doc_url ?? null, analysis: d.analysis ?? {}, transcript: typeof d.notes_text === "string" ? d.notes_text : "",
     },
   };

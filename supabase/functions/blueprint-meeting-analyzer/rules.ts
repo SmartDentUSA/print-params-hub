@@ -117,7 +117,9 @@ export function analysisDedupe(st: { deal_id?: unknown; crm_activity_id?: unknow
 const list = (t: string, xs: string[] | undefined) => (xs?.length ? [`${t}`, ...xs.map((x) => `• ${x}`), ""] : []);
 
 /** Nota do PipeRun com o relatório. Só o que veio da análise; sem preços inventados. */
-export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | null): string {
+export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | null, names: { lead?: string | null; seller?: string | null } = {}): string {
+  const leadName = String(names.lead ?? "").trim() || "cliente";
+  const sellerName = String(names.seller ?? "").trim() || "vendedor";
   const L: string[] = ["🧠 Relatório da Apresentação · Blueprint Intelligence", ""];
   if (meetUrl) L.push(`🎥 Reunião: ${meetUrl}`);
   L.push(`📄 Anotações/transcrição: ${docUrl}`, "", "📝 Resumo", a.resumo, "");
@@ -130,7 +132,7 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   }
   L.push(...list("📦 Produtos citados", a.produtos_citados));
   const p = a.perfil_comercial;
-  L.push(`🌡️ Temperatura: ${a.temperatura}`, "", "👤 Perfil comercial do lead");
+  L.push(`🌡️ Temperatura: ${a.temperatura}`, "", `👤 Perfil comercial de ${leadName}`);
   L.push(`• Estilo de decisão: ${p.estilo_decisao}`, `• Sensibilidade a preço: ${p.sensibilidade_preco}`, `• Nível técnico: ${p.nivel_tecnico}`);
   if (p.prioridades?.length) L.push(`• Prioridades: ${p.prioridades.join("; ")}`);
   if (p.sinais_compra?.length) L.push(`• Sinais de compra: ${p.sinais_compra.join("; ")}`);
@@ -139,10 +141,17 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   if (a.experiencia_digital) L.push(`• Odontologia digital: ${DIGITAL_LABEL[a.experiencia_digital.nivel] ?? a.experiencia_digital.nivel}${a.experiencia_digital.evidencia ? ` — ${a.experiencia_digital.evidencia}` : ""}`);
   if (a.comportamento_lead) L.push(`• Comportamento na reunião: ${a.comportamento_lead}`);
   const v = a.avaliacao_vendedor;
-  L.push("", `🎯 Condução do vendedor: ${v.nota_conducao}/10`, v.resumo);
+  L.push("", `🎯 Condução de ${sellerName}: ${v.nota_conducao}/10`, v.resumo);
   if (v.pontos_fortes?.length) L.push(`• Pontos fortes: ${v.pontos_fortes.join("; ")}`);
   if (v.melhorias?.length) L.push(`• A melhorar: ${v.melhorias.join("; ")}`);
   const tasks = sellerTasks(a);
   if (tasks.length) L.push("", "🗒️ Tarefas criadas no negócio", ...tasks.map((t) => `• ${t.titulo}${t.prazo_dias > 0 ? ` (em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""})` : ""}`));
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** A conta organizadora fala pelo vendedor: o rótulo "Oraculo SmartDent" da transcrição vira o nome do vendedor responsável. */
+export function relabelSpeakers(text: string, sellerName: string | null | undefined): string {
+  const name = String(sellerName ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return text;
+  return text.replace(/or[aá]culo\s*smart\s*dent/gi, name);
 }

@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { analysisDedupe, dueState, googleDocStamp, pickNotesDoc, sellerTasks, taskDueAt } from "./rules.ts";
+import { relabelSpeakers, analysisDedupe, dueState, googleDocStamp, pickNotesDoc, sellerTasks, taskDueAt } from "./rules.ts";
 
 const START = "2026-11-10T21:27:00.000Z";
 const END = "2026-11-10T22:27:00.000Z";
@@ -51,4 +51,9 @@ Deno.test("tarefa só recebe prazo quando a reunião combinou um", () => {
 Deno.test("cada reunião agendada no CRM tem a própria análise", () => {
   assertEquals(analysisDedupe({ deal_id: 123 }), "meetanalysis:123");
   assertEquals(analysisDedupe({ deal_id: 123, crm_activity_id: "a1" }), "meetanalysis:crm:a1");
+});
+
+Deno.test("fala da conta organizadora é atribuída ao vendedor responsável", () => {
+  assertEquals(relabelSpeakers("Oraculo SmartDent: Alô\nOráculo Smartdent: oi", "Danilo Henrique"), "Danilo Henrique: Alô\nDanilo Henrique: oi");
+  assertEquals(relabelSpeakers("Oraculo SmartDent: Alô", ""), "Oraculo SmartDent: Alô");
 });
