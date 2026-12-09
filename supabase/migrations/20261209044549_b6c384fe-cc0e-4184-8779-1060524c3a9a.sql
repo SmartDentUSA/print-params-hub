@@ -1,0 +1,2 @@
+ALTER TABLE public.crm_proposals ADD COLUMN IF NOT EXISTS payment_terms jsonb;
+COMMENT ON COLUMN public.crm_proposals.payment_terms IS 'Condições da proposta: ps (forma, entrada, desconto, parcelas, prazos), mrr (forma, 1ª parcela, vencimento, comentário) e carrier (transportadora).';

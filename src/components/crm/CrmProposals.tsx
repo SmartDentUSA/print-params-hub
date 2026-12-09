@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
+  CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, paymentTermsLines, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
   type CrmProduct, type CrmProposal, type CrmProposalCatalog, type CrmSeller, type ProposalStatus,
 } from "@/lib/crm/api";
 import { discountedPrice, formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
@@ -22,6 +22,9 @@ import { useCrmRefresh } from "./CrmQuickDialogs";
 /** `table_price` é o preço de tabela (editável); `unit_price` = preço de tabela menos o desconto da linha. */
 type Line = { key: string; source: string | null; name: string; product: string; variation: string | null; sku: string | null; group: string | null; quantity: number; table_price: number; discount_pct: number; unit_price: number; list_price: number };
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+const EMPTY_PS = { method: "", entry_date: "", entry_pct: "", discount_pct: "", installments: "", first_term_days: "", interval_days: "", due_day: "" };
+const EMPTY_MRR = { method: "", first_date: "", due_day: "", comment: "" };
+const numOrNull = (v: string) => (v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const FREIGHT_TYPES = ["CIF (por conta da Smart Dent)", "FOB (por conta do cliente)"];
 
 /** Gera o PDF, guarda em Arquivos do negócio e liga à proposta. */
@@ -46,8 +49,15 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
   const [lines, setLines] = useState<Line[]>([]);
   const [freight, setFreight] = useState("");
   const [freightType, setFreightType] = useState("");
-  const [payment, setPayment] = useState("");
-  const [installments, setInstallments] = useState("");
+  const [ps, setPs] = useState({ ...EMPTY_PS });
+  const [mrr, setMrr] = useState({ ...EMPTY_MRR });
+  const [carrier, setCarrier] = useState("");
+  const pickPs = (name: string) => {
+    // Formas com condição padrão no cadastro (ex.: Mensalidade Recorrente) já trazem parcelas e prazos.
+    const m = catalog.data?.payment_methods_ps?.find((x) => x.name === name);
+    setPs((v) => ({ ...v, method: name, installments: m?.installments ? String(m.installments) : v.installments,
+      first_term_days: m?.first_term_days != null ? String(m.first_term_days) : v.first_term_days, interval_days: m?.interval_days != null ? String(m.interval_days) : v.interval_days }));
+  };
   const [validUntil, setValidUntil] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [custom, setCustom] = useState({ name: "", price: "" });
@@ -104,7 +114,9 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
   };
 
   const freightValue = money(Number(freight.replace(",", ".")) || 0);
-  const subtotal = money(lines.reduce((a, l) => a + l.quantity * money(l.unit_price), 0));
+  const itemsTotal = money(lines.reduce((a, l) => a + l.quantity * money(l.unit_price), 0));
+  const psDiscount = numOrNull(ps.discount_pct) ?? 0;
+  const subtotal = money(itemsTotal - money(itemsTotal * psDiscount / 100));
   const listTotal = money(lines.reduce((a, l) => a + l.quantity * Math.max(l.list_price, l.table_price), 0));
   const total = money(subtotal + freightValue);
 
@@ -113,8 +125,14 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
       const r = await crmCall<{ proposal: CrmProposal; seller: CrmSeller }>("proposal_save", {
         deal_id: dealId, contract_entity: entity,
         items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: Math.max(l.list_price, money(l.table_price)) })),
-        freight_value: freightValue, freight_type: freightType || null, payment_method: payment || null,
-        installments: installments ? Number(installments) : null, valid_until: validity || null, notes: notes || null,
+        freight_value: freightValue, freight_type: freightType || null, payment_method: ps.method || null,
+        installments: numOrNull(ps.installments), valid_until: validity || null, notes: notes || null,
+        payment_terms: {
+          ps: { method: ps.method || null, entry_date: ps.entry_date || null, entry_pct: numOrNull(ps.entry_pct), discount_pct: numOrNull(ps.discount_pct), installments: numOrNull(ps.installments),
+            first_term_days: numOrNull(ps.first_term_days), interval_days: numOrNull(ps.interval_days), due_day: numOrNull(ps.due_day) },
+          mrr: { method: mrr.method || null, first_date: mrr.first_date || null, due_day: numOrNull(mrr.due_day), comment: mrr.comment || null },
+          carrier: carrier || null,
+        },
         price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
       });
       try { openBlob(await attachPdf(dealId, r.proposal, r.seller)); return { ...r, pdf: true }; }
@@ -127,7 +145,11 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const invalid = lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100)) || !party.name;
+  const termsInvalid = [ps.entry_pct, ps.discount_pct].some((v) => v !== "" && !(Number(v) >= 0 && Number(v) <= 100))
+    || [ps.due_day, mrr.due_day].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 31))
+    || (ps.installments !== "" && !(Number.isInteger(Number(ps.installments)) && Number(ps.installments) >= 1 && Number(ps.installments) <= 60))
+    || [ps.first_term_days, ps.interval_days].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365));
+  const invalid = termsInvalid || lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100)) || !party.name;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
@@ -287,8 +309,49 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label htmlFor="crm-prop-payment">Forma de pagamento</Label><Input id="crm-prop-payment" value={payment} onChange={(e) => setPayment(e.target.value)} /></div>
-              <div><Label htmlFor="crm-prop-installments">Parcelas</Label><Input id="crm-prop-installments" type="number" min={1} max={60} value={installments} onChange={(e) => setInstallments(e.target.value)} /></div>
+              <fieldset className="rounded-lg border p-3 sm:col-span-2">
+                <legend className="px-1 text-sm font-semibold">Forma de pagamento de P&amp;S</legend>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="crm-ps-method">Forma de pagamento</Label>
+                    <Select value={ps.method || undefined} onValueChange={pickPs}>
+                      <SelectTrigger id="crm-ps-method"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                      <SelectContent>{(catalog.data?.payment_methods_ps ?? []).map((m) => <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div><Label htmlFor="crm-ps-entry-date">Data da entrada</Label><Input id="crm-ps-entry-date" type="date" value={ps.entry_date} onChange={(e) => setPs((v) => ({ ...v, entry_date: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-entry">Entrada (%)</Label><Input id="crm-ps-entry" type="number" min={0} max={100} step={0.5} value={ps.entry_pct} onChange={(e) => setPs((v) => ({ ...v, entry_pct: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-discount">Desconto (%)</Label><Input id="crm-ps-discount" type="number" min={0} max={100} step={0.5} value={ps.discount_pct} onChange={(e) => setPs((v) => ({ ...v, discount_pct: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-installments">Número de parcelas</Label><Input id="crm-ps-installments" type="number" min={1} max={60} value={ps.installments} onChange={(e) => setPs((v) => ({ ...v, installments: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-term">Prazo para a 1ª parcela (dias)</Label><Input id="crm-ps-term" type="number" min={0} max={365} value={ps.first_term_days} onChange={(e) => setPs((v) => ({ ...v, first_term_days: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-interval">Intervalo entre as parcelas (dias)</Label><Input id="crm-ps-interval" type="number" min={0} max={365} value={ps.interval_days} onChange={(e) => setPs((v) => ({ ...v, interval_days: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-ps-due">Dia de vencimento</Label><Input id="crm-ps-due" type="number" min={1} max={31} value={ps.due_day} onChange={(e) => setPs((v) => ({ ...v, due_day: e.target.value }))} /></div>
+                  <div className="flex items-end justify-end sm:col-span-3"><Button type="button" size="sm" variant="ghost" onClick={() => setPs({ ...EMPTY_PS })}>Limpar pagamento de P&amp;S</Button></div>
+                </div>
+              </fieldset>
+              <fieldset className="rounded-lg border p-3 sm:col-span-2">
+                <legend className="px-1 text-sm font-semibold">Forma de pagamento de MRR</legend>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="crm-mrr-method">Forma de pagamento</Label>
+                    <Select value={mrr.method || undefined} onValueChange={(v) => setMrr((m) => ({ ...m, method: v }))}>
+                      <SelectTrigger id="crm-mrr-method"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                      <SelectContent>{(catalog.data?.payment_methods_mrr ?? []).map((m) => <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div><Label htmlFor="crm-mrr-first">Data 1ª parcela</Label><Input id="crm-mrr-first" type="date" value={mrr.first_date} onChange={(e) => setMrr((m) => ({ ...m, first_date: e.target.value }))} /></div>
+                  <div><Label htmlFor="crm-mrr-due">Dia de vencimento</Label><Input id="crm-mrr-due" type="number" min={1} max={31} value={mrr.due_day} onChange={(e) => setMrr((m) => ({ ...m, due_day: e.target.value }))} /></div>
+                  <div className="sm:col-span-4"><Label htmlFor="crm-mrr-comment">Comentário da forma de pagamento MRR</Label><Textarea id="crm-mrr-comment" rows={2} maxLength={1000} value={mrr.comment} onChange={(e) => setMrr((m) => ({ ...m, comment: e.target.value }))} /></div>
+                  <div className="flex justify-end sm:col-span-4"><Button type="button" size="sm" variant="ghost" onClick={() => setMrr({ ...EMPTY_MRR })}>Limpar pagamento de MRR</Button></div>
+                </div>
+              </fieldset>
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between"><Label htmlFor="crm-prop-carrier">Transportadora</Label>{carrier && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setCarrier("")}>Limpar transportadora</button>}</div>
+                <Select value={carrier || undefined} onValueChange={setCarrier}>
+                  <SelectTrigger id="crm-prop-carrier"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                  <SelectContent>{(catalog.data?.carriers ?? []).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
               <div>
                 <Label htmlFor="crm-prop-freight-type">Frete</Label>
                 <Select value={freightType || undefined} onValueChange={setFreightType}>
@@ -365,6 +428,11 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
                   {[p.party.name, ENTITY_LABEL[p.contract_entity], p.created_by_name, formatDateTime(p.created_at), p.valid_until ? `válida até ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
                 </p>
                 {p.price_table_name && <p className="text-xs text-muted-foreground">Origem dos preços: {p.price_table_name}</p>}
+                {(() => { const t = paymentTermsLines(p); return (<>
+                  {t.ps && <p className="text-xs text-muted-foreground">Pagamento P&amp;S: {t.ps}</p>}
+                  {t.mrr && <p className="text-xs text-muted-foreground">Pagamento MRR: {t.mrr}</p>}
+                  {t.carrier && <p className="text-xs text-muted-foreground">Transportadora: {t.carrier}</p>}
+                </>); })()}
               </div>
               {p.status === "assinada" ? (
                 <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">{PROPOSAL_STATUS_LABEL.assinada}</span>

@@ -74,3 +74,11 @@ Deno.test("KOLs gravam primeiro no CRM do sistema; Vendas e Distribuição segue
   for (const id of [107400, 109840, 109841, "107400"]) if (!isCrmFirst(id)) throw new Error(`esperado CRM primeiro: ${id}`);
   for (const id of [18784, 39047, null, undefined]) if (isCrmFirst(id)) throw new Error(`esperado PipeRun primeiro: ${id}`);
 });
+
+Deno.test("proposta: desconto da forma de pagamento incide sobre os itens e não sobre o frete", () => {
+  const t = proposalTotals([{ name: "Scanner", quantity: 1, unit_price: 1000, list_price: 1000 }], 50, 10);
+  assertEquals(t.payment_discount, 100);
+  assertEquals(t.subtotal, 900);
+  assertEquals(t.discount, 100);
+  assertEquals(t.total, 950);
+});

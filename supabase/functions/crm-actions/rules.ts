@@ -53,17 +53,28 @@ const money = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
 
 export type ProposalLine = { name: string; sku?: string | null; group?: string | null; quantity: number; unit_price: number; list_price?: number | null };
 
-/** Linha = quantidade × preço unitário; desconto = diferença para o preço de tabela; total = itens + frete. */
-export function proposalTotals(lines: ProposalLine[], freight = 0) {
+/** Listas da proposta, copiadas do cadastro do PipeRun (formas de pagamento e empresas marcadas como transportadora). */
+export const PAYMENT_METHODS_PS = [
+  { name: "Boleto" }, { name: "Cartão de Crédito" }, { name: "Cartão de Débito" }, { name: "Cheque" }, { name: "Financiamento Bancário" },
+  { name: "Mensalidade Recorrente", installments: 24, first_term_days: 30, interval_days: 30 }, { name: "Transferência Bancária" },
+] as const;
+export const PAYMENT_METHODS_MRR = [{ name: "Recorrente" }] as const;
+export const CARRIERS = ["BRASMEG", "TSA", "TNT MERCÚRIO", "LOG10", "JAMEF", "JADLOG", "COMETA", "CORREIOS - SEDEX - Sem Seguro", "CORREIOS - SEDEX - Com Seguro", "BRASPRESS"] as const;
+
+/** Linha = quantidade × preço unitário; o desconto da forma de pagamento (%) incide sobre os itens, nunca sobre o frete; desconto = diferença para o preço de tabela; total = itens + frete. */
+export function proposalTotals(lines: ProposalLine[], freight = 0, paymentDiscountPct = 0) {
   const items = lines.map((l) => {
     const unit = money(l.unit_price);
     const list = Math.max(money(l.list_price ?? unit), unit);
     return { name: l.name, sku: l.sku ?? null, group: l.group ?? null, quantity: Number(l.quantity), list_price: list, unit_price: unit, total: money(Number(l.quantity) * unit) };
   });
-  const subtotal = money(items.reduce((a, i) => a + i.total, 0));
+  const itemsTotal = money(items.reduce((a, i) => a + i.total, 0));
+  const pct = Math.min(100, Math.max(0, Number(paymentDiscountPct) || 0));
+  const paymentDiscount = money(itemsTotal * pct / 100);
+  const subtotal = money(itemsTotal - paymentDiscount);
   const listTotal = money(items.reduce((a, i) => a + i.quantity * i.list_price, 0));
   const fr = money(Math.max(0, Number(freight) || 0));
-  return { items, list_total: listTotal, discount: money(listTotal - subtotal), subtotal, freight: fr, total: money(subtotal + fr) };
+  return { items, list_total: listTotal, discount: money(listTotal - subtotal), payment_discount: paymentDiscount, subtotal, freight: fr, total: money(subtotal + fr) };
 }
 
 export type ContractEntity = "pf" | "pj";

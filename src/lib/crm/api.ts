@@ -76,14 +76,37 @@ export type CrmParty = {
 export type CrmProposalItem = { name: string; sku: string | null; group: string | null; quantity: number; list_price: number; unit_price: number; total: number };
 export type ProposalStatus = "emitida" | "enviada" | "assinada" | "cancelada";
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", assinada: "Assinada", cancelada: "Cancelada" };
+export type CrmPaymentTerms = {
+  ps?: { method?: string | null; entry_date?: string | null; entry_pct?: number | null; discount_pct?: number | null; installments?: number | null; first_term_days?: number | null; interval_days?: number | null; due_day?: number | null };
+  mrr?: { method?: string | null; first_date?: string | null; due_day?: number | null; comment?: string | null };
+  carrier?: string | null;
+};
+export type CrmPaymentMethod = { name: string; installments?: number; first_term_days?: number; interval_days?: number };
+/** Frases prontas das condições de pagamento, usadas na aba Propostas e no PDF. */
+export function paymentTermsLines(p: Pick<CrmProposal, "payment_terms" | "payment_method" | "installments">): { ps: string | null; mrr: string | null; carrier: string | null } {
+  const br = (v?: string | null) => (v ? v.split("-").reverse().join("/") : null);
+  const ps = p.payment_terms?.ps ?? {}, mrr = p.payment_terms?.mrr ?? {};
+  const n = ps.installments ?? p.installments;
+  const psParts = [
+    ps.method ?? p.payment_method, n ? `${n}x` : null,
+    ps.entry_pct ? `entrada de ${ps.entry_pct}%${ps.entry_date ? ` em ${br(ps.entry_date)}` : ""}` : ps.entry_date ? `entrada em ${br(ps.entry_date)}` : null,
+    ps.discount_pct ? `desconto de ${ps.discount_pct}%` : null,
+    ps.first_term_days != null ? `1ª parcela em ${ps.first_term_days} dias` : null,
+    ps.interval_days != null ? `intervalo de ${ps.interval_days} dias` : null,
+    ps.due_day ? `vencimento dia ${ps.due_day}` : null,
+  ].filter(Boolean);
+  const mrrParts = [mrr.method, mrr.first_date ? `1ª parcela em ${br(mrr.first_date)}` : null, mrr.due_day ? `vencimento dia ${mrr.due_day}` : null, mrr.comment].filter(Boolean);
+  return { ps: psParts.join(" · ") || null, mrr: mrrParts.join(" · ") || null, carrier: p.payment_terms?.carrier ?? null };
+}
 export type CrmProposal = {
   id: string; number: string; status: ProposalStatus; contract_entity: ContractEntity; party: CrmParty; items: CrmProposalItem[];
-  totals: { list_total: number; discount: number; subtotal: number; freight: number; total: number };
+  totals: { list_total: number; discount: number; payment_discount?: number; subtotal: number; freight: number; total: number };
+  payment_terms?: CrmPaymentTerms | null;
   payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;
   price_table_name: string | null; file_id: string | null; created_by_name: string | null; created_at: string;
 };
 export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null; price_source?: string | null };
-export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; currency: string; products: CrmProduct[] };
+export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; payment_methods_ps?: CrmPaymentMethod[]; payment_methods_mrr?: CrmPaymentMethod[]; carriers?: string[]; currency: string; products: CrmProduct[] };
 export type CrmSeller = { name: string; email: string | null; phone: string | null };
 
 export type CrmMessage = {

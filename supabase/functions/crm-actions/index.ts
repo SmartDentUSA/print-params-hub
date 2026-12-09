@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -184,6 +184,19 @@ const ContactIn = z.object({
   }).strict(),
 });
 const EntityIn = z.object({ deal_id: uuid, entity: z.enum(["pf", "pj"]) });
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+const pctIn = z.number().min(0).max(100).nullable().optional();
+const dayIn = z.number().int().min(1).max(31).nullable().optional();
+const daysIn = z.number().int().min(0).max(365).nullable().optional();
+const oneOf = (list: readonly string[]) => z.string().refine((v) => list.includes(v), "Opção fora da lista.").nullable().optional();
+const PaymentTermsIn = z.object({
+  ps: z.object({
+    method: oneOf(PAYMENT_METHODS_PS.map((m) => m.name)), entry_date: isoDate, entry_pct: pctIn, discount_pct: pctIn,
+    installments: z.number().int().min(1).max(60).nullable().optional(), first_term_days: daysIn, interval_days: daysIn, due_day: dayIn,
+  }).strict().optional(),
+  mrr: z.object({ method: oneOf(PAYMENT_METHODS_MRR.map((m) => m.name)), first_date: isoDate, due_day: dayIn, comment: optText(1000) }).strict().optional(),
+  carrier: oneOf(CARRIERS),
+}).strict();
 const ProposalIn = z.object({
   deal_id: uuid, contract_entity: z.enum(["pf", "pj"]),
   items: z.array(z.object({
@@ -194,6 +207,7 @@ const ProposalIn = z.object({
   installments: z.number().int().min(1).max(60).nullable().optional(),
   valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: optText(3000),
   price_table_id: uuid.nullable().optional(), price_table_name: optText(200),
+  payment_terms: PaymentTermsIn.optional(),
 });
 const CnpjIn = z.object({ cnpj: z.string().max(24) });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
@@ -751,6 +765,7 @@ async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
     source: t ? `Tabela vigente "${t.name}"` : "Sem tabela vigente hoje",
     sources,
     without_price: products.filter((x) => !(Number(x.unit_price) > 0)).length,
+    payment_methods_ps: PAYMENT_METHODS_PS, payment_methods_mrr: PAYMENT_METHODS_MRR, carriers: CARRIERS,
     currency: "BRL", products,
   };
 }
@@ -776,11 +791,16 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
   const { data: lead } = await sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle();
   const party = contractParty(input.contract_entity, lead as any);
   if (!party.name) throw new HttpError(`Preencha "${party.missing[0]}" em Informações do Contato antes de gerar a proposta.`, 409);
-  const totals = proposalTotals(input.items as any, input.freight_value ?? 0);
+  const terms = input.payment_terms ?? {};
+  const ps = terms.ps ?? {}, mrr = terms.mrr ?? {};
+  const totals = proposalTotals(input.items as any, input.freight_value ?? 0, ps.discount_pct ?? 0);
+  const hasTerms = !!(terms.carrier || Object.values(ps).some((v) => v != null && v !== "") || Object.values(mrr).some((v) => v != null && v !== ""));
+  const brDate = (v?: string | null) => (v ? v.split("-").reverse().join("/") : null);
   const { items, ...sums } = totals;
   const { data: proposal, error } = await sb.from("crm_proposals").insert({
     deal_id: deal.id, lead_id: leadId, contract_entity: input.contract_entity, party, items, totals: sums,
-    payment_method: blank(input.payment_method), installments: input.installments ?? null, freight_type: blank(input.freight_type),
+    payment_method: ps.method ?? blank(input.payment_method), installments: ps.installments ?? input.installments ?? null, freight_type: blank(input.freight_type),
+    payment_terms: hasTerms ? { ps, mrr: { ...mrr, comment: blank(mrr.comment) }, carrier: terms.carrier ?? null } : null,
     valid_until: input.valid_until ?? null, notes: blank(input.notes),
     price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
     created_by: ctx.userId, created_by_name: ctx.displayName,
@@ -793,8 +813,11 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
     await addDealNote(PIPERUN_KEY, pid,
       `<b>Proposta ${esc(proposal.number)}</b> gerada por ${esc(ctx.displayName)} (CRM Smart Dent)<br>` +
       `Cliente: ${esc(party.name)} (${input.contract_entity === "pj" ? "pessoa jurídica" : "pessoa física"})<br>${lines}<br>` +
-      (sums.freight ? `Frete: ${esc(brl(sums.freight))}<br>` : "") + `<b>Total: ${esc(brl(sums.total))}</b>` +
+      (sums.payment_discount ? `Desconto da forma de pagamento (${esc(ps.discount_pct)}%): - ${esc(brl(sums.payment_discount))}<br>` : "") +
+      (sums.freight ? `Frete: ${esc(brl(sums.freight))}<br>` : "") + (terms.carrier ? `Transportadora: ${esc(terms.carrier)}<br>` : "") + `<b>Total: ${esc(brl(sums.total))}</b>` +
       (proposal.payment_method ? `<br>Pagamento: ${esc(proposal.payment_method)}${proposal.installments ? ` em ${proposal.installments}x` : ""}` : "") +
+      (ps.entry_pct ? `<br>Entrada: ${esc(ps.entry_pct)}%${ps.entry_date ? ` em ${esc(brDate(ps.entry_date))}` : ""}` : "") +
+      (mrr.method ? `<br>Pagamento MRR: ${esc(mrr.method)}${mrr.first_date ? `, 1ª parcela em ${esc(brDate(mrr.first_date))}` : ""}${mrr.due_day ? `, vencimento dia ${esc(mrr.due_day)}` : ""}` : "") +
       (proposal.valid_until ? `<br>Validade: ${esc(String(proposal.valid_until).split("-").reverse().join("/"))}` : "")).catch((e) => console.warn("[crm-actions] nota da proposta", e));
   }
   await logTimeline(deal, "crm_proposal_created", proposal.id, { number: proposal.number, total: sums.total, items: items.length, entity: input.contract_entity }, ctx);

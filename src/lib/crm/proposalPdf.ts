@@ -1,5 +1,5 @@
 import type { CrmProposal, CrmSeller } from "./api";
-import { ENTITY_LABEL } from "./api";
+import { ENTITY_LABEL, paymentTermsLines } from "./api";
 import { formatBRL, formatDate, formatDay, formatDocument } from "./format";
 
 export const proposalFileName = (p: Pick<CrmProposal, "number">) => `Proposta-${p.number}.pdf`;
@@ -125,8 +125,10 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
     doc.text(lines, left, y); y += lines.length * 12 + 8;
   };
   y += 6;
-  const payment = [p.payment_method, p.installments ? `${p.installments}x` : null].filter(Boolean).join(" em ");
-  if (payment) paragraph("Condições de pagamento", payment);
+  const terms = paymentTermsLines(p);
+  if (terms.ps) paragraph("Condições de pagamento", terms.ps);
+  if (terms.mrr) paragraph("Pagamento da mensalidade (MRR)", terms.mrr);
+  if (terms.carrier) paragraph("Transportadora", terms.carrier);
   paragraph("Dados para contrato", `${ENTITY_LABEL[p.contract_entity]}${p.party.state_registration ? ` · IE ${p.party.state_registration}` : ""}`);
   if (p.notes) paragraph("Observações", p.notes);
 

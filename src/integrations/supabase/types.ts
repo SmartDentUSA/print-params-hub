@@ -5065,6 +5065,7 @@ export type Database = {
           number: string | null
           party: NonNullable<Json>
           payment_method: string | null
+          payment_terms: Json | null
           price_table_id: string | null
           price_table_name: string | null
           seq: number
@@ -5090,6 +5091,7 @@ export type Database = {
           number?: never
           party?: NonNullable<Json>
           payment_method?: string | null
+          payment_terms?: Json | null
           price_table_id?: string | null
           price_table_name?: string | null
           seq?: never
@@ -5114,6 +5116,7 @@ export type Database = {
           number?: never
           party?: NonNullable<Json>
           payment_method?: string | null
+          payment_terms?: Json | null
           price_table_id?: string | null
           price_table_name?: string | null
           seq?: never
