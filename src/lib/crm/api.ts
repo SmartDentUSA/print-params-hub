@@ -8,15 +8,21 @@ export class CrmError extends Error {
 export async function crmCall<T = Record<string, unknown>>(action: string, data?: Record<string, unknown>): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new CrmError("Sua sessão expirou. Entre novamente.", 401);
-  const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crm-actions`, {
+  const send = (token: string) => fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crm-actions`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${session.access_token}`,
+      Authorization: `Bearer ${token}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ action, data: data ?? {} }),
   });
+  let res = await send(session.access_token);
+  if (res.status === 401) {
+    // Login recusado: renova a sessão uma vez antes de desistir (token vencido ou revogado no intervalo).
+    const { data: fresh } = await supabase.auth.refreshSession();
+    if (fresh?.session?.access_token) res = await send(fresh.session.access_token);
+  }
   const out = await res.json().catch(() => null);
   if (!res.ok || !out?.ok) throw new CrmError(out?.error ?? "Não foi possível concluir a ação.", res.status);
   return out as T;
