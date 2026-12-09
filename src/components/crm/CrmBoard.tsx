@@ -1,3 +1,7 @@
+import { CrmInsertionButton } from "@/components/agenda/CrmInsertionButton";
+import { KolCandidateButton } from "@/components/agenda/KolCandidateButton";
+import { CurrentPriceTableButton } from "@/components/agenda/CurrentPriceTableButton";
+import { CreativesButton } from "@/components/agenda/CreativesButton";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -164,6 +168,14 @@ export function CrmBoard() {
           {data.me.is_admin && <Button variant="outline" onClick={() => setSettingsOpen(true)}><SlidersHorizontal className="h-4 w-4" /> Configurar</Button>}
           <Button asChild><Link to="/agenda"><Plus className="h-4 w-4" /> Novo negócio</Link></Button>
         </div>
+      </div>
+
+      {/* Mesmos atalhos da Agenda (equipe): cada botão abre a própria janela, sem sair do CRM. */}
+      <div role="group" aria-label="Atalhos da Agenda" className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <CrmInsertionButton />
+        <KolCandidateButton />
+        <CurrentPriceTableButton />
+        <CreativesButton />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

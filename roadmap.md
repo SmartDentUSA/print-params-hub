@@ -50,3 +50,5 @@
 - [ ] CRM: CS Onboarding fica como está por decisão do usuário (1.505 aqui, 72 no PipeRun; não atualizar em massa); Estagnados tem 30.338 aqui e 56.907 no PipeRun (cópia em lotes não feita) e o quadro completo leva ~7 s para administradores; 125 negócios de CS e 260 de Estagnados estão em etapas antigas sem coluna.
 - [x] CRM proposta: lista de produtos compacta com variação em destaque e nome completo; itens sem preço no catálogo usam o preço cheio da tabela comercial mais recente; os demais ficam ao final como "Sem preço".
 - [ ] Catálogo: 65 itens (ATOS, parte das resinas, equipamentos como MEDIT i900, Asiga) sem preço em nenhum cadastro.
+- [x] CRM Vendas: 21 negócios abertos aqui e já ganhos/estagnados no PipeRun ficam como estão (decisão do usuário).
+- [x] CRM: cabeçalho com os botões da Agenda (Cadastrar indicações, Inscrição KOLs, Tabela vigente, Criativos).
