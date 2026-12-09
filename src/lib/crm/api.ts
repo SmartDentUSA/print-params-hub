@@ -108,6 +108,8 @@ export type CrmProposal = {
 };
 export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null; price_source?: string | null };
 export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; payment_methods_ps?: CrmPaymentMethod[]; payment_methods_mrr?: CrmPaymentMethod[]; carriers?: string[]; currency: string; products: CrmProduct[] };
+/** Pessoa da equipe na tela Vendedores do CRM. */
+export type CrmSellerAccess = { id: string; name: string; role: string | null; enabled: boolean; has_owner_code: boolean; open_deals: number; email: string | null; phone_end: string | null };
 export type CrmSeller = { name: string; email: string | null; phone: string | null };
 
 export type CrmMessage = {

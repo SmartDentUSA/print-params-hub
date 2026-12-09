@@ -128,3 +128,13 @@ Deno.test("dashboard: ranking só com vendedores ativos; inativos somam num tota
   assertEquals(r.active.map((s) => s.name), ["Janaina Santos"]);
   assertEquals(r.inactive, { sellers: 2, lost: 62, lost_value: 688300, won: 1, revenue: 100, created: 0 });
 });
+
+Deno.test("acesso ao CRM: administrador sempre, equipe só habilitada", async () => {
+  const { crmAccess } = await import("./rules.ts");
+  assertEquals(crmAccess(true, null), "ok");
+  assertEquals(crmAccess(true, { crm_enabled: false }), "ok");
+  assertEquals(crmAccess(false, { crm_enabled: true }), "ok");
+  assertEquals(crmAccess(false, { crm_enabled: false }), "disabled");
+  assertEquals(crmAccess(false, { crm_enabled: null }), "disabled");
+  assertEquals(crmAccess(false, null), "none");
+});

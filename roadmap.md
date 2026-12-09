@@ -59,3 +59,4 @@
 - [x] CRM Agentes: a aba abre direto nas seis sub-abas de configuração (novo agente quando não há nenhum; o único agente quando há um); a lista fica no link "Agentes".
 - [x] CRM Agentes: seletor de instâncias de WhatsApp ativas no agente (aba Configurações); cada instância pertence a um agente só. A resposta automática nessas instâncias ainda não foi ligada (aguarda confirmação do usuário).
 - [x] CRM Agentes: "Adicionar agente" (nome + instância) cria uma configuração nova por agente; seletor para trocar de agente no cabeçalho.
+- [x] CRM: aba Vendedores (só administrador) habilita quem entra no CRM e abre o funil e o dashboard de cada um; acesso negado no servidor a quem não está habilitado. Começam habilitados os 10 com negócios em aberto (aguarda confirmação do usuário).

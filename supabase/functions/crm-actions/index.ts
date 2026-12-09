@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -39,11 +39,11 @@ const esc = (v: unknown) =>
 
 type TeamMember = {
   id: string; nome_completo: string; email: string | null; role: string | null; piperun_owner_id: string | null;
-  whatsapp_number?: string | null; evolution_phone?: string | null; notification_phone?: string | null;
+  whatsapp_number?: string | null; evolution_phone?: string | null; notification_phone?: string | null; crm_enabled?: boolean | null;
 };
 type Ctx = { userId: string; tm: TeamMember | null; actor: Actor; displayName: string };
 
-const TM_COLS = "id, nome_completo, email, role, piperun_owner_id, whatsapp_number, evolution_phone, notification_phone";
+const TM_COLS = "id, nome_completo, email, role, piperun_owner_id, whatsapp_number, evolution_phone, notification_phone, crm_enabled";
 const ownerIdOf = (tm: { piperun_owner_id: string | null } | null) =>
   tm && /^\d+$/.test(String(tm.piperun_owner_id ?? "")) ? Number(tm.piperun_owner_id) : null;
 
@@ -63,7 +63,9 @@ async function resolveCtx(req: Request): Promise<Ctx | null> {
   if (m) tm = findTeamMemberByPhone(list as any, m[1]) as TeamMember | null;
   else if (user.email_confirmed_at) tm = list.find((t) => (t.email ?? "").toLowerCase() === email) ?? null;
   const isAdmin = adminFlag === true;
-  if (!isAdmin && !tm) return null;
+  const access = crmAccess(isAdmin, tm);
+  if (access === "none") return null;
+  if (access === "disabled") throw new HttpError("Seu acesso ao CRM ainda não foi habilitado. Peça a um administrador.", 403);
   return {
     userId: user.id, tm,
     actor: { isAdmin, ownerId: ownerIdOf(tm), name: tm?.nome_completo ?? null },
@@ -959,6 +961,36 @@ async function instanceRows(): Promise<InstanceRow[]> {
   if (error) throw new HttpError("Não foi possível carregar as instâncias de WhatsApp.", 500);
   return (data ?? []) as InstanceRow[];
 }
+// ── Vendedores habilitados (só administrador) ──
+const SellerSetIn = z.object({ team_member_id: uuid, enabled: z.boolean() });
+const lastDigits = (v: string | null | undefined) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 4 ? d.slice(-4) : null; };
+async function actionSellerList(ctx: Ctx) {
+  requireAdmin(ctx, "gerenciam quem usa o CRM");
+  const { data, error } = await sb.from("team_members").select(TM_COLS).eq("ativo", true).order("nome_completo");
+  if (error) throw new HttpError("Não foi possível carregar a equipe.", 500);
+  const sellers = await Promise.all(((data ?? []) as TeamMember[]).map(async (t) => {
+    const ownerId = ownerIdOf(t);
+    let open = 0;
+    if (ownerId != null) {
+      const { count } = await sb.from("deals").select("id", { count: "exact", head: true }).eq("status", "aberta").eq("owner_id", ownerId).not("is_deleted", "is", true);
+      open = count ?? 0;
+    }
+    return {
+      id: t.id, name: t.nome_completo, role: t.role, enabled: t.crm_enabled === true, has_owner_code: ownerId != null, open_deals: open,
+      email: t.email, phone_end: lastDigits(t.whatsapp_number) ?? lastDigits(t.evolution_phone) ?? lastDigits(t.notification_phone),
+    };
+  }));
+  return { sellers };
+}
+async function actionSellerSet(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, "gerenciam quem usa o CRM");
+  const input = parse(SellerSetIn, raw);
+  const { data, error } = await sb.from("team_members").update({ crm_enabled: input.enabled }).eq("id", input.team_member_id).eq("ativo", true).select("id, nome_completo, crm_enabled").maybeSingle();
+  if (error) throw new HttpError("Não foi possível alterar o acesso.", 500);
+  if (!data) throw new HttpError("Pessoa não encontrada na equipe ativa.", 404);
+  console.log("[crm-actions] seller_set", data.id, input.enabled, "por", ctx.userId);
+  return { seller: { id: data.id, name: data.nome_completo, enabled: data.crm_enabled === true } };
+}
 async function actionAgentList(ctx: Ctx) {
   requireAdmin(ctx, AGENT_ADMIN);
   const { data, error } = await sb.from("crm_agents").select("*").order("is_default", { ascending: false }).order("name");
@@ -1111,6 +1143,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
+  seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
   agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,

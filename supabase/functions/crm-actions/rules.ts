@@ -19,6 +19,14 @@ export function canAccessDeal(actor: Actor, deal: DealOwner): boolean {
   return actor.isAdmin || ownsDeal(actor, deal);
 }
 
+export type CrmAccess = "ok" | "disabled" | "none";
+/** Quem entra no CRM: administrador sempre; membro da equipe só quando habilitado (`team_members.crm_enabled`). */
+export function crmAccess(isAdmin: boolean, member: { crm_enabled?: boolean | null } | null): CrmAccess {
+  if (isAdmin) return "ok";
+  if (!member) return "none";
+  return member.crm_enabled === true ? "ok" : "disabled";
+}
+
 export type StageLocks = { display_name: string; allow_win: boolean; allow_lose: boolean };
 
 /** Devolve o motivo do bloqueio (texto para o usuário) ou null quando o fechamento é permitido. */

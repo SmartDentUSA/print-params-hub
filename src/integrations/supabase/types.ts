@@ -31108,6 +31108,7 @@ export type Database = {
           ativo: boolean
           cargo: string | null
           created_at: string
+          crm_enabled: boolean
           direct_message_provider: string
           elevenlabs_voice_id: string | null
           email: string
@@ -31158,6 +31159,7 @@ export type Database = {
           ativo?: boolean
           cargo?: string | null
           created_at?: string
+          crm_enabled?: boolean
           direct_message_provider?: string
           elevenlabs_voice_id?: string | null
           email: string
@@ -31207,6 +31209,7 @@ export type Database = {
           ativo?: boolean
           cargo?: string | null
           created_at?: string
+          crm_enabled?: boolean
           direct_message_provider?: string
           elevenlabs_voice_id?: string | null
           email?: string
