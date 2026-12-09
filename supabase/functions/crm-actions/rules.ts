@@ -147,3 +147,42 @@ export function dashboardRange(period: DashboardPeriod, now: Date = new Date()) 
     bucket: days <= 62 ? "day" as const : days <= 200 ? "week" as const : "month" as const,
   };
 }
+
+// ── Cadastro do contato: valores efetivos ──
+const LI_ADDR: Record<string, string> = { street: "lojaintegrada_endereco", number: "lojaintegrada_numero", complement: "lojaintegrada_complemento", district: "lojaintegrada_bairro", postal_code: "lojaintegrada_cep" };
+const addrObj = (v: unknown): Record<string, unknown> =>
+  typeof v === "string" ? { street: v } : v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+
+/**
+ * O cadastro profissional (prof_*, endereço em objeto) costuma estar vazio em leads que vieram do PipeRun ou da loja,
+ * que guardam cidade/UF em `cidade`/`uf`, endereço como texto corrido ou nos campos da Loja Integrada.
+ * Devolve o lead com esses valores no lugar dos campos vazios, sem trocar nada que já esteja preenchido.
+ */
+// deno-lint-ignore no-explicit-any
+export function contactView(lead: Record<string, unknown> | null): Record<string, any> | null {
+  if (!lead) return lead;
+  const pf = addrObj(lead.pessoa_endereco);
+  const pessoa = Object.fromEntries(Object.entries(LI_ADDR).map(([k, li]) => [k, text(pf[k]) ?? text(lead[li])]));
+  const pj = addrObj(lead.empresa_endereco);
+  const empresa = Object.fromEntries(Object.keys(LI_ADDR).map((k) => [k, text(pj[k])]));
+  return {
+    ...lead, pessoa_endereco: pessoa, empresa_endereco: empresa,
+    prof_city: text(lead.prof_city) ?? text(lead.cidade), prof_state: text(lead.prof_state) ?? text(lead.uf),
+    prof_cep: text(lead.prof_cep) ?? pessoa.postal_code,
+  };
+}
+
+// ── Dashboard: ranking só de vendedores ativos ──
+export type SellerRow = { name: string; won: number; revenue: number; lost: number; lost_value?: number; created: number };
+/** Vendedores ativos ficam no ranking; os demais viram um único total (o usuário acompanha os perdidos deles como "reativados"). */
+export function splitSellers(rows: SellerRow[], activeNames: string[]) {
+  const active = new Set(activeNames.map(normName));
+  const kept: SellerRow[] = [];
+  const inactive = { sellers: 0, lost: 0, lost_value: 0, won: 0, revenue: 0, created: 0 };
+  for (const r of rows) {
+    if (active.has(normName(r.name))) { kept.push(r); continue; }
+    inactive.sellers += 1; inactive.lost += Number(r.lost) || 0; inactive.lost_value += Number(r.lost_value) || 0;
+    inactive.won += Number(r.won) || 0; inactive.revenue += Number(r.revenue) || 0; inactive.created += Number(r.created) || 0;
+  }
+  return { active: kept, inactive };
+}

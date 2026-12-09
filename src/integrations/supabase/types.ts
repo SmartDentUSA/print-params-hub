@@ -5048,6 +5048,64 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_proposal_templates: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          description: string | null
+          freight_type: string | null
+          freight_value: number
+          id: string
+          intro_text: string | null
+          is_active: boolean
+          items: NonNullable<Json>
+          name: string
+          notes: string | null
+          payment_terms: Json | null
+          terms_text: string | null
+          updated_at: string
+          valid_days: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          description?: string | null
+          freight_type?: string | null
+          freight_value?: number
+          id?: string
+          intro_text?: string | null
+          is_active?: boolean
+          items?: NonNullable<Json>
+          name: string
+          notes?: string | null
+          payment_terms?: Json | null
+          terms_text?: string | null
+          updated_at?: string
+          valid_days?: number | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          description?: string | null
+          freight_type?: string | null
+          freight_value?: number
+          id?: string
+          intro_text?: string | null
+          is_active?: boolean
+          items?: NonNullable<Json>
+          name?: string
+          notes?: string | null
+          payment_terms?: Json | null
+          terms_text?: string | null
+          updated_at?: string
+          valid_days?: number | null
+        }
+        Relationships: []
+      }
       crm_proposals: {
         Row: {
           contract_entity: string
@@ -5059,6 +5117,7 @@ export type Database = {
           freight_type: string | null
           id: string
           installments: number | null
+          intro_text: string | null
           items: NonNullable<Json>
           lead_id: string | null
           notes: string | null
@@ -5070,6 +5129,8 @@ export type Database = {
           price_table_name: string | null
           seq: number
           status: string
+          template_name: string | null
+          terms_text: string | null
           totals: NonNullable<Json>
           updated_at: string
           valid_until: string | null
@@ -5085,6 +5146,7 @@ export type Database = {
           freight_type?: string | null
           id?: string
           installments?: number | null
+          intro_text?: string | null
           items?: NonNullable<Json>
           lead_id?: string | null
           notes?: string | null
@@ -5096,6 +5158,8 @@ export type Database = {
           price_table_name?: string | null
           seq?: never
           status?: string
+          template_name?: string | null
+          terms_text?: string | null
           totals?: NonNullable<Json>
           updated_at?: string
           valid_until?: string | null
@@ -5110,6 +5174,7 @@ export type Database = {
           freight_type?: string | null
           id?: string
           installments?: number | null
+          intro_text?: string | null
           items?: NonNullable<Json>
           lead_id?: string | null
           notes?: string | null
@@ -5121,6 +5186,8 @@ export type Database = {
           price_table_name?: string | null
           seq?: never
           status?: string
+          template_name?: string | null
+          terms_text?: string | null
           totals?: NonNullable<Json>
           updated_at?: string
           valid_until?: string | null

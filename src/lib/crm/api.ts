@@ -104,6 +104,7 @@ export type CrmProposal = {
   payment_terms?: CrmPaymentTerms | null;
   payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;
   price_table_name: string | null; file_id: string | null; created_by_name: string | null; created_at: string;
+  intro_text?: string | null; terms_text?: string | null; template_name?: string | null;
 };
 export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null; price_source?: string | null };
 export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; payment_methods_ps?: CrmPaymentMethod[]; payment_methods_mrr?: CrmPaymentMethod[]; carriers?: string[]; currency: string; products: CrmProduct[] };
@@ -130,7 +131,16 @@ export type CrmDashboard = {
   sellers: Array<{ name: string; won: number; revenue: number; lost: number; created: number }>;
   activities: { overdue: number; today: number; done: number };
   proposals: CountValue;
+  inactive_sellers?: { sellers: number; lost: number; lost_value: number; won: number; revenue: number; created: number };
 };
 export type CrmDashboardResponse = Pick<CrmBoardResponse, "me" | "pipeline" | "pipelines" | "stages" | "sellers" | "owner"> & {
   period: DashboardPeriod; range: { from: string; to: string; prevFrom: string; bucket: "day" | "week" | "month" }; dashboard: CrmDashboard;
 };
+
+// ── Templates de propostas ──
+export type CrmProposalTemplate = {
+  id: string; name: string; description: string | null; is_active: boolean; items: import("./templates").TemplateItem[];
+  payment_terms: CrmPaymentTerms | null; freight_type: string | null; freight_value: number; valid_days: number | null;
+  intro_text: string | null; terms_text: string | null; notes: string | null; created_by_name: string | null; updated_at: string;
+};
+export type CrmTemplateList = { templates: CrmProposalTemplate[]; can_edit: boolean };

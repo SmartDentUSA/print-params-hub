@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ExternalLink, FileText, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ExternalLink, FileText, LayoutTemplate, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,8 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import {
   CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, paymentTermsLines, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
-  type CrmProduct, type CrmProposal, type CrmProposalCatalog, type CrmSeller, type ProposalStatus,
+  type CrmProduct, type CrmProposal, type CrmProposalCatalog, type CrmProposalTemplate, type CrmSeller, type CrmTemplateList, type ProposalStatus,
 } from "@/lib/crm/api";
+import { templateLines, validUntilFromDays } from "@/lib/crm/templates";
 import { discountedPrice, formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
 import { buildProposalPdf, proposalFileName } from "@/lib/crm/proposalPdf";
 import { cn } from "@/lib/utils";
@@ -40,18 +41,50 @@ async function attachPdf(dealId: string, proposal: CrmProposal, seller?: CrmSell
 }
 const openBlob = (blob: Blob) => { const url = URL.createObjectURL(blob); window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
 
-export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: boolean; onClose: () => void }) {
+const str = (v: unknown) => (v == null ? "" : String(v));
+const psOf = (t?: CrmProposalTemplate | null) => { const v = t?.payment_terms?.ps ?? {}; return Object.fromEntries(Object.keys(EMPTY_PS).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_PS; };
+const mrrOf = (t?: CrmProposalTemplate | null) => { const v = t?.payment_terms?.mrr ?? {}; return Object.fromEntries(Object.keys(EMPTY_MRR).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_MRR; };
+
+/**
+ * Com `d`: gera a proposta do negócio (o vendedor pode partir de um template).
+ * Com `templateEdit`: a mesma tela vira o editor de template (só administrador), sem cliente nem PDF.
+ */
+export function ProposalDialog({ d, open, onClose, templateEdit }: {
+  d?: CrmDealDetail; open: boolean; onClose: () => void; templateEdit?: { template: CrmProposalTemplate | null; onSaved: () => void };
+}) {
   const refresh = useCrmRefresh();
-  const dealId = d.deal.id;
-  const catalog = useQuery({ queryKey: ["crm-proposal-catalog", dealId], enabled: open, staleTime: 5 * 60_000, queryFn: () => crmCall<CrmProposalCatalog>("proposal_catalog", { deal_id: dealId }) });
-  const [entity, setEntity] = useState<ContractEntity>(d.deal.contract_entity);
+  const isTemplate = !!templateEdit;
+  const editing = templateEdit?.template ?? null;
+  const dealId = d?.deal.id ?? "";
+  const catalog = useQuery({ queryKey: ["crm-proposal-catalog", dealId], enabled: open, staleTime: 5 * 60_000, queryFn: () => crmCall<CrmProposalCatalog>("proposal_catalog", dealId ? { deal_id: dealId } : {}) });
+  const templates = useQuery({ queryKey: ["crm-proposal-templates"], enabled: open && !isTemplate, staleTime: 60_000, queryFn: () => crmCall<CrmTemplateList>("template_list") });
+  const [entity, setEntity] = useState<ContractEntity>(d?.deal.contract_entity ?? "pf");
   const [search, setSearch] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
-  const [freight, setFreight] = useState("");
-  const [freightType, setFreightType] = useState("");
-  const [ps, setPs] = useState({ ...EMPTY_PS });
-  const [mrr, setMrr] = useState({ ...EMPTY_MRR });
-  const [carrier, setCarrier] = useState("");
+  const [lines, setLines] = useState<Line[]>(() => (editing ? templateLines(editing.items, []) : []));
+  const [freight, setFreight] = useState(editing?.freight_value ? String(editing.freight_value) : "");
+  const [freightType, setFreightType] = useState(editing?.freight_type ?? "");
+  const [ps, setPs] = useState(() => (editing ? psOf(editing) : { ...EMPTY_PS }));
+  const [mrr, setMrr] = useState(() => (editing ? mrrOf(editing) : { ...EMPTY_MRR }));
+  const [carrier, setCarrier] = useState(editing?.payment_terms?.carrier ?? "");
+  const [tplName, setTplName] = useState(editing?.name ?? "");
+  const [tplDescription, setTplDescription] = useState(editing?.description ?? "");
+  const [tplActive, setTplActive] = useState(editing?.is_active ?? true);
+  const [validDays, setValidDays] = useState(editing?.valid_days ? String(editing.valid_days) : "");
+  const [intro, setIntro] = useState(editing?.intro_text ?? "");
+  const [termsText, setTermsText] = useState(editing?.terms_text ?? "");
+  const [appliedTemplate, setAppliedTemplate] = useState<string | null>(null);
+  // Vendedor escolhe um template: itens com o preço de hoje, condições, frete, validade e textos entram na proposta.
+  const applyTemplate = (id: string) => {
+    const t = templates.data?.templates.find((x) => x.id === id);
+    if (!t) return;
+    setLines(templateLines(t.items, catalog.data?.products ?? []));
+    setPs(psOf(t)); setMrr(mrrOf(t)); setCarrier(t.payment_terms?.carrier ?? "");
+    setFreight(t.freight_value ? String(t.freight_value) : ""); setFreightType(t.freight_type ?? "");
+    if (t.valid_days) setValidUntil(validUntilFromDays(t.valid_days));
+    setNotes(t.notes ?? ""); setIntro(t.intro_text ?? ""); setTermsText(t.terms_text ?? "");
+    setAppliedTemplate(t.name);
+    toast.success(`Template "${t.name}" aplicado. Confira os itens e os preços.`);
+  };
   const pickPs = (name: string) => {
     // Formas com condição padrão no cadastro (ex.: Mensalidade Recorrente) já trazem parcelas e prazos.
     const m = catalog.data?.payment_methods_ps?.find((x) => x.name === name);
@@ -59,9 +92,9 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
       first_term_days: m?.first_term_days != null ? String(m.first_term_days) : v.first_term_days, interval_days: m?.interval_days != null ? String(m.interval_days) : v.interval_days }));
   };
   const [validUntil, setValidUntil] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(editing?.notes ?? "");
   const [custom, setCustom] = useState({ name: "", price: "" });
-  const party = d.contract[entity];
+  const party = d?.contract[entity] ?? null;
   const validity = validUntil ?? catalog.data?.table?.valid_until ?? "";
 
   const found = useMemo(() => {
@@ -127,13 +160,9 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
         items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: Math.max(l.list_price, money(l.table_price)) })),
         freight_value: freightValue, freight_type: freightType || null, payment_method: ps.method || null,
         installments: numOrNull(ps.installments), valid_until: validity || null, notes: notes || null,
-        payment_terms: {
-          ps: { method: ps.method || null, entry_date: ps.entry_date || null, entry_pct: numOrNull(ps.entry_pct), discount_pct: numOrNull(ps.discount_pct), installments: numOrNull(ps.installments),
-            first_term_days: numOrNull(ps.first_term_days), interval_days: numOrNull(ps.interval_days), due_day: numOrNull(ps.due_day) },
-          mrr: { method: mrr.method || null, first_date: mrr.first_date || null, due_day: numOrNull(mrr.due_day), comment: mrr.comment || null },
-          carrier: carrier || null,
-        },
+        payment_terms: paymentTerms(),
         price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
+        intro_text: intro || null, terms_text: termsText || null, template_name: appliedTemplate,
       });
       try { openBlob(await attachPdf(dealId, r.proposal, r.seller)); return { ...r, pdf: true }; }
       catch { return { ...r, pdf: false }; }
@@ -141,21 +170,41 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
     onSuccess: (r) => {
       if (r.pdf) toast.success(`Proposta ${r.proposal.number} gerada e guardada em Arquivos`);
       else toast.warning(`Proposta ${r.proposal.number} salva, mas o PDF não foi gerado. Gere de novo na aba Propostas.`);
-      refresh(dealId); setLines([]); onClose();
+      refresh(dealId); setLines([]); setAppliedTemplate(null); onClose();
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const paymentTerms = () => ({
+    ps: { method: ps.method || null, entry_date: ps.entry_date || null, entry_pct: numOrNull(ps.entry_pct), discount_pct: numOrNull(ps.discount_pct), installments: numOrNull(ps.installments),
+      first_term_days: numOrNull(ps.first_term_days), interval_days: numOrNull(ps.interval_days), due_day: numOrNull(ps.due_day) },
+    mrr: { method: mrr.method || null, first_date: mrr.first_date || null, due_day: numOrNull(mrr.due_day), comment: mrr.comment || null },
+    carrier: carrier || null,
+  });
+  const saveTemplate = useMutation({
+    mutationFn: () => crmCall("template_save", {
+      id: editing?.id ?? null, name: tplName.trim(), description: tplDescription || null, is_active: tplActive,
+      items: lines.map((l) => ({ key: l.key, name: l.name, product: l.product, variation: l.variation, sku: l.sku, group: l.group, quantity: l.quantity, discount_pct: l.discount_pct, list_price: money(l.table_price) })),
+      payment_terms: paymentTerms(), freight_type: freightType || null, freight_value: freightValue, valid_days: numOrNull(validDays),
+      intro_text: intro || null, terms_text: termsText || null, notes: notes || null,
+    }),
+    onSuccess: () => { toast.success("Template salvo"); templateEdit?.onSaved(); onClose(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const busy = create.isPending || saveTemplate.isPending;
   const termsInvalid = [ps.entry_pct, ps.discount_pct].some((v) => v !== "" && !(Number(v) >= 0 && Number(v) <= 100))
     || [ps.due_day, mrr.due_day].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 31))
     || (ps.installments !== "" && !(Number.isInteger(Number(ps.installments)) && Number(ps.installments) >= 1 && Number(ps.installments) <= 60))
     || [ps.first_term_days, ps.interval_days].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365));
-  const invalid = termsInvalid || lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100)) || !party.name;
+  const linesInvalid = lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100));
+  const invalid = isTemplate
+    ? termsInvalid || linesInvalid || !tplName.trim() || (validDays !== "" && !(Number.isInteger(Number(validDays)) && Number(validDays) >= 1 && Number(validDays) <= 365))
+    : termsInvalid || linesInvalid || lines.length === 0 || !party?.name;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>Gerar proposta</DialogTitle>
+          <DialogTitle>{isTemplate ? (editing ? "Editar template de proposta" : "Novo template de proposta") : "Gerar proposta"}</DialogTitle>
           <DialogDescription>{catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
           {catalog.data?.sources && (
             <ul aria-label="Origem dos preços" className="flex flex-wrap gap-1.5 pt-1">
@@ -254,7 +303,24 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
           </div>
 
           <div className="min-h-0 space-y-3 p-4 text-xs md:overflow-y-auto [&_button[role=combobox]]:h-8 [&_button[role=combobox]]:text-xs [&_input]:h-8 [&_input]:px-2 [&_input]:text-xs [&_label]:text-xs [&_legend]:text-xs [&_p]:text-xs [&_textarea]:min-h-[52px] [&_textarea]:text-xs">
-            <div className="rounded-lg border p-3">
+            {isTemplate && (
+              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                <div><Label htmlFor="crm-tpl-name">Nome do template</Label><Input id="crm-tpl-name" maxLength={200} value={tplName} onChange={(e) => setTplName(e.target.value)} /></div>
+                <div><Label htmlFor="crm-tpl-desc">Descrição</Label><Input id="crm-tpl-desc" maxLength={500} placeholder="Quando usar este template" value={tplDescription} onChange={(e) => setTplDescription(e.target.value)} /></div>
+                <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" className="h-4 w-4" checked={tplActive} onChange={(e) => setTplActive(e.target.checked)} /> Disponível para os vendedores</label>
+                <p className="text-muted-foreground sm:col-span-2">Ao usar o template, o vendedor recebe os itens com o preço do catálogo do dia; o preço gravado aqui só vale se o item sair do catálogo.</p>
+              </div>
+            )}
+            {!isTemplate && (templates.data?.templates.length ?? 0) > 0 && (
+              <div className="rounded-lg border p-3">
+                <Label htmlFor="crm-prop-template">Partir de um template</Label>
+                <Select onValueChange={applyTemplate} disabled={!catalog.data}>
+                  <SelectTrigger id="crm-prop-template"><LayoutTemplate className="mr-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-left"><SelectValue placeholder="Escolha um template (opcional)" /></span></SelectTrigger>
+                  <SelectContent>{templates.data!.templates.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            )}
+            {party && <div className="rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold">Dados para o contrato</p>
                 <RadioGroup value={entity} onValueChange={(v) => setEntity(v as ContractEntity)} className="flex gap-2" aria-label="Dados para o contrato">
@@ -269,10 +335,10 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               {party.missing.length > 0 && (
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-destructive"><AlertTriangle className="h-3.5 w-3.5" /> Falta em Informações do Contato: {party.missing.join(", ")}.</p>
               )}
-            </div>
+            </div>}
 
             {lines.length === 0 ? (
-              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Escolha os produtos na lista para montar a proposta.</p>
+              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{isTemplate ? "Escolha os produtos na lista (opcional: o template pode ter só condições e textos)." : "Escolha os produtos na lista para montar a proposta."}</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-xs">
@@ -357,7 +423,11 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                 </Select>
               </div>
               <div><Label htmlFor="crm-prop-freight">Valor do frete (R$)</Label><Input id="crm-prop-freight" inputMode="decimal" value={freight} onChange={(e) => setFreight(e.target.value)} /></div>
-              <div><Label htmlFor="crm-prop-valid">Validade da proposta</Label><Input id="crm-prop-valid" type="date" value={validity} onChange={(e) => setValidUntil(e.target.value)} /></div>
+              {isTemplate
+                ? <div><Label htmlFor="crm-tpl-valid">Validade da proposta (dias)</Label><Input id="crm-tpl-valid" type="number" min={1} max={365} value={validDays} onChange={(e) => setValidDays(e.target.value)} /></div>
+                : <div><Label htmlFor="crm-prop-valid">Validade da proposta</Label><Input id="crm-prop-valid" type="date" value={validity} onChange={(e) => setValidUntil(e.target.value)} /></div>}
+              <div className="sm:col-span-2"><Label htmlFor="crm-prop-intro">Texto de apresentação (sai no PDF, antes dos itens)</Label><Textarea id="crm-prop-intro" rows={3} maxLength={4000} value={intro} onChange={(e) => setIntro(e.target.value)} /></div>
+              <div className="sm:col-span-2"><Label htmlFor="crm-prop-terms">Condições gerais (saem no fim do PDF)</Label><Textarea id="crm-prop-terms" rows={4} maxLength={6000} value={termsText} onChange={(e) => setTermsText(e.target.value)} /></div>
               <div className="sm:col-span-2"><Label htmlFor="crm-prop-notes">Observações</Label><Textarea id="crm-prop-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
             </div>
           </div>
@@ -369,10 +439,16 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
             <span className="font-semibold">Total {formatBRL(total)}</span>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" disabled={create.isPending} onClick={onClose}>Cancelar</Button>
-            <Button disabled={invalid || create.isPending} onClick={() => create.mutate()}>
-              {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Gerar proposta
-            </Button>
+            <Button variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button>
+            {isTemplate ? (
+              <Button disabled={invalid || busy} onClick={() => saveTemplate.mutate()}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar template
+              </Button>
+            ) : (
+              <Button disabled={invalid || busy} onClick={() => create.mutate()}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Gerar proposta
+              </Button>
+            )}
           </div>
         </DialogFooter>
       </DialogContent>

@@ -1,20 +1,23 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Kanban, LayoutDashboard, Loader2 } from "lucide-react";
+import { Kanban, LayoutDashboard, LayoutTemplate, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CrmBoard } from "./CrmBoard";
 
 const CrmDashboard = lazy(() => import("./CrmDashboard"));
+const CrmProposalTemplates = lazy(() => import("./CrmProposalTemplates"));
 
 const TABS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "funil", label: "Funil de venda", icon: Kanban },
+  { id: "templates", label: "Templates de propostas", icon: LayoutTemplate },
 ] as const;
 
 /** Abas do CRM. A aba fica na URL (`crm_tab`); sem ela abre o funil, para os links de negócio continuarem valendo. */
 export function CrmHome() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("crm_tab") === "dashboard" ? "dashboard" : "funil";
+  const wanted = params.get("crm_tab");
+  const tab = wanted === "dashboard" || wanted === "templates" ? wanted : "funil";
   const select = (id: string) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (id === "funil") n.delete("crm_tab"); else n.set("crm_tab", id);
@@ -33,9 +36,11 @@ export function CrmHome() {
           </button>
         ))}
       </div>
-      {tab === "dashboard"
-        ? <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}><CrmDashboard /></Suspense>
-        : <CrmBoard />}
+      {tab === "funil" ? <CrmBoard /> : (
+        <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}>
+          {tab === "dashboard" ? <CrmDashboard /> : <CrmProposalTemplates />}
+        </Suspense>
+      )}
     </div>
   );
 }

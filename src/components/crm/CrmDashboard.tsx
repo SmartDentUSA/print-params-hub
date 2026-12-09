@@ -242,12 +242,18 @@ export function CrmDashboard() {
       </div>
 
       {data.me.is_admin && data.owner === "all" && (
-        <Panel eyebrow="Desempenho por vendedor" title="Quem está vendendo mais">
-          {d.sellers.length === 0 ? <Empty>Sem movimento no período.</Empty> : (
+        <Panel eyebrow="Desempenho por vendedor" title="Quem está vendendo mais · vendedores ativos">
+          {d.sellers.length === 0 ? <Empty>Sem movimento de vendedores ativos no período.</Empty> : (
             <ul className="grid gap-x-8 gap-y-3 lg:grid-cols-2">{d.sellers.map((s, i) => (
               <RankRow key={s.name} index={i} label={s.name} right={formatBRL(s.revenue)} share={s.revenue / maxSeller * 100}
                 sub={`${int(s.won)} ganhos · ${int(s.lost)} perdidos · ${int(s.created)} criados · conversão ${pct(conversionRate(s.won, s.lost))}`} />
             ))}</ul>
+          )}
+          {d.inactive_sellers && d.inactive_sellers.sellers > 0 && (
+            <p role="note" aria-label="Reativados de vendedores inativos" className="mt-4 rounded-lg border border-dashed bg-muted/40 px-3 py-2 text-sm">
+              <span className="font-semibold">Reativados de vendedores inativos:</span> {int(d.inactive_sellers.lost)} negócios perdidos · {formatBRL(d.inactive_sellers.lost_value)}
+              <span className="block text-xs text-muted-foreground">Soma dos negócios perdidos no período que estavam com {int(d.inactive_sellers.sellers)} {d.inactive_sellers.sellers === 1 ? "vendedor que não está mais ativo" : "vendedores que não estão mais ativos"}.</span>
+            </p>
           )}
         </Panel>
       )}

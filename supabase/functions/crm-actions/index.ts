@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -208,7 +208,18 @@ const ProposalIn = z.object({
   valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: optText(3000),
   price_table_id: uuid.nullable().optional(), price_table_name: optText(200),
   payment_terms: PaymentTermsIn.optional(),
+  intro_text: optText(4000), terms_text: optText(6000), template_name: optText(200),
 });
+const TemplateIn = z.object({
+  id: uuid.optional().nullable(), name: z.string().trim().min(1).max(200), description: optText(500), is_active: z.boolean().optional(),
+  items: z.array(z.object({
+    key: z.string().min(1).max(200), name: z.string().trim().min(1).max(300), product: optText(300), variation: optText(200), sku: optText(80), group: optText(200),
+    quantity: z.number().positive().max(100000), discount_pct: z.number().min(0).max(100), list_price: z.number().min(0).max(1e8),
+  }).strict()).max(200),
+  payment_terms: PaymentTermsIn.optional().nullable(), freight_type: optText(60), freight_value: z.number().min(0).max(1e7).optional(),
+  valid_days: z.number().int().min(1).max(365).nullable().optional(), intro_text: optText(4000), terms_text: optText(6000), notes: optText(3000),
+});
+const TemplateIdIn = z.object({ id: uuid });
 const CnpjIn = z.object({ cnpj: z.string().max(24) });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
 const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
@@ -276,15 +287,21 @@ async function actionDashboard(ctx: Ctx, raw: unknown) {
     p_from: range.from, p_to: range.to, p_prev_from: range.prevFrom, p_pipeline: pipelineId, p_bucket: range.bucket,
   });
   if (error) throw new HttpError("Não foi possível carregar o dashboard: " + error.message, 500);
+  // Ranking só com vendedores ativos; o movimento dos inativos vira um total único.
+  let dashboard = data as any;
+  if (all && Array.isArray(dashboard?.sellers)) {
+    const split = splitSellers(dashboard.sellers, sellers.map((x) => x.nome));
+    dashboard = { ...dashboard, sellers: split.active.slice(0, 30), inactive_sellers: split.inactive };
+  }
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
-    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, period, range, dashboard: data,
+    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, period, range, dashboard,
   };
 }
 
 const LEAD_BASE_COLS =
   "id, nome, email, telefone_normalized, telefone_raw, area_atuacao, especialidade, produto_interesse, produto_interesse_auto, pais_origem, tem_scanner, tem_impressora, cidade, uf, origem_campanha, origem_primeiro_contato, form_name, source, lead_status, temperatura_lead, empresa_nome, empresa_cnpj, empresa_cidade, empresa_uf, pessoa_cargo, id_cliente_smart, codigo_contrato, informacao_desejada, whatsapp_lid, whatsapp_opt_out, data_primeiro_contato, created_at, updated_at";
-const LEAD_COLS = [...new Set([...LEAD_BASE_COLS.split(", "), ...CONTACT_KEYS])].join(", ");
+const LEAD_COLS = [...new Set([...LEAD_BASE_COLS.split(", "), ...CONTACT_KEYS, "lojaintegrada_endereco", "lojaintegrada_numero", "lojaintegrada_complemento", "lojaintegrada_bairro", "lojaintegrada_cep"])].join(", ");
 
 async function actionDeal(ctx: Ctx, raw: unknown) {
   const { deal_id } = parse(DealIn, raw);
@@ -292,7 +309,7 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
   const leadId = await canonicalLeadId(deal.lead_id);
   const [lead, person, company, activities, notes, files, events, stageInfo, stage, proposals] = await Promise.all([
-    leadId ? sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle().then((r) => r.data) : null,
+    leadId ? sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle().then((r) => contactView(r.data as any)) : null,
     deal.person_id ? sb.from("people").select("id, nome, email, telefone_normalized, cargo").eq("id", deal.person_id).maybeSingle().then((r) => r.data) : null,
     deal.company_id ? sb.from("companies").select("id, nome, razao_social, cnpj, cidade, uf, segmento, website").eq("id", deal.company_id).maybeSingle().then((r) => r.data) : null,
     sb.from("crm_activities").select("*").eq("deal_id", deal.id).order("done_at", { ascending: true, nullsFirst: true }).order("due_at", { ascending: true, nullsFirst: false }).then((r) => r.data ?? []),
@@ -689,8 +706,9 @@ const isFreeSample = (cat: unknown, sub: unknown, qty: unknown) =>
   /^\s*3\./.test(String(cat ?? "")) && /^\s*3\.1\b/.test(String(sub ?? "")) && Number(String(qty ?? "").replace(",", ".").replace(/[^\d.]/g, "")) === 100;
 
 async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
-  const { deal_id } = parse(DealIn, raw);
-  if (!(await loadDeal(ctx, deal_id))) throw new HttpError("Negócio não encontrado.", 404);
+  // O catálogo é o mesmo para qualquer negócio; sem negócio (editor de templates) basta ser da equipe.
+  const { deal_id } = parse(z.object({ deal_id: uuid.optional().nullable() }), raw);
+  if (deal_id && !(await loadDeal(ctx, deal_id))) throw new HttpError("Negócio não encontrado.", 404);
   // Lista = catálogo completo com variações. Havendo "Tabela vigente" (mesma regra da Agenda), o preço dela vale para os SKUs que ela traz.
   const { data: rows } = await sb.from("promotional_tables")
     .select("id, name, status, commercial_active, valid_from, valid_until, updated_at, price_table_mode, price_table_distributor_id")
@@ -817,7 +835,7 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
   const leadId = await canonicalLeadId(deal.lead_id);
   if (!leadId) throw new HttpError("Este negócio não está ligado a um lead.", 409);
   const { data: lead } = await sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle();
-  const party = contractParty(input.contract_entity, lead as any);
+  const party = contractParty(input.contract_entity, contactView(lead as any));
   if (!party.name) throw new HttpError(`Preencha "${party.missing[0]}" em Informações do Contato antes de gerar a proposta.`, 409);
   const terms = input.payment_terms ?? {};
   const ps = terms.ps ?? {}, mrr = terms.mrr ?? {};
@@ -830,6 +848,7 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
     payment_method: ps.method ?? blank(input.payment_method), installments: ps.installments ?? input.installments ?? null, freight_type: blank(input.freight_type),
     payment_terms: hasTerms ? { ps, mrr: { ...mrr, comment: blank(mrr.comment) }, carrier: terms.carrier ?? null } : null,
     valid_until: input.valid_until ?? null, notes: blank(input.notes),
+    intro_text: blank(input.intro_text), terms_text: blank(input.terms_text), template_name: blank(input.template_name),
     price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
     created_by: ctx.userId, created_by_name: ctx.displayName,
   }).select("*").single();
@@ -853,6 +872,38 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
     ok: true, proposal,
     seller: { name: ctx.tm?.nome_completo ?? ctx.displayName, email: ctx.tm?.email ?? null, phone: ctx.tm?.whatsapp_number ?? null },
   };
+}
+
+// ── Templates de propostas: a equipe lê os ativos; só administrador cria, edita e exclui ──
+const requireAdmin = (ctx: Ctx) => { if (!ctx.actor.isAdmin) throw new HttpError("Só administradores alteram os templates de proposta.", 403); };
+async function actionTemplateList(ctx: Ctx) {
+  let q = sb.from("crm_proposal_templates").select("*").order("name");
+  if (!ctx.actor.isAdmin) q = q.eq("is_active", true);
+  const { data, error } = await q;
+  if (error) throw new HttpError("Não foi possível carregar os templates.", 500);
+  return { templates: data ?? [], can_edit: ctx.actor.isAdmin };
+}
+async function actionTemplateSave(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx);
+  const input = parse(TemplateIn, raw);
+  const row = {
+    name: input.name, description: blank(input.description), is_active: input.is_active ?? true, items: input.items,
+    payment_terms: input.payment_terms ?? null, freight_type: blank(input.freight_type), freight_value: input.freight_value ?? 0,
+    valid_days: input.valid_days ?? null, intro_text: blank(input.intro_text), terms_text: blank(input.terms_text), notes: blank(input.notes),
+  };
+  const res = input.id
+    ? await sb.from("crm_proposal_templates").update(row).eq("id", input.id).select("*").maybeSingle()
+    : await sb.from("crm_proposal_templates").insert({ ...row, created_by: ctx.userId, created_by_name: ctx.displayName }).select("*").maybeSingle();
+  if (res.error) { console.error("[crm-actions] template_save", res.error.message); throw new HttpError("Não foi possível salvar o template.", 500); }
+  if (!res.data) throw new HttpError("Template não encontrado.", 404);
+  return { template: res.data };
+}
+async function actionTemplateDelete(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx);
+  const { id } = parse(TemplateIdIn, raw);
+  const { error } = await sb.from("crm_proposal_templates").delete().eq("id", id);
+  if (error) throw new HttpError("Não foi possível excluir o template.", 500);
+  return { ok: true };
 }
 
 async function loadProposal(ctx: Ctx, proposalId: string) {
@@ -889,6 +940,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
+  template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
 };
 
 Deno.serve(async (req) => {

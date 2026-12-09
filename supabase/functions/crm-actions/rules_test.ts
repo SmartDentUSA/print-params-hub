@@ -107,3 +107,24 @@ Deno.test("dashboard: mês passado é o mês fechado inteiro; 7 dias inclui hoje
   assertEquals(dashboardRange("year", now).bucket, "month");
   assertEquals(dashboardRange("90", now).bucket, "week");
 });
+
+import { contactView, splitSellers } from "./rules.ts";
+
+Deno.test("contato: cidade/UF do lead e endereço em texto ou da loja preenchem o cadastro vazio, sem trocar o que já existe", () => {
+  const v = contactView({ pessoa_endereco: "R Embaútinga", cidade: "Itapoá", uf: "SC", prof_city: null, prof_state: "", lojaintegrada_cep: "89249000", empresa_endereco: null })!;
+  assertEquals(v.pessoa_endereco, { street: "R Embaútinga", number: null, complement: null, district: null, postal_code: "89249000" });
+  assertEquals([v.prof_city, v.prof_state, v.prof_cep], ["Itapoá", "SC", "89249000"]);
+  const kept = contactView({ pessoa_endereco: { street: "Rua A", number: "10" }, prof_city: "São Carlos", cidade: "Itapoá", lojaintegrada_endereco: "Av. B", lojaintegrada_numero: "99" })!;
+  assertEquals([kept.prof_city, (kept.pessoa_endereco as any).street, (kept.pessoa_endereco as any).number], ["São Carlos", "Rua A", "10"]);
+  assertEquals(contractParty("pf", v).address.city, "Itapoá");
+});
+
+Deno.test("dashboard: ranking só com vendedores ativos; inativos somam num total único", () => {
+  const r = splitSellers([
+    { name: "Janaina Santos", won: 3, revenue: 900, lost: 2, lost_value: 50, created: 4 },
+    { name: "Gabriella Ferreira", won: 0, revenue: 0, lost: 45, lost_value: 687700, created: 0 },
+    { name: "Olavo Neto", won: 1, revenue: 100, lost: 17, lost_value: 600, created: 0 },
+  ], ["Janaína Santos"]);
+  assertEquals(r.active.map((s) => s.name), ["Janaina Santos"]);
+  assertEquals(r.inactive, { sellers: 2, lost: 62, lost_value: 688300, won: 1, revenue: 100, created: 0 });
+});

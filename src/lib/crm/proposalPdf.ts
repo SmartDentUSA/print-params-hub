@@ -87,8 +87,16 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
     lastGroup = it.group ?? null;
     body.push([it.name, it.sku ?? "", String(it.quantity), it.list_price > it.unit_price ? formatBRL(it.list_price) : "—", formatBRL(it.unit_price), formatBRL(it.total)]);
   }
+  // Texto de apresentação (vem do template): entre os dados do cliente e a tabela de itens.
+  let tableY = boxY + boxH + 14;
+  if (p.intro_text) {
+    const introLines = (doc.splitTextToSize(p.intro_text, contentW) as string[]).slice(0, 18);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(35, 35, 35);
+    doc.text(introLines, left, tableY + 8);
+    tableY += introLines.length * 12 + 14;
+  }
   autoTable(doc, {
-    startY: boxY + boxH + 14,
+    startY: tableY,
     margin: { top: 142, bottom: pageH - bottomLimit, left, right },
     head: [["Produto", "SKU", "Qtd", "Preço de tabela", "Preço unitário", "Total"]],
     body,
@@ -118,11 +126,15 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
 
   const paragraph = (title: string, text: string) => {
     const lines = doc.splitTextToSize(text, contentW) as string[];
-    ensure(16 + lines.length * 12);
+    ensure(16 + Math.min(lines.length, 3) * 12);
     doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(54, 62, 86);
     doc.text(title, left, y); y += 13;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(35, 35, 35);
-    doc.text(lines, left, y); y += lines.length * 12 + 8;
+    for (const line of lines) { // linha a linha, para textos longos continuarem na página seguinte
+      ensure(12);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(35, 35, 35);
+      doc.text(line, left, y); y += 12;
+    }
+    y += 8;
   };
   y += 6;
   const terms = paymentTermsLines(p);
@@ -131,6 +143,7 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
   if (terms.carrier) paragraph("Transportadora", terms.carrier);
   paragraph("Dados para contrato", `${ENTITY_LABEL[p.contract_entity]}${p.party.state_registration ? ` · IE ${p.party.state_registration}` : ""}`);
   if (p.notes) paragraph("Observações", p.notes);
+  if (p.terms_text) paragraph("Condições gerais", p.terms_text);
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
