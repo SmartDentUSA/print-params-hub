@@ -4703,6 +4703,117 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_activities: {
+        Row: {
+          assigned_name: string | null
+          assigned_team_member_id: string | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          deal_id: string
+          done_at: string | null
+          due_at: string | null
+          id: string
+          kind: string
+          lead_id: string | null
+          meeting_url: string | null
+          piperun_activity_id: number | null
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_name?: string | null
+          assigned_team_member_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id: string
+          done_at?: string | null
+          due_at?: string | null
+          id?: string
+          kind: string
+          lead_id?: string | null
+          meeting_url?: string | null
+          piperun_activity_id?: number | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          assigned_name?: string | null
+          assigned_team_member_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id?: string
+          done_at?: string | null
+          due_at?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string | null
+          meeting_url?: string | null
+          piperun_activity_id?: number | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_activities_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_deal_files: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          deal_id: string
+          file_name: string
+          id: string
+          lead_id: string | null
+          mime_type: string | null
+          size_bytes: number | null
+          storage_path: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id: string
+          file_name: string
+          id?: string
+          lead_id?: string | null
+          mime_type?: string | null
+          size_bytes?: number | null
+          storage_path: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id?: string
+          file_name?: string
+          id?: string
+          lead_id?: string | null
+          mime_type?: string | null
+          size_bytes?: number | null
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_deal_files_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_insertion_log: {
         Row: {
           action: string
@@ -4757,6 +4868,139 @@ export type Database = {
           result?: Json | null
           target_seller_team_member_id?: string | null
           team_member_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      crm_notes: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          deal_id: string
+          id: string
+          lead_id: string | null
+          piperun_synced: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id: string
+          id?: string
+          lead_id?: string | null
+          piperun_synced?: boolean
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id?: string
+          id?: string
+          lead_id?: string | null
+          piperun_synced?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_notes_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_pipeline_stages: {
+        Row: {
+          aliases: string[]
+          allow_lose: boolean
+          allow_win: boolean
+          color: string | null
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          pipeline_id: string
+          piperun_name: string
+          piperun_stage_id: number
+          position: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          aliases?: string[]
+          allow_lose?: boolean
+          allow_win?: boolean
+          color?: string | null
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          pipeline_id: string
+          piperun_name: string
+          piperun_stage_id: number
+          position: number
+          updated_at?: string
+        }
+        Update: {
+          aliases?: string[]
+          allow_lose?: boolean
+          allow_win?: boolean
+          color?: string | null
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          pipeline_id?: string
+          piperun_name?: string
+          piperun_stage_id?: number
+          position?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_pipeline_stages_pipeline_id_fkey"
+            columns: ["pipeline_id"]
+            isOneToOne: false
+            referencedRelation: "crm_pipelines"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_pipelines: {
+        Row: {
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          piperun_name: string
+          piperun_pipeline_id: number
+          position: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          piperun_name: string
+          piperun_pipeline_id: number
+          position?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          piperun_name?: string
+          piperun_pipeline_id?: number
+          position?: number
           updated_at?: string
         }
         Relationships: []
@@ -40771,6 +41015,24 @@ export type Database = {
       fn_count_push_audience: { Args: { p_filters?: Json }; Returns: number }
       fn_create_form_standard_flow: {
         Args: { p_kind: string; p_name: string }
+        Returns: string
+      }
+      fn_crm_board: {
+        Args: {
+          p_all: boolean
+          p_from?: string
+          p_limit?: number
+          p_owner_id: number
+          p_owner_name: string
+          p_pipeline: number
+          p_search?: string
+          p_sort?: string
+        }
+        Returns: Json
+      }
+      fn_crm_norm: { Args: { t: string }; Returns: string }
+      fn_crm_resolve_stage: {
+        Args: { p_pipeline: number; p_stage_id: number; p_stage_name: string }
         Returns: string
       }
       fn_daily_sales_report: { Args: { p_day?: string }; Returns: Json }
