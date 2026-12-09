@@ -326,7 +326,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                       {showLead && (d.deal.lead_id ? (
                         <div className="intel-dark crm-lead-embed">
                           <Suspense fallback={<div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin" /></div>}>
-                            <LeadDetailPanel key={d.deal.lead_id} lead={{ id: d.deal.lead_id, nome }} onClose={() => setShowLead(false)} />
+                            <LeadDetailPanel key={d.deal.lead_id} lead={{ id: d.deal.lead_id, nome }} refreshKey={q.dataUpdatedAt} onClose={() => setShowLead(false)} />
                           </Suspense>
                         </div>
                       ) : (

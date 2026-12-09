@@ -158,12 +158,29 @@ async function handleDetail(supabase: ReturnType<typeof createClient>, url: URL)
     .limit(20);
 
   // 6b. Activity log (e-commerce, forms, SDR, etc.)
-  const { data: activityLog } = await supabase
-    .from("lead_activity_log")
-    .select("id, event_type, entity_type, entity_id, entity_name, event_data, source_channel, value_numeric, event_timestamp, created_at")
-    .eq("lead_id", id)
-    .order("event_timestamp", { ascending: false })
-    .limit(100);
+  // Registros técnicos (enriquecimento, reprocessamento, fotos do negócio, respostas soltas) chegam em lotes
+  // e empurravam para fora dos 100 mais recentes os toques reais (CRM, reuniões, WhatsApp, formulários).
+  // A segunda leitura garante esses toques na linha do tempo, sem mudar o que já era devolvido.
+  const ACTIVITY_COLS = "id, event_type, entity_type, entity_id, entity_name, event_data, source_channel, value_numeric, event_timestamp, created_at";
+  const [recentRes, touchRes] = await Promise.all([
+    supabase.from("lead_activity_log").select(ACTIVITY_COLS).eq("lead_id", id)
+      .order("event_timestamp", { ascending: false }).limit(100),
+    supabase.from("lead_activity_log").select(ACTIVITY_COLS).eq("lead_id", id)
+      .not("event_type", "in", "(field_enriched,lead_ingested,crm_deal_snapshot,form_response)")
+      .order("event_timestamp", { ascending: false }).limit(200),
+  ]);
+  const activityById = new Map<string, any>();
+  for (const row of [...(recentRes.data || []), ...(touchRes.data || [])] as any[]) {
+    if (activityById.has(row.id)) continue;
+    // Transcrição integral da reunião fica só no relatório do negócio; aqui vai o resumo.
+    if (String(row.event_type || "").startsWith("reuniao_") && row.event_data && typeof row.event_data === "object") {
+      const { notes_text: _n, transcript: _t, transcript_text: _tt, ...rest } = row.event_data;
+      row.event_data = rest;
+    }
+    activityById.set(row.id, row);
+  }
+  const activityLog = [...activityById.values()].sort((a, b) =>
+    new Date(b.event_timestamp || b.created_at).getTime() - new Date(a.event_timestamp || a.created_at).getTime());
 
   // 6c. Respostas de formulário (campos dinâmicos do sistema)
   const { data: formFieldRows } = await supabase

@@ -11,6 +11,7 @@ import { RayshapePanel } from "./RayshapePanel";
 import LeadFieldsInventory from "./LeadFieldsInventory";
 import { useCaptureEvents } from "@/hooks/useCaptureEvents";
 import { resolveCaptureEventName } from "@/lib/lead-event-name";
+import { crmTimelineEntry, isCrmTouch } from "@/lib/crm/leadTimelineEvent";
 
 // ─── Constants ───
 const API_BASE = "https://okeogjgqijbfkudfjadz.supabase.co/functions/v1";
@@ -334,7 +335,7 @@ async function runCognitiveAnalysis(leadId: string, opts: { force?: boolean; tri
 }
 
 // ─── COMPONENT ───
-export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: string; [key: string]: unknown }; onClose: () => void }) {
+export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: string; nome: string; [key: string]: unknown }; onClose: () => void; refreshKey?: string | number }) {
   const captureEvents = useCaptureEvents();
   const captureName = (record: Record<string, unknown>) => resolveCaptureEventName(record, captureEvents.events, captureEvents.forms);
   const [detail, setDetail] = useState<DetailResponse | null>(null);
@@ -346,6 +347,7 @@ export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: s
   const [syncing, setSyncing] = useState(false);
   const cachedIdRef = useRef<string | null>(null);
   const [pageViews, setPageViews] = useState<any[]>([]);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const handleSyncPipeRun = async () => {
     if (!lead?.id || syncing) return;
@@ -417,7 +419,7 @@ export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: s
       .order("viewed_at", { ascending: false })
       .limit(50)
       .then(({ data }) => setPageViews((data || []) as any[]));
-  }, [lead?.id]);
+  }, [lead?.id, reloadTick]);
 
   // Reset cache on lead change
   useEffect(() => {
@@ -432,6 +434,22 @@ export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: s
     const d = await r.json();
     if (d?.lead && cachedIdRef.current === leadId) setDetail(d);
   }, []);
+
+  // Mantém a linha do tempo em dia: recarrega quando a tela que embute a ficha avisa (refreshKey),
+  // quando o usuário volta para a aba e a cada minuto enquanto a ficha está visível.
+  useEffect(() => {
+    const leadId = lead?.id;
+    if (!leadId) return;
+    const reload = () => {
+      if (document.visibilityState !== "visible" || cachedIdRef.current !== leadId) return;
+      void refreshDetail(leadId).catch(() => {});
+      setReloadTick((t) => t + 1);
+    };
+    reload();
+    const timer = window.setInterval(reload, 60_000);
+    document.addEventListener("visibilitychange", reload);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", reload); };
+  }, [lead?.id, refreshKey, refreshDetail]);
 
   const runAndRefresh = useCallback(async (leadId: string, opts: { force?: boolean; trigger?: string }) => {
     setCognitiveLoading(true);
@@ -656,7 +674,7 @@ export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: s
 
     const dedupedActivityLogs = (detail?.activity_log || []).filter((ev: any) => {
       if ((ev.event_type || "") === "form_response") return false;
-      if (!ev.entity_id) return true;
+      if (!ev.entity_id || isCrmTouch(ev)) return true;
       const key = `${ev.event_type}|${ev.entity_id}`;
       if (seenActivityKeys.has(key)) return false;
       seenActivityKeys.add(key);
@@ -667,6 +685,13 @@ export function LeadDetailPanel({ lead, onClose }: { lead: { id: string; nome: s
       const isForm = (ev.event_type || "") === "form_submission";
       const evData = ev.event_data || {};
 
+
+      // Eventos do CRM SmartOps, reuniões (briefing, relatório) e WhatsApp (áudios, transcrições)
+      const crmEntry = crmTimelineEntry(ev);
+      if (crmEntry) {
+        events.push({ date: ev.event_timestamp || ev.created_at, dotCls: "tl-dot-crm", ...crmEntry });
+        return;
+      }
 
       // Atividades realizadas no CRM (ligação, reunião, WhatsApp, e-mail, tarefa)
       if ((ev.event_type || "") === "crm_activity") {
