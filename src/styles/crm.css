@@ -1,0 +1,3 @@
+/* Ficha do lead (Público / Lista) embutida na janela do negócio: sem altura fixa de tela. */
+.crm-lead-embed .intel-detail { height: auto; max-height: none; overflow: visible; }
+.crm-lead-embed.intel-dark { border-radius: 10px; }

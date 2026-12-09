@@ -47,6 +47,7 @@ const SupportResources = lazy(() => import("./pages/SupportResources"));
 const SmartOpsFormFlowStandalone = lazy(() => import("./pages/SmartOpsFormFlowStandalone"));
 const WaFlowVisualizerPage = lazy(() => import("./pages/WaFlowVisualizerPage"));
 const PainelComercial = lazy(() => import("./pages/PainelComercial"));
+const CrmFunil = lazy(() => import("./pages/CrmFunil"));
 const TurmaWelcome = lazy(() => import("./pages/TurmaWelcome"));
 const UsadosList = lazy(() => import("./pages/UsadosList"));
 const UsadosDetail = lazy(() => import("./pages/UsadosDetail"));
@@ -110,6 +111,7 @@ const App = () => (
      <Route path="/entrar/:token" element={<ClientLogin />} />
      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/painel-comercial" element={<PainelComercial />} />
+      <Route path="/crm" element={<CrmFunil />} />
       <Route path="/suporte-tecnico" element={<SuporteTecnico />} />
       <Route path="/admin/form-flow/:formId" element={<SmartOpsFormFlowStandalone />} />
       <Route path="/smartops/wa-flow-visualizer" element={<WaFlowVisualizerPage />} />

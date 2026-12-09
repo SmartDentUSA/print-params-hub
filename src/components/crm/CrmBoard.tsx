@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { ArrowUpDown, CalendarRange, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { crmCall, type CrmBoardResponse, type CrmCard, type CrmStage } from "@/lib/crm/api";
+import { formatBRL } from "@/lib/crm/format";
+import { cn } from "@/lib/utils";
+import { CrmConversationPanel } from "./CrmConversationPanel";
+import { CrmDealCard, CrmDealCardView, type CardActions } from "./CrmDealCard";
+import { CrmDealDialog } from "./CrmDealDialog";
+import { ActivityDialog, NoteDialog, type DealRef } from "./CrmQuickDialogs";
+import { CrmStageSettings } from "./CrmStageSettings";
+
+const PAGE = 40;
+const SORTS: Record<string, string> = { recent: "Mais recentes", oldest: "Mais antigas", created: "Criados por último", value: "Maior valor" };
+const PERIODS: Record<string, string> = { all: "Todos", "30": "Últimos 30 dias", "90": "Últimos 90 dias", "365": "Último ano" };
+
+function Column({ stage, cards, count, value, canLoadMore, onLoadMore, actions, dropDisabled }: {
+  stage: CrmStage; cards: CrmCard[]; count: number; value: number; canLoadMore: boolean; onLoadMore: () => void; actions: CardActions; dropDisabled: boolean;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled: dropDisabled });
+  return (
+    <section aria-label={`Etapa ${stage.display_name}`} className="flex w-[292px] shrink-0 flex-col">
+      <header className="rounded-xl border bg-card px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: stage.color ?? "hsl(var(--primary))" }} />
+          <h3 className="truncate text-sm font-semibold">{stage.display_name}</h3>
+          <span className="ml-auto rounded-full border bg-muted px-2 text-xs text-muted-foreground" aria-label={`${count} negócios`}>{count}</span>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">{formatBRL(value)}</p>
+      </header>
+      <div ref={setNodeRef} className={cn("mt-2 flex min-h-[140px] flex-1 flex-col gap-2 rounded-xl p-1 transition-colors", isOver && "bg-primary/5 ring-2 ring-primary/30")}>
+        {cards.map((c) => <CrmDealCard key={c.id} card={c} stage={stage} actions={actions} />)}
+        {cards.length === 0 && (
+          <div className="flex h-20 items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">Arraste negócios para cá</div>
+        )}
+        {canLoadMore && <Button variant="ghost" size="sm" className="text-xs" onClick={onLoadMore}>Ver mais ({count - cards.length} restantes)</Button>}
+      </div>
+    </section>
+  );
+}
+
+export function CrmBoard() {
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const setParam = (key: string, value: string | null) =>
+    setParams((prev) => { const n = new URLSearchParams(prev); if (value) n.set(key, value); else n.delete(key); return n; }, { replace: true });
+
+  const search = params.get("crm_q") ?? "";
+  const sort = params.get("crm_sort") ?? "recent";
+  const period = params.get("crm_period") ?? "all";
+  const owner = params.get("crm_owner");
+  const openDealId = params.get("crm_deal");
+
+  const [searchInput, setSearchInput] = useState(search);
+  useEffect(() => { setSearchInput(search); }, [search]);
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner]);
+
+  const [dragging, setDragging] = useState<CrmCard | null>(null);
+  const [conversation, setConversation] = useState<DealRef | null>(null);
+  const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
+  const [noteFor, setNoteFor] = useState<DealRef | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const queryKey = ["crm-board", owner, search, sort, period, limit];
+  const q = useQuery({
+    queryKey, placeholderData: keepPreviousData, refetchInterval: 120_000,
+    queryFn: () => crmCall<CrmBoardResponse>("board", {
+      owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
+    }),
+  });
+  const data = q.data;
+
+  const move = useMutation({
+    mutationFn: (v: { card: CrmCard; stage: CrmStage }) => crmCall("move_stage", { deal_id: v.card.id, stage_id: v.stage.id }),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: ["crm-board"] });
+      const prev = qc.getQueryData<CrmBoardResponse>(queryKey);
+      if (prev) {
+        const val = Number(v.card.value ?? 0);
+        const bump = (id: string | null, n: number) => {
+          const row = stages.find((s) => s.stage_id === id);
+          if (row) { row.count += n; row.value += n * val; } else if (n > 0) stages.push({ stage_id: id, count: 1, value: val });
+        };
+        const stages = prev.board.stages.map((s) => ({ ...s }));
+        bump(v.card.stage_id, -1); bump(v.stage.id, 1);
+        qc.setQueryData<CrmBoardResponse>(queryKey, {
+          ...prev, board: { ...prev.board, stages, cards: prev.board.cards.map((c) => (c.id === v.card.id ? { ...c, stage_id: v.stage.id } : c)) },
+        });
+      }
+      return { prev };
+    },
+    onError: (e: Error, _v, ctx) => { if (ctx?.prev) qc.setQueryData(queryKey, ctx.prev); toast.error(e.message); },
+    onSuccess: (_r, v) => toast.success(`Movido para ${v.stage.display_name}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["crm-board"] }),
+  });
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const cardsByStage = useMemo(() => {
+    const map = new Map<string | null, CrmCard[]>();
+    for (const c of data?.board.cards ?? []) { const k = c.stage_id; map.set(k, [...(map.get(k) ?? []), c]); }
+    return map;
+  }, [data]);
+  const totals = useMemo(() => new Map((data?.board.stages ?? []).map((s) => [s.stage_id, s])), [data]);
+  const visibleIds = useMemo(() => (data ? data.stages.flatMap((s) => (cardsByStage.get(s.id) ?? []).map((c) => c.id)) : []), [data, cardsByStage]);
+  const openIndex = openDealId ? visibleIds.indexOf(openDealId) : -1;
+
+  const refOf = (c: CrmCard): DealRef => ({ id: c.id, nome: c.nome });
+  const actions: CardActions = {
+    onOpen: (c) => setParam("crm_deal", c.id),
+    onCall: (c) => setActivityFor({ deal: refOf(c), done: true }),
+    onConversation: (c) => setConversation(refOf(c)),
+    onActivity: (c) => setActivityFor({ deal: refOf(c), done: false }),
+    onNote: (c) => setNoteFor(refOf(c)),
+  };
+
+  const onDragStart = (e: DragStartEvent) => setDragging((e.active.data.current as any)?.card ?? null);
+  const onDragEnd = (e: DragEndEvent) => {
+    const card = (e.active.data.current as any)?.card as CrmCard | undefined;
+    setDragging(null);
+    const stage = data?.stages.find((s) => s.id === e.over?.id);
+    if (card && stage && stage.id !== card.stage_id) move.mutate({ card, stage });
+  };
+
+  if (q.isLoading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+  if (q.isError || !data) {
+    return (
+      <div className="mx-auto max-w-md rounded-xl border bg-card p-6 text-center">
+        <p className="font-medium">Não foi possível abrir o funil</p>
+        <p className="mt-1 text-sm text-muted-foreground">{(q.error as Error)?.message}</p>
+        <Button variant="outline" className="mt-4" onClick={() => q.refetch()}>Tentar novamente</Button>
+      </div>
+    );
+  }
+
+  const ownerLabel = data.me.is_admin
+    ? data.owner === "all" ? "todos os vendedores" : data.sellers.find((s) => s.id === data.owner)?.nome ?? "vendedor"
+    : data.me.name;
+  const unknown = totals.get(null);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{data.pipeline.display_name}</h1>
+          <p className="text-sm text-muted-foreground">Negócios em aberto de {ownerLabel}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <form className="relative" onSubmit={(e) => { e.preventDefault(); setParam("crm_q", searchInput.trim() || null); }}>
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input aria-label="Buscar negócio" className="w-64 pl-8" placeholder="Nome, telefone ou e-mail…" value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)} onBlur={() => { if (searchInput.trim() !== search) setParam("crm_q", searchInput.trim() || null); }} />
+          </form>
+          <Button variant="outline" size="icon" aria-label="Atualizar" onClick={() => q.refetch()} disabled={q.isFetching}>
+            <RefreshCw className={cn("h-4 w-4", q.isFetching && "animate-spin")} />
+          </Button>
+          {data.me.is_admin && <Button variant="outline" onClick={() => setSettingsOpen(true)}><SlidersHorizontal className="h-4 w-4" /> Configurar</Button>}
+          <Button asChild><Link to="/agenda"><Plus className="h-4 w-4" /> Novo negócio</Link></Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={sort} onValueChange={(v) => setParam("crm_sort", v === "recent" ? null : v)}>
+          <SelectTrigger aria-label="Ordenar por" className="h-8 w-auto gap-2 rounded-full text-xs"><ArrowUpDown className="h-3.5 w-3.5" /><span className="text-muted-foreground">Última atividade</span><SelectValue /></SelectTrigger>
+          <SelectContent>{Object.entries(SORTS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={period} onValueChange={(v) => setParam("crm_period", v === "all" ? null : v)}>
+          <SelectTrigger aria-label="Período de criação" className="h-8 w-auto gap-2 rounded-full text-xs"><CalendarRange className="h-3.5 w-3.5" /><span className="text-muted-foreground">Criados em</span><SelectValue /></SelectTrigger>
+          <SelectContent>{Object.entries(PERIODS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
+        </Select>
+        {data.me.is_admin && (
+          <Select value={data.owner} onValueChange={(v) => setParam("crm_owner", v === "all" ? null : v)}>
+            <SelectTrigger aria-label="Responsável" className="h-8 w-auto gap-2 rounded-full text-xs"><UserRound className="h-3.5 w-3.5" /><span className="text-muted-foreground">Responsável</span><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              {data.sellers.map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+        <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
+          {data.board.total_count.toLocaleString("pt-BR")} negócios · <span className="font-semibold text-emerald-700">{formatBRL(data.board.total_value)}</span>
+        </p>
+      </div>
+
+      {unknown && unknown.count > 0 && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {unknown.count} negócio(s) em aberto estão numa etapa que não foi reconhecida e não aparecem nas colunas.
+        </p>
+      )}
+
+      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+        <div className="flex gap-3 overflow-x-auto pb-4">
+          {data.stages.map((s) => {
+            const cards = cardsByStage.get(s.id) ?? [];
+            const t = totals.get(s.id);
+            return (
+              <Column key={s.id} stage={s} cards={cards} count={t?.count ?? 0} value={t?.value ?? 0} actions={actions}
+                canLoadMore={(t?.count ?? 0) > cards.length} onLoadMore={() => setLimit((l) => l + PAGE)} dropDisabled={move.isPending} />
+            );
+          })}
+        </div>
+        <DragOverlay>{dragging && <div className="w-[284px]"><CrmDealCardView card={dragging} stage={data.stages.find((s) => s.id === dragging.stage_id)} dragging /></div>}</DragOverlay>
+      </DndContext>
+
+      <CrmDealDialog
+        dealId={openDealId}
+        position={openIndex >= 0 ? openIndex + 1 : undefined}
+        total={openIndex >= 0 ? visibleIds.length : undefined}
+        onPrev={openIndex > 0 ? () => setParam("crm_deal", visibleIds[openIndex - 1]) : undefined}
+        onNext={openIndex >= 0 && openIndex < visibleIds.length - 1 ? () => setParam("crm_deal", visibleIds[openIndex + 1]) : undefined}
+        onClose={() => setParam("crm_deal", null)}
+        onConversation={setConversation}
+      />
+      <CrmConversationPanel deal={conversation} onClose={() => setConversation(null)} />
+      <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
+      <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
+      {data.me.is_admin && <CrmStageSettings open={settingsOpen} pipeline={data.pipeline} stages={data.stages} onClose={() => setSettingsOpen(false)} />}
+    </div>
+  );
+}
+
+export default CrmBoard;

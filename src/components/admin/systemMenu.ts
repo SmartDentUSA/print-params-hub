@@ -4,7 +4,7 @@ import {
   Zap, LayoutDashboard, Contact, UsersRound, Bot, MessageSquare,
   ClipboardList, Heart, Cpu, Coins, BrainCircuit, LineChart,
   Video, GraduationCap, Map, Megaphone, Printer, CreditCard, Headset,
-  CalendarDays, Tag, Truck, Network, BookOpen,
+  CalendarDays, Tag, Truck, Network, BookOpen, Kanban,
 } from "lucide-react";
 
 // Menu lateral do painel administrativo — fonte única usada pela barra lateral
@@ -52,7 +52,8 @@ export const sidebarGroups: SidebarGroupDef[] = [
     adminOnly: true,
     defaultOpen: false,
     items: [
-      { id: "so-bowtie", title: "Bowtie", icon: LayoutDashboard },
+      // "Bowtie" (so-bowtie) ficou oculto do menu; a tela continua existindo. CRM ocupa o lugar dele.
+      { id: "so-crm", title: "CRM", icon: Kanban },
       { id: "so-kanban", title: "Público / Lista", icon: Contact },
       { id: "so-equipe", title: "Equipe", icon: UsersRound },
       { id: "so-reguas", title: "Automações", icon: Bot },

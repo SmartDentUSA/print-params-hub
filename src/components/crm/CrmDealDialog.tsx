@@ -1,0 +1,462 @@
+import { lazy, Suspense, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Filter, Loader2, Mail,
+  MessageCircle, Paperclip, PenLine, Phone, Plus, Trash2, Video, X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, type CrmActivity, type CrmDealDetail, type CrmEvent, type CrmFile, type CrmNote,
+} from "@/lib/crm/api";
+import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
+import { cn } from "@/lib/utils";
+import { ActivityDialog, CloseDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
+import "@/styles/intelligence-dark.css";
+import "@/styles/crm.css";
+
+// A ficha do Público / Lista é reaproveitada como está (mesma timeline e mesmas abas).
+const LeadDetailPanel = lazy(() => import("@/components/smartops/LeadDetailPanel").then((m) => ({ default: m.LeadDetailPanel })));
+
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+function Field({ label, value, copy }: { label: string; value: React.ReactNode; copy?: string | null }) {
+  return (
+    <div className="border-b py-2.5 last:border-b-0">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="mt-0.5 flex items-center justify-between gap-2 text-sm">
+        <span className="min-w-0 break-words">{value || "—"}</span>
+        {copy && (
+          <button type="button" aria-label={`Copiar ${label}`} className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted"
+            onClick={() => { navigator.clipboard.writeText(copy); toast.success("Copiado"); }}>
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type FeedItem = { id: string; at: string; title: string; detail?: string | null; by?: string | null; tag: string };
+
+function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
+  const fromEvents = events.filter((e) => e.event_type !== "crm_note_added").map<FeedItem>((e) => {
+    const d = e.event_data ?? {};
+    const kind = ACTIVITY_LABEL[d.kind as keyof typeof ACTIVITY_LABEL] ?? "Atividade";
+    const map: Record<string, { title: string; detail?: string | null }> = {
+      crm_stage_moved: { title: `Etapa alterada: ${d.from ?? "—"} → ${d.to ?? "—"}` },
+      crm_activity_created: { title: d.done ? `${kind} registrada` : `${kind} agendada`, detail: d.title },
+      crm_activity_done: { title: `${kind} concluída`, detail: d.title },
+      crm_meeting_scheduled: { title: "Reunião agendada", detail: [d.title, d.start_at ? formatDateTime(d.start_at) : null].filter(Boolean).join(" · ") },
+      crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
+      crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
+    };
+    const m = map[e.event_type] ?? { title: e.event_type };
+    return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: "Manual" };
+  });
+  const fromNotes = notes.map<FeedItem>((n) => ({ id: `n-${n.id}`, at: n.created_at, title: "Nota adicionada", detail: n.body, by: n.created_by_name, tag: "Nota" }));
+  return [...fromEvents, ...fromNotes].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+}
+
+export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose, onConversation }: {
+  dealId: string | null; position?: number; total?: number; onPrev?: () => void; onNext?: () => void;
+  onClose: () => void; onConversation: (deal: DealRef) => void;
+}) {
+  const refresh = useCrmRefresh();
+  const [tab, setTab] = useState("historico");
+  const [showLead, setShowLead] = useState(true);
+  const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
+  const [noteFor, setNoteFor] = useState<DealRef | null>(null);
+  const [meetingFor, setMeetingFor] = useState<DealRef | null>(null);
+  const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const q = useQuery({ queryKey: ["crm-deal", dealId], enabled: !!dealId, queryFn: () => crmCall<CrmDealDetail>("deal", { deal_id: dealId! }) });
+  const d = q.data;
+  const nome = d?.lead?.nome || d?.person?.nome || d?.deal.deal_title || "Negócio";
+  const ref: DealRef | null = d ? { id: d.deal.id, nome } : null;
+  const phone = phoneDigits(d?.lead?.telefone_normalized ?? d?.person?.telefone_normalized);
+  const email = d?.lead?.email ?? d?.person?.email ?? null;
+  const stage = d?.stages.find((s) => s.id === d.deal.crm_stage_id);
+  const isOpen = d?.deal.status === "aberta";
+
+  const move = useMutation({
+    mutationFn: (stageId: string) => crmCall("move_stage", { deal_id: dealId!, stage_id: stageId }),
+    onSuccess: () => { toast.success("Etapa alterada"); refresh(dealId!); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const setOwner = useMutation({
+    mutationFn: (teamMemberId: string) => crmCall("set_owner", { deal_id: dealId!, team_member_id: teamMemberId }),
+    onSuccess: () => { toast.success("Responsável alterado"); refresh(dealId!); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const sellers = useQuery({
+    queryKey: ["crm-sellers"], enabled: !!d?.can_edit_owner, staleTime: 5 * 60_000,
+    queryFn: async () => (await crmCall<{ sellers: Array<{ id: string; nome: string }> }>("board", { limit: 1 })).sellers,
+  });
+  const toggle = useMutation({
+    mutationFn: (v: { id: string; done: boolean }) => crmCall("toggle_activity", { activity_id: v.id, done: v.done }),
+    onSuccess: () => refresh(dealId!), onError: (e: Error) => toast.error(e.message),
+  });
+  const removeActivity = useMutation({
+    mutationFn: (id: string) => crmCall("delete_activity", { activity_id: id }),
+    onSuccess: () => refresh(dealId!), onError: (e: Error) => toast.error(e.message),
+  });
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      if (file.size > MAX_FILE_BYTES) throw new Error("O arquivo passa de 20 MB.");
+      const r = await crmCall<{ file: CrmFile; upload: { path: string; token: string } }>("file_upload", {
+        deal_id: dealId!, file_name: file.name, mime_type: file.type || null, size_bytes: file.size,
+      });
+      const { error } = await supabase.storage.from(CRM_FILES_BUCKET).uploadToSignedUrl(r.upload.path, r.upload.token, file);
+      if (error) { await crmCall("file_delete", { file_id: r.file.id }).catch(() => null); throw new Error("O envio do arquivo falhou."); }
+    },
+    onSuccess: () => { toast.success("Arquivo anexado"); refresh(dealId!); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const openFile = useMutation({
+    mutationFn: (id: string) => crmCall<{ url: string }>("file_url", { file_id: id }),
+    onSuccess: (r) => { window.open(r.url, "_blank", "noopener"); }, onError: (e: Error) => toast.error(e.message),
+  });
+  const removeFile = useMutation({
+    mutationFn: (id: string) => crmCall("file_delete", { file_id: id }),
+    onSuccess: () => refresh(dealId!), onError: (e: Error) => toast.error(e.message),
+  });
+
+  const feed = d ? buildFeed(d.events, d.notes) : [];
+  const tasks = (d?.activities ?? []).filter((a) => a.kind !== "reuniao");
+  const meetings = (d?.activities ?? []).filter((a) => a.kind === "reuniao");
+
+  const activityRow = (a: CrmActivity) => (
+    <li key={a.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
+      <Checkbox checked={!!a.done_at} aria-label={`Concluir ${a.title}`} disabled={toggle.isPending}
+        onCheckedChange={(v) => toggle.mutate({ id: a.id, done: v === true })} />
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate text-sm", a.done_at && "text-muted-foreground line-through")}>{a.title}</p>
+        <p className={cn("text-xs", !a.done_at && isOverdue(a.due_at) ? "text-destructive" : "text-muted-foreground")}>
+          {a.done_at ? `Concluída em ${formatDateTime(a.done_at)}` : a.due_at ? `${isOverdue(a.due_at) ? "Atrasada · " : ""}${formatDateTime(a.due_at)}` : "Sem data"}
+          {a.assigned_name ? ` · ${a.assigned_name}` : ""}
+        </p>
+      </div>
+      {a.meeting_url && (
+        <a href={a.meeting_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted">
+          <Video className="h-3.5 w-3.5" /> Google Meet
+        </a>
+      )}
+      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">{ACTIVITY_LABEL[a.kind]}</span>
+      <button type="button" aria-label={`Excluir ${a.title}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => removeActivity.mutate(a.id)}>
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </li>
+  );
+
+  return (
+    <>
+      <Dialog open={!!dealId} onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="flex h-[92vh] max-w-[1240px] gap-0 overflow-hidden p-0 [&>button.absolute]:hidden">
+          <DialogTitle className="sr-only">{nome}</DialogTitle>
+          <DialogDescription className="sr-only">Detalhes do negócio</DialogDescription>
+          {q.isLoading && <div className="flex flex-1 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
+          {q.isError && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-sm text-destructive">{(q.error as Error).message}</p>
+              <Button variant="outline" onClick={onClose}>Fechar</Button>
+            </div>
+          )}
+          {d && ref && (
+            <>
+              {/* Lateral */}
+              <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-r bg-gradient-to-b from-primary/10 via-background to-background p-5">
+                <div className="flex flex-col items-center text-center">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-xl font-semibold text-primary">{initials(nome)}</div>
+                  <h2 className="mt-3 text-lg font-semibold leading-tight">{nome}</h2>
+                  <div className="mt-2 flex items-center gap-2">
+                    {isOpen ? (
+                      <Select value={d.deal.crm_stage_id ?? undefined} onValueChange={(v) => move.mutate(v)} disabled={move.isPending}>
+                        <SelectTrigger aria-label="Etapa do negócio" className="h-7 w-auto gap-1 border-primary/30 bg-primary/5 px-2 text-xs font-medium text-primary">
+                          <SelectValue placeholder={d.deal.stage_name ?? "Sem etapa"} />
+                        </SelectTrigger>
+                        <SelectContent>{d.stages.map((s) => <SelectItem key={s.id} value={s.id}>{s.display_name}</SelectItem>)}</SelectContent>
+                      </Select>
+                    ) : (
+                      <span className={cn("rounded-md px-2 py-1 text-xs font-semibold", d.deal.status === "ganha" ? "bg-emerald-100 text-emerald-800" : "bg-destructive/10 text-destructive")}>
+                        {d.deal.status === "ganha" ? "Ganho" : "Perdido"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-5 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    {phone ? (
+                      <Button asChild variant="outline"><a href={`tel:+${phone}`} onClick={() => setActivityFor({ deal: ref, done: true })}><Phone className="h-4 w-4" /> Ligar</a></Button>
+                    ) : (
+                      <Button variant="outline" disabled><Phone className="h-4 w-4" /> Ligar</Button>
+                    )}
+                    <Button onClick={() => onConversation(ref)}><MessageCircle className="h-4 w-4" /> Conversa</Button>
+                  </div>
+                  {email ? (
+                    <Button asChild variant="outline" className="w-full justify-start"><a href={`mailto:${email}`}><Mail className="h-4 w-4" /> Enviar e-mail</a></Button>
+                  ) : (
+                    <Button variant="outline" className="w-full justify-start" disabled><Mail className="h-4 w-4" /> Enviar e-mail</Button>
+                  )}
+                  <Button variant="outline" className="w-full justify-start" onClick={() => setMeetingFor(ref)}><CalendarDays className="h-4 w-4" /> Agendar reunião</Button>
+                  {isOpen && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                        onClick={() => setClosing({ deal: ref, outcome: "won" })}>Ganho</Button>
+                      <Button variant="outline" className="border-destructive/40 bg-destructive/5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => setClosing({ deal: ref, outcome: "lost" })}>Perdido</Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 border-t pt-4">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Responsável</p>
+                  {d.can_edit_owner && isOpen ? (
+                    <Select onValueChange={(v) => setOwner.mutate(v)} disabled={setOwner.isPending}>
+                      <SelectTrigger aria-label="Responsável"><SelectValue placeholder={d.deal.owner_name ?? "Não atribuído"} /></SelectTrigger>
+                      <SelectContent>{(sellers.data ?? []).map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}</SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="text-sm">{d.deal.owner_name ?? "Não atribuído"}</p>
+                  )}
+                </div>
+
+                <div className="mt-4 border-t pt-3">
+                  <p className="text-sm font-semibold">Resumo do lead</p>
+                  <Field label="E-mail" value={email} copy={email} />
+                  <Field label="Telefone" value={phone} copy={phone} />
+                  <Field label="Origem" value={d.deal.origin_name ?? d.deal.piperun_origin_name ?? d.lead?.origem_campanha} />
+                  <Field label="Produto de interesse" value={d.lead?.produto_interesse ?? d.lead?.produto_interesse_auto ?? d.deal.product} />
+                </div>
+              </aside>
+
+              {/* Conteúdo */}
+              <Tabs value={tab} onValueChange={setTab} className="flex min-w-0 flex-1 flex-col">
+                <div className="flex items-center justify-between gap-2 border-b px-4">
+                  <TabsList className="h-12 flex-1 justify-start gap-1 overflow-x-auto bg-transparent p-0">
+                    {[["historico", "Histórico"], ["atividades", "Atividades"], ["agendamentos", "Agendamentos"], ["arquivos", "Arquivos"], ["contato", "Informações do Contato"], ["negocio", "Informações do Negócio"]].map(([v, l]) => (
+                      <TabsTrigger key={v} value={v} className="rounded-md px-3 text-sm text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">{l}</TabsTrigger>
+                    ))}
+                  </TabsList>
+                  <div className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+                    {total != null && position != null && (
+                      <>
+                        <button type="button" aria-label="Negócio anterior" disabled={!onPrev} onClick={onPrev} className="rounded p-1 hover:bg-muted disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
+                        <span>{position} de {total}</span>
+                        <button type="button" aria-label="Próximo negócio" disabled={!onNext} onClick={onNext} className="rounded p-1 hover:bg-muted disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
+                      </>
+                    )}
+                    <button type="button" aria-label="Fechar" onClick={onClose} className="ml-1 rounded p-1.5 hover:bg-muted"><X className="h-4 w-4" /></button>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5">
+                  <TabsContent value="historico" className="mt-0 space-y-6">
+                    <section>
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="text-sm font-semibold">Acontecendo neste negócio</h3>
+                        <Button size="sm" variant="outline" onClick={() => setNoteFor(ref)}><PenLine className="h-4 w-4" /> Adicionar nota</Button>
+                      </div>
+                      {feed.length === 0 ? (
+                        <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">Nenhuma nota, atividade ou mudança de etapa registrada por aqui ainda.</p>
+                      ) : (
+                        <ol className="space-y-4 border-l pl-5">
+                          {feed.map((f) => (
+                            <li key={f.id} className="relative">
+                              <span className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary" />
+                              <p className="text-sm font-medium">{f.title}</p>
+                              {f.detail && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{f.detail}</p>}
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                <span className="mr-1.5 rounded border px-1.5 py-0.5 text-[10px] font-medium">{f.tag}</span>
+                                {[f.by, formatDateTime(f.at)].filter(Boolean).join(" • ")}
+                              </p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </section>
+                    <section>
+                      <button type="button" className="mb-3 flex w-full items-center justify-between text-left" aria-expanded={showLead} onClick={() => setShowLead((v) => !v)}>
+                        <h3 className="text-sm font-semibold">Linha do tempo e ficha completa do lead</h3>
+                        <ChevronDown className={cn("h-4 w-4 transition-transform", showLead && "rotate-180")} />
+                      </button>
+                      {showLead && (d.deal.lead_id ? (
+                        <div className="intel-dark crm-lead-embed">
+                          <Suspense fallback={<div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin" /></div>}>
+                            <LeadDetailPanel key={d.deal.lead_id} lead={{ id: d.deal.lead_id, nome }} onClose={() => setShowLead(false)} />
+                          </Suspense>
+                        </div>
+                      ) : (
+                        <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">Este negócio não está ligado a um lead.</p>
+                      ))}
+                    </section>
+                  </TabsContent>
+
+                  <TabsContent value="atividades" className="mt-0">
+                    <div className="mb-3 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-semibold">Atividades</h3>
+                        <p className="text-xs text-muted-foreground">Lista de tarefas do negócio — marque ao concluir.</p>
+                      </div>
+                      <Button variant="outline" onClick={() => setActivityFor({ deal: ref, done: false })}><Plus className="h-4 w-4" /> Atividade</Button>
+                    </div>
+                    {tasks.length === 0
+                      ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhuma atividade neste negócio.</p>
+                      : <ul className="space-y-2">{tasks.map(activityRow)}</ul>}
+                  </TabsContent>
+
+                  <TabsContent value="agendamentos" className="mt-0">
+                    {meetings.length === 0 ? (
+                      <div className="flex flex-col items-center gap-2 py-16 text-center">
+                        <div className="rounded-xl bg-muted p-3"><CalendarDays className="h-5 w-5 text-muted-foreground" /></div>
+                        <p className="font-medium">Nenhuma reunião agendada</p>
+                        <p className="max-w-xs text-sm text-muted-foreground">As reuniões agendadas para este negócio aparecem aqui.</p>
+                        <Button variant="outline" className="mt-2" onClick={() => setMeetingFor(ref)}>Agendar reunião</Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mb-3 flex justify-end"><Button variant="outline" onClick={() => setMeetingFor(ref)}><CalendarPlus className="h-4 w-4" /> Agendar reunião</Button></div>
+                        <ul className="space-y-2">{meetings.map(activityRow)}</ul>
+                      </>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="arquivos" className="mt-0">
+                    <input ref={fileInput} type="file" className="hidden" aria-label="Arquivo do negócio"
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} />
+                    {d.files.length === 0 ? (
+                      <div className="flex flex-col items-center gap-2 py-16 text-center">
+                        <div className="rounded-xl bg-muted p-3"><Paperclip className="h-5 w-5 text-muted-foreground" /></div>
+                        <p className="font-medium">Nenhum arquivo anexado</p>
+                        <p className="max-w-xs text-sm text-muted-foreground">Anexe propostas, contratos e materiais enviados para este negócio.</p>
+                        <Button variant="outline" className="mt-2" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                          {upload.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Anexar arquivo
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mb-3 flex justify-end">
+                          <Button variant="outline" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                            {upload.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />} Anexar arquivo
+                          </Button>
+                        </div>
+                        <ul className="space-y-2">
+                          {d.files.map((f) => (
+                            <li key={f.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
+                              <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm">{f.file_name}</p>
+                                <p className="text-xs text-muted-foreground">{[f.created_by_name, formatDateTime(f.created_at), f.size_bytes ? `${(f.size_bytes / 1024 / 1024).toFixed(1)} MB` : null].filter(Boolean).join(" · ")}</p>
+                              </div>
+                              <Button size="sm" variant="outline" onClick={() => openFile.mutate(f.id)}><ExternalLink className="h-3.5 w-3.5" /> Abrir</Button>
+                              <button type="button" aria-label={`Excluir ${f.file_name}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => removeFile.mutate(f.id)}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="contato" className="mt-0 space-y-4">
+                    <div className="rounded-xl border p-4">
+                      <h3 className="mb-1 text-sm font-semibold">Perfil</h3>
+                      <div className="grid gap-x-8 sm:grid-cols-2">
+                        <div>
+                          <Field label="Nome" value={nome} />
+                          <Field label="Empresa" value={d.company?.nome ?? d.lead?.empresa_nome} />
+                          <Field label="E-mail" value={email} copy={email} />
+                          <Field label="Telefone" value={phone} copy={phone} />
+                          <Field label="Cargo" value={d.lead?.pessoa_cargo ?? d.person?.cargo} />
+                          <Field label="Cidade / UF" value={[d.lead?.cidade ?? d.company?.cidade, d.lead?.uf ?? d.company?.uf].filter(Boolean).join(" / ")} />
+                        </div>
+                        <div>
+                          <Field label="Etapa do funil" value={stage?.display_name ?? d.deal.stage_name} />
+                          <Field label="Origem (primeiro contato)" value={d.lead?.origem_primeiro_contato} />
+                          <Field label="Origem da conversão" value={d.lead?.origem_campanha ?? d.lead?.form_name} />
+                          <Field label="CNPJ" value={d.company?.cnpj ?? d.lead?.empresa_cnpj} />
+                          <Field label="Criado em" value={formatDate(d.lead?.created_at)} />
+                          <Field label="Atualizado em" value={formatDate(d.lead?.updated_at)} />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="rounded-xl border p-4">
+                      <h3 className="mb-1 text-sm font-semibold">Campos adicionais</h3>
+                      <div className="grid gap-x-8 sm:grid-cols-2">
+                        <div>
+                          <Field label="Área de atuação" value={d.lead?.area_atuacao} />
+                          <Field label="Especialidade" value={d.lead?.especialidade} />
+                          <Field label="Produto de interesse" value={d.lead?.produto_interesse ?? d.lead?.produto_interesse_auto} />
+                          <Field label="País de origem" value={d.lead?.pais_origem} />
+                        </div>
+                        <div>
+                          <Field label="Tem scanner" value={d.lead?.tem_scanner} />
+                          <Field label="Tem impressora" value={d.lead?.tem_impressora} />
+                          <Field label="Informação desejada" value={d.lead?.informacao_desejada} />
+                          <Field label="Código do contrato" value={d.lead?.codigo_contrato} />
+                        </div>
+                      </div>
+                    </div>
+                  </TabsContent>
+
+                  <TabsContent value="negocio" className="mt-0 space-y-6">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-xl border border-primary/20 bg-primary/5 p-4"><p className="text-xs font-medium text-primary">Número</p><p className="mt-1 text-xl font-semibold">#{d.deal.piperun_deal_id ?? "—"}</p></div>
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-medium text-emerald-700">Valor total</p><p className="mt-1 text-xl font-semibold">{formatBRL(d.deal.value)}</p></div>
+                      <div className="rounded-xl border bg-muted/40 p-4"><p className="text-xs font-medium text-muted-foreground">Data de criação</p><p className="mt-1 text-xl font-semibold">{formatDate(d.deal.piperun_created_at ?? d.deal.created_at)}</p></div>
+                    </div>
+                    <section>
+                      <h3 className="flex items-center gap-2 text-sm font-semibold"><Filter className="h-4 w-4 text-primary" /> {d.pipeline?.display_name ?? "Funil"}</h3>
+                      <p className="mb-4 text-xs text-muted-foreground">{isOpen ? "Clique numa etapa para mover o negócio." : "Negócio fechado."}</p>
+                      <ol className="flex flex-wrap gap-x-2 gap-y-4">
+                        {d.stages.map((s) => {
+                          const active = s.id === d.deal.crm_stage_id;
+                          const passed = stage != null && s.position < stage.position;
+                          return (
+                            <li key={s.id} className="flex w-[92px] flex-col items-center gap-1.5 text-center">
+                              <button type="button" disabled={!isOpen || active || move.isPending} onClick={() => move.mutate(s.id)} aria-label={`Mover para ${s.display_name}`}
+                                className={cn("flex h-9 w-9 items-center justify-center rounded-full border text-xs transition-colors",
+                                  active ? "border-primary bg-primary text-primary-foreground" : passed ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted")}>
+                                {active || passed ? <Check className="h-4 w-4" /> : s.position + 1}
+                              </button>
+                              <span className={cn("text-[11px] leading-tight", active ? "font-semibold" : "text-muted-foreground")}>{s.display_name}</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </section>
+                    <div className="rounded-xl border p-4">
+                      <div className="grid gap-x-8 sm:grid-cols-2">
+                        <div>
+                          <Field label="Origem do negócio" value={d.deal.origin_name ?? d.deal.piperun_origin_name} />
+                          <Field label="Produto" value={d.deal.product} />
+                        </div>
+                        <div>
+                          <Field label="Responsável" value={d.deal.owner_name} />
+                          {!isOpen && <Field label={d.deal.status === "ganha" ? "Ganho em" : "Perdido em"} value={[formatDate(d.deal.closed_at), d.deal.loss_reason].filter(Boolean).join(" · ")} />}
+                        </div>
+                      </div>
+                    </div>
+                  </TabsContent>
+                </div>
+              </Tabs>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
+      <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
+      <MeetingDialog deal={meetingFor} onClose={() => setMeetingFor(null)} />
+      <CloseDealDialog deal={closing?.deal ?? null} outcome={closing?.outcome ?? "won"} onClose={() => setClosing(null)} />
+    </>
+  );
+}

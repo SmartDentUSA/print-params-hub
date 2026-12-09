@@ -72,6 +72,7 @@ export const SECTION_SUBTABS: Record<string, CopilotSubtab[]> = {
   authors: one("Autores", "Cadastro de autores dos artigos."),
   // Smart Ops
   "so-bowtie": one("Bowtie", "Painel do funil completo (leitura e análise)."),
+  "so-crm": one("CRM", "Funil de vendas em colunas por etapa: negócios, atividades, notas, conversas e reuniões de cada vendedor."),
   "so-kanban": one("Público / Lista", "Lista de leads, filtros e públicos.", [
     { label: "Atualizar dados de um lead", prompt: "Quero atualizar os dados de um lead." },
     { label: "Adicionar tags a leads", prompt: "Quero adicionar tags a leads." },

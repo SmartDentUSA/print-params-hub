@@ -59,6 +59,7 @@ const SmartOpsStripePayments = lazy(() => import("@/components/SmartOpsStripePay
 const SmartOpsClassifieds = lazy(() => import("@/components/smartops/SmartOpsClassifieds"));
 const SmartOpsReactivationHub = lazy(() => import("@/components/SmartOpsReactivationHub").then(m => ({ default: m.SmartOpsReactivationHub })));
 const CoursesPage = lazy(() => import("@/components/smartops/CoursesPage"));
+const CrmBoard = lazy(() => import("@/components/crm/CrmBoard"));
 
 // Um usuário pode ter múltiplos papéis (ex.: "user" + "distribuidor").
 // Escolhe o papel de maior privilégio para definir a navegação inicial.
@@ -108,6 +109,11 @@ export default function AdminViewSecure() {
     // Atendente sem acesso ao painel comercial: vai direto para a área de suporte.
     if (support && !roles.includes('admin') && !roles.includes('author') && !roles.includes('distribuidor')) {
       navigate('/suporte-tecnico', { replace: true });
+    }
+    // Equipe comercial sem painel administrativo: vai para o próprio funil no CRM
+    // (a página confere no servidor se a pessoa é membro ativo da equipe).
+    if (!support && !roles.includes('admin') && !roles.includes('author') && !roles.includes('distribuidor')) {
+      navigate('/crm', { replace: true });
     }
   }, [navigate]);
 
@@ -350,6 +356,7 @@ export default function AdminViewSecure() {
       case 'settings': return <AdminSettings />;
       // Smart Ops (flattened)
       case 'so-bowtie': return <SmartOpsBowtie key={`bowtie-${refreshKey}`} />;
+      case 'so-crm': return <CrmBoard key={`crm-${refreshKey}`} />;
       case 'so-kanban': return <SmartOpsLeadsList key={`leads-${refreshKey}`} />;
       case 'so-equipe': return <SmartOpsTeam key={`equipe-${refreshKey}`} />;
       case 'so-reguas': return <SmartOpsCSRules key={`reguas-${refreshKey}`} />;

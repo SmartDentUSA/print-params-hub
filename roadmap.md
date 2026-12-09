@@ -30,3 +30,11 @@
 - [x] Eventos: todos os produtos pagos do e-commerce aparecem no card; loja e produtos compartilham os mesmos pedidos (24 pedidos, 29 produtos, 60 unidades, R$ 24.418,38 e diferença zero na validação).
 - [x] Eventos: tipos de formulários/origens apresentados em acordeões com leads, ganhos e valor convertido.
 - [x] Histórico WhatsApp API: coluna Segmentação (público), congelando os filtros dos próximos disparos e identificando os antigos como não registrados (12 testes; função publicada; tela autenticada indisponível nesta sessão).
+
+- [x] CRM nativo Fase 1: funil de vendas por vendedor (colunas, cards, janela do negócio com timeline do lead, atividades, notas, arquivos, reunião com Meet, conversa, ganho/perdido, nomes de funil/etapa editáveis); CRM no lugar do Bowtie no menu. 7 testes de regras + 2 de formatação; tela conferida com dados de exemplo.
+- [ ] CRM: conferir com login real de vendedor (leitura do funil, mover etapa, ganho/perdido e nota chegando ao PipeRun). Bloqueio: não é possível abrir sessão de teste neste projeto.
+- [ ] CRM: "Novo negócio" abre a Inserção CRM da Agenda; excluir negócio (admin) e conclusão de atividade refletida como concluída no PipeRun não foram feitos.
+- [ ] CRM Fase 2: kanbans Distribuição, KOLs e Outra oportunidade; dashboard do vendedor; agenda Google individual e transcrição nas notas.
+- [ ] CRM Fase 3: proposta com assinatura eletrônica; importar notas antigas do PipeRun; campos personalizados por pessoa/organização/negócio.
+- [ ] CRM limpeza: desligar rotinas dos funis extintos, ignorar Distribuidor de Leads e descartar Tulip-Teste.
+- [ ] Segurança (aguarda decisão): a função que entrega a ficha completa do lead (smart-ops-leads-api) responde sem login; a ficha não pode ser alterada sem pedido, então ficou como está.

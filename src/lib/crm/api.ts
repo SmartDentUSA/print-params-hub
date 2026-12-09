@@ -1,0 +1,73 @@
+import { supabase } from "@/integrations/supabase/client";
+
+export class CrmError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
+/** Toda leitura e escrita do CRM passa pela função `crm-actions`, que confere a posse do negócio. */
+export async function crmCall<T = Record<string, unknown>>(action: string, data?: Record<string, unknown>): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new CrmError("Sua sessão expirou. Entre novamente.", 401);
+  const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crm-actions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action, data: data ?? {} }),
+  });
+  const out = await res.json().catch(() => null);
+  if (!res.ok || !out?.ok) throw new CrmError(out?.error ?? "Não foi possível concluir a ação.", res.status);
+  return out as T;
+}
+
+export type CrmStage = {
+  id: string; piperun_stage_id: number; piperun_name: string; display_name: string;
+  position: number; color: string | null; allow_win: boolean; allow_lose: boolean;
+};
+export type CrmPipeline = { id: string; piperun_pipeline_id: number; piperun_name: string; display_name: string };
+export type CrmNextActivity = { id: string; kind: ActivityKind; title: string; due_at: string | null };
+export type CrmCard = {
+  id: string; piperun_deal_id: string | null; value: number | null; owner_id: number | null; owner_name: string | null;
+  stage_id: string | null; stage_name: string | null; created_at: string | null; last_at: string | null;
+  lead_id: string | null; nome: string; telefone: string | null; email: string | null; produto: string | null; empresa: string | null;
+  next_activity: CrmNextActivity | null; open_activities: number;
+};
+export type CrmBoardResponse = {
+  me: { name: string; is_admin: boolean; team_member_id: string | null };
+  pipeline: CrmPipeline; stages: CrmStage[]; sellers: Array<{ id: string; nome: string }>; owner: string;
+  board: { total_count: number; total_value: number; stages: Array<{ stage_id: string | null; count: number; value: number }>; cards: CrmCard[] };
+};
+
+export const ACTIVITY_KINDS = ["ligacao", "reuniao", "follow_up", "tarefa"] as const;
+export type ActivityKind = typeof ACTIVITY_KINDS[number];
+export const ACTIVITY_LABEL: Record<ActivityKind, string> = { ligacao: "Ligação", reuniao: "Reunião", follow_up: "Follow-up", tarefa: "Tarefa" };
+
+export type CrmActivity = {
+  id: string; deal_id: string; kind: ActivityKind; title: string; due_at: string | null; done_at: string | null;
+  meeting_url: string | null; assigned_name: string | null; created_by_name: string | null; created_at: string;
+};
+export type CrmNote = { id: string; body: string; created_by_name: string | null; created_at: string; piperun_synced: boolean };
+export type CrmFile = { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; created_by_name: string | null; created_at: string; storage_path: string };
+export type CrmEvent = { id: string; event_type: string; event_timestamp: string; event_data: Record<string, any> | null };
+
+export type CrmDealDetail = {
+  deal: {
+    id: string; piperun_deal_id: string | null; lead_id: string | null; pipeline_id: number; pipeline_name: string | null;
+    stage_name: string | null; crm_stage_id: string | null; status: string; value: number | null; product: string | null;
+    owner_id: number | null; owner_name: string | null; origin_name: string | null; piperun_origin_name: string | null;
+    deal_title: string | null; piperun_created_at: string | null; created_at: string | null; closed_at: string | null;
+    loss_reason: string | null; loss_comment: string | null;
+  };
+  lead: Record<string, any> | null; person: Record<string, any> | null; company: Record<string, any> | null;
+  activities: CrmActivity[]; notes: CrmNote[]; files: CrmFile[]; events: CrmEvent[];
+  pipeline: CrmPipeline | null; stages: CrmStage[]; can_edit_owner: boolean;
+};
+
+export type CrmMessage = {
+  id: string; created_at: string; message_text: string | null; media_url: string | null; media_type: string | null;
+  direction: string | null; sender_name: string | null; instance_name: string | null;
+};
+
+export const CRM_FILES_BUCKET = "crm-deal-files";
