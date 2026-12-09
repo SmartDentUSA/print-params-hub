@@ -16,3 +16,4 @@
 - `contactView` (`crm-actions/rules.ts`) fills empty professional-profile fields for display and contract data from where legacy leads keep them (`cidade`/`uf`, text address, Loja Integrada address); stored values are only written when the seller saves the contact tab.
 - Dashboard seller ranking lists only active team members (`splitSellers`); everything owned by other names is summed into `inactive_sellers`, shown as "Reativados de vendedores inativos" (lost deals).
 - Never run `deno check`/`deno install` with `--node-modules-dir` in the project: it relinks `node_modules` to newer packages and breaks the app typecheck; Deno tests run without it.
+- Dashboard presentation metrics come from `crm_activities` of kind `reuniao` inside `fn_crm_dashboard` (scheduled by `due_at`, done by `done_at`, conversion = won deals among deals with a done meeting in the period); meetings held outside the CRM are not counted, so the numbers stay tied to what sellers register.

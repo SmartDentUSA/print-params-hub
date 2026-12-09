@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  AlarmClock, BadgeCheck, CalendarRange, CircleX, FilePlus2, FileText, Kanban, Loader2, type LucideIcon, Receipt, RefreshCw, Target,
+  AlarmClock, BadgeCheck, CalendarClock, CalendarRange, CircleX, FilePlus2, FileText, Kanban, Loader2, type LucideIcon, Presentation, Receipt, RefreshCw, Target,
   Timer, TrendingDown, TrendingUp, UserRound, Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,15 @@ function RankRow({ index, label, right, sub, share }: { index: number; label: st
     </li>
   );
 }
+function Tile({ label, value, icon: Icon, tone }: { label: string; value: string; icon: LucideIcon; tone?: string }) {
+  return (
+    <div className="rounded-lg border bg-muted/30 p-3">
+      <dt className="flex items-start gap-1.5 text-xs leading-tight text-muted-foreground"><Icon className={cn("mt-px h-3.5 w-3.5 shrink-0", tone)} />{label}</dt>
+      <dd className={cn("mt-1.5 text-2xl font-bold tabular-nums tracking-tight", tone)}>{value}</dd>
+    </div>
+  );
+}
+const STAGE_GRID = "grid grid-cols-[minmax(0,1fr)_3rem_7.5rem] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_3.5rem_8rem_6rem]";
 const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
 const SERIES = { revenue: "Receita", won: "Ganhos", created: "Criados" } as const;
@@ -110,6 +119,9 @@ export function CrmDashboard() {
   const stageRows = data.stages.map((s) => ({ stage: s, t: d.open.stages.find((x) => x.stage_id === s.id) }));
   const maxStage = Math.max(1, ...stageRows.map((r) => r.t?.count ?? 0));
   const maxLoss = Math.max(1, ...d.loss_reasons.map((r) => r.count));
+  const lostTotal = Math.max(1, lost.count);
+  const openTotal = Math.max(1, d.open.count);
+  const mt = d.activities;
   const createdTotal = Math.max(1, d.period.created.count);
   const maxSeller = Math.max(1, ...d.sellers.map((s) => s.revenue));
 
@@ -179,9 +191,19 @@ export function CrmDashboard() {
 
         <Panel eyebrow="Motivos de perda" title="Por que os negócios são perdidos">
           {d.loss_reasons.length === 0 ? <Empty>Nenhum negócio perdido no período.</Empty> : (
-            <ul className="space-y-3">{d.loss_reasons.map((r, i) => (
-              <RankRow key={r.reason} index={i} label={r.reason} right={int(r.count)} sub={formatBRL(r.value)} share={r.count / maxLoss * 100} />
-            ))}</ul>
+            <ol aria-label="Motivos de perda" className="divide-y">{d.loss_reasons.map((r, i) => (
+              <li key={r.reason} className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2.5 first:pt-0 last:pb-0">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-destructive/10 text-[11px] font-semibold tabular-nums text-destructive">{i + 1}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium" title={r.reason}>{r.reason}</p>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-destructive/70" style={{ width: `${Math.max(2, r.count / maxLoss * 100)}%` }} /></div>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-semibold tabular-nums">{int(r.count)} <span className="text-xs font-normal text-muted-foreground">· {pct(r.count / lostTotal * 100)}</span></p>
+                  <p className="text-xs tabular-nums text-muted-foreground">{formatBRL(r.value)}</p>
+                </div>
+              </li>
+            ))}</ol>
           )}
         </Panel>
       </div>
@@ -198,19 +220,34 @@ export function CrmDashboard() {
             ))}</SelectContent>
           </Select>
         </div>
-        <ul aria-label="Etapas do funil" className="space-y-2">
-          {stageRows.map(({ stage, t }) => (
-            <li key={stage.id} className="grid grid-cols-[minmax(0,180px)_1fr_auto] items-center gap-3 text-sm">
-              <span className="truncate" title={stage.display_name}>{stage.display_name}</span>
-              <div className="h-5 overflow-hidden rounded bg-muted">
-                <div className="h-full rounded" style={{ width: `${(t?.count ?? 0) / maxStage * 100}%`, background: stage.color ?? "hsl(var(--primary))" }} />
-              </div>
-              <span className="w-56 text-right text-xs text-muted-foreground">
-                <span className="text-sm font-semibold text-foreground">{int(t?.count ?? 0)}</span> · {formatBRL(t?.value ?? 0)}
-                {t?.avg_days != null && <> · {int(t.avg_days)} dias na etapa</>}
-              </span>
-            </li>
-          ))}
+        <div className={cn(STAGE_GRID, "border-b pb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground")}>
+          <span>Etapa</span><span className="hidden sm:block" /><span className="text-right">Negócios</span><span className="text-right">Valor</span><span className="hidden text-right sm:block">Tempo médio</span>
+        </div>
+        <ul aria-label="Etapas do funil" className="divide-y">
+          {stageRows.map(({ stage, t }) => {
+            const count = t?.count ?? 0;
+            return (
+              <li key={stage.id} className={cn(STAGE_GRID, "py-2.5 text-sm", count === 0 && "text-muted-foreground")}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: stage.color ?? "hsl(var(--primary))" }} />
+                  <span className="truncate font-medium" title={stage.display_name}>{stage.display_name}</span>
+                </span>
+                <div className="order-last col-span-3 flex items-center gap-2 sm:order-none sm:col-span-1">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full" style={{ width: `${count / maxStage * 100}%`, background: stage.color ?? "hsl(var(--primary))" }} />
+                  </div>
+                  <span className="w-11 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{pct(count / openTotal * 100)}</span>
+                </div>
+                <span className="text-right font-semibold tabular-nums">{int(count)}</span>
+                <span className="text-right text-xs tabular-nums text-muted-foreground">{formatBRL(t?.value ?? 0)}</span>
+                <span className="hidden text-right sm:block">
+                  {t?.avg_days != null
+                    ? <span title="Tempo médio dos negócios nesta etapa" className="inline-block rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">{int(t.avg_days)} dias</span>
+                    : <span className="text-xs text-muted-foreground">—</span>}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </Panel>
 
@@ -224,20 +261,17 @@ export function CrmDashboard() {
         </Panel>
 
         <Panel eyebrow="Tarefas" title="Atividades dos negócios">
-          <dl className="grid grid-cols-3 gap-3 text-center">
-            {[
-              { label: "Atrasadas", value: d.activities.overdue, icon: AlarmClock, tone: d.activities.overdue > 0 ? "text-destructive" : "" },
-              { label: "Para hoje", value: d.activities.today, icon: CalendarRange, tone: "" },
-              { label: "Concluídas no período", value: d.activities.done, icon: BadgeCheck, tone: "" },
-            ].map((a) => (
-              <div key={a.label} className="rounded-lg border p-3">
-                <a.icon className={cn("mx-auto h-4 w-4 text-muted-foreground", a.tone)} />
-                <dd className={cn("mt-1 text-2xl font-bold", a.tone)}>{int(a.value)}</dd>
-                <dt className="text-xs text-muted-foreground">{a.label}</dt>
-              </div>
-            ))}
+          <dl className="grid grid-cols-3 gap-3">
+            <Tile label="Atrasadas" value={int(mt.overdue)} icon={AlarmClock} tone={mt.overdue > 0 ? "text-destructive" : undefined} />
+            <Tile label="Para hoje" value={int(mt.today)} icon={CalendarRange} />
+            <Tile label="Concluídas no período" value={int(mt.done)} icon={BadgeCheck} />
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Conta as atividades registradas aqui no CRM.</p>
+          <dl aria-label="Apresentações" className="mt-3 grid grid-cols-3 gap-3 border-t pt-3">
+            <Tile label="Apresentações agendadas" value={int(mt.meetings_scheduled ?? 0)} icon={CalendarClock} />
+            <Tile label="Apresentações realizadas" value={int(mt.meetings_done ?? 0)} icon={Presentation} />
+            <Tile label="Taxa de conversão de apresentações" value={mt.meetings_deals ? pct((mt.meetings_won ?? 0) / mt.meetings_deals * 100) : "—"} icon={Target} />
+          </dl>
+          <p className="mt-3 text-xs text-muted-foreground">Conta as atividades e reuniões registradas aqui no CRM. Conversão: negócios ganhos entre os que tiveram apresentação realizada no período.</p>
         </Panel>
       </div>
 

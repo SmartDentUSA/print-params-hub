@@ -129,7 +129,7 @@ export type CrmDashboard = {
   loss_reasons: Array<{ reason: string; count: number; value: number }>;
   origins: Array<{ origin: string; count: number }>;
   sellers: Array<{ name: string; won: number; revenue: number; lost: number; created: number }>;
-  activities: { overdue: number; today: number; done: number };
+  activities: { overdue: number; today: number; done: number; meetings_scheduled?: number; meetings_done?: number; meetings_deals?: number; meetings_won?: number };
   proposals: CountValue;
   inactive_sellers?: { sellers: number; lost: number; lost_value: number; won: number; revenue: number; created: number };
 };
