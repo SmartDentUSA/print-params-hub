@@ -34779,6 +34779,82 @@ export type Database = {
         }
         Relationships: []
       }
+      wa_media_files: {
+        Row: {
+          attempts: number
+          created_at: string
+          deleted_at: string | null
+          direction: string | null
+          duration_seconds: number | null
+          error: string | null
+          expires_at: string
+          id: string
+          inbox_id: string
+          instance_name: string | null
+          lead_id: string | null
+          media_type: string
+          message_at: string
+          mime_type: string | null
+          sender_name: string | null
+          size_bytes: number | null
+          status: string
+          storage_path: string | null
+          team_member_id: string | null
+          timeline_logged: boolean
+          transcript: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          deleted_at?: string | null
+          direction?: string | null
+          duration_seconds?: number | null
+          error?: string | null
+          expires_at: string
+          id?: string
+          inbox_id: string
+          instance_name?: string | null
+          lead_id?: string | null
+          media_type: string
+          message_at: string
+          mime_type?: string | null
+          sender_name?: string | null
+          size_bytes?: number | null
+          status?: string
+          storage_path?: string | null
+          team_member_id?: string | null
+          timeline_logged?: boolean
+          transcript?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          deleted_at?: string | null
+          direction?: string | null
+          duration_seconds?: number | null
+          error?: string | null
+          expires_at?: string
+          id?: string
+          inbox_id?: string
+          instance_name?: string | null
+          lead_id?: string | null
+          media_type?: string
+          message_at?: string
+          mime_type?: string | null
+          sender_name?: string | null
+          size_bytes?: number | null
+          status?: string
+          storage_path?: string | null
+          team_member_id?: string | null
+          timeline_logged?: boolean
+          transcript?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       wa_message_dedup: {
         Row: {
           created_at: string | null

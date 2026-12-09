@@ -766,3 +766,6 @@ verify_jwt = true
 
 [functions.crm-agent-reply]
 verify_jwt = false
+
+[functions.wa-media-archive]
+verify_jwt = false

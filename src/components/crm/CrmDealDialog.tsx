@@ -12,8 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, PROPOSAL_STATUS_LABEL, type CrmActivity, type CrmDealDetail, type CrmEvent, type CrmFile, type CrmNote, type ProposalStatus,
+  ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, PROPOSAL_STATUS_LABEL, type CrmActivity, type CrmDealDetail, type CrmMedia, type CrmEvent, type CrmFile, type CrmNote, type ProposalStatus,
 } from "@/lib/crm/api";
+import { CrmMediaPlayer } from "./CrmMediaPlayer";
 import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
@@ -45,9 +46,20 @@ function Field({ label, value, copy }: { label: string; value: React.ReactNode; 
   );
 }
 
-type FeedItem = { id: string; at: string; title: string; detail?: string | null; by?: string | null; tag: string };
+type FeedItem = { id: string; at: string; title: string; detail?: string | null; by?: string | null; tag: string; media?: CrmMedia };
 
-function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
+const mediaDuration = (s: number | null) => (s ? ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "");
+
+function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = []): FeedItem[] {
+  const fromMedia = media.map<FeedItem>((m) => {
+    const sent = m.direction === "outbound";
+    const audio = m.media_type === "audio";
+    return {
+      id: `m-${m.id}`, at: m.message_at, media: m, tag: "WhatsApp", by: sent ? m.sender_name || m.instance_name : null,
+      title: `${audio ? (sent ? "Áudio enviado" : "Áudio recebido") : (sent ? "Imagem enviada" : "Imagem recebida")} pelo WhatsApp${audio ? mediaDuration(m.duration_seconds) : ""}`,
+      detail: audio ? (m.transcript ? `Transcrição: ${m.transcript}` : "Transcrição indisponível para este áudio.") : null,
+    };
+  });
   const fromEvents = events.filter((e) => e.event_type !== "crm_note_added").map<FeedItem>((e) => {
     const d = e.event_data ?? {};
     const kind = ACTIVITY_LABEL[d.kind as keyof typeof ACTIVITY_LABEL] ?? "Atividade";
@@ -69,7 +81,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
     return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: e.event_type.startsWith("reuniao_") ? "Reunião" : "Manual" };
   });
   const fromNotes = notes.map<FeedItem>((n) => ({ id: `n-${n.id}`, at: n.created_at, title: "Nota adicionada", detail: n.body, by: n.created_by_name, tag: "Nota" }));
-  return [...fromEvents, ...fromNotes].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  return [...fromEvents, ...fromNotes, ...fromMedia].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
 
 export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose, onConversation }: {
@@ -138,7 +150,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
     onSuccess: () => refresh(dealId!), onError: (e: Error) => toast.error(e.message),
   });
 
-  const feed = d ? buildFeed(d.events, d.notes) : [];
+  const feed = d ? buildFeed(d.events, d.notes, d.media) : [];
   const tasks = (d?.activities ?? []).filter((a) => a.kind !== "reuniao");
   const meetings = (d?.activities ?? []).filter((a) => a.kind === "reuniao");
 
@@ -286,6 +298,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                               <span className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary" />
                               <p className="text-sm font-medium">{f.title}</p>
                               {f.detail && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{f.detail}</p>}
+                              {f.media && <CrmMediaPlayer dealId={dealId!} media={f.media} />}
                               <p className="mt-1 text-xs text-muted-foreground">
                                 <span className="mr-1.5 rounded border px-1.5 py-0.5 text-[10px] font-medium">{f.tag}</span>
                                 {[f.by, formatDateTime(f.at)].filter(Boolean).join(" • ")}

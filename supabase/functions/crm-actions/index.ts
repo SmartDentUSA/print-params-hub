@@ -367,12 +367,18 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     currentStage(deal),
     sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => r.data ?? []),
   ]);
+  // Áudios e imagens do WhatsApp guardados por 90 dias (o arquivo só sai por link temporário em media_url).
+  const mediaLeadIds = await leadIdsOf(deal);
+  const media = mediaLeadIds.length
+    ? await sb.from("wa_media_files").select("id, media_type, direction, sender_name, instance_name, message_at, duration_seconds, transcript, status, expires_at")
+      .in("lead_id", mediaLeadIds).in("status", ["stored", "expired"]).order("message_at", { ascending: false }).limit(200).then((r) => r.data ?? [])
+    : [];
   const entity = defaultContractEntity(deal.crm_contract_entity, deal.billing_entity);
   return {
     deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null, contract_entity: entity },
     contract: { pf: contractParty("pf", lead as any), pj: contractParty("pj", lead as any) },
     proposals,
-    lead, person, company, activities, notes, files, events,
+    lead, person, company, activities, notes, files, events, media,
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
     can_edit_owner: ctx.actor.isAdmin,
   };
@@ -683,6 +689,20 @@ async function actionFileUrl(ctx: Ctx, raw: unknown) {
   const f = await loadFile(ctx, parse(FileIn, raw).file_id);
   if (!f) throw new HttpError("Arquivo não encontrado.", 404);
   const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(f.storage_path, 300, { download: f.file_name });
+  if (error || !data) throw new HttpError("Arquivo indisponível.", 404);
+  return { url: data.signedUrl };
+}
+
+/** Link temporário para ouvir o áudio ou ver a imagem; só para quem pode abrir o negócio daquele lead. */
+async function actionMediaUrl(ctx: Ctx, raw: unknown) {
+  const input = parse(z.object({ deal_id: uuid, media_id: uuid }), raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const ids = await leadIdsOf(deal);
+  const { data: f } = await sb.from("wa_media_files").select("lead_id, status, storage_path").eq("id", input.media_id).maybeSingle();
+  if (!f || !f.lead_id || !ids.includes(f.lead_id)) throw new HttpError("Arquivo não encontrado.", 404);
+  if (f.status !== "stored" || !f.storage_path) throw new HttpError("Este arquivo já foi apagado (guardamos por 90 dias).", 410);
+  const { data, error } = await sb.storage.from("crm-wa-media").createSignedUrl(f.storage_path, 600);
   if (error || !data) throw new HttpError("Arquivo indisponível.", 404);
   return { url: data.signedUrl };
 }
@@ -1211,7 +1231,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
-  file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
+  file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
