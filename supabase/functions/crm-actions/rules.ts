@@ -103,3 +103,10 @@ export function contractParty(entity: ContractEntity, lead: Record<string, unkno
     },
   };
 }
+
+// Funis em que o CRM do sistema é a origem: grava aqui primeiro e só depois envia ao PipeRun
+// (KOLs clientes, KOL expansão e Outra oportunidade). Nos demais, o PipeRun confirma antes.
+export const CRM_FIRST_PIPELINES = [107400, 109840, 109841] as const;
+export function isCrmFirst(pipelineId: unknown): boolean {
+  return (CRM_FIRST_PIPELINES as readonly number[]).includes(Number(pipelineId));
+}

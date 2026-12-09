@@ -44,3 +44,6 @@
 - [x] CRM: funis KOLs, KOL expansão, Outra oportunidade e Distribuição cadastrados com as etapas do PipeRun; espelho de negócios abertos corrigido (excluídos no PipeRun saem do quadro) com conferência diária de Vendas e Distribuição.
 - [ ] CRM: funis de KOL e Outra oportunidade foram copiados uma vez; a atualização automática aguarda decisão do usuário. Alexandre (código 92511 no PipeRun) está sem código na Equipe, então os negócios dele só aparecem para administradores.
 
+- [x] CRM: nos funis de KOL e Outra oportunidade, etapa, ganho/perdido e responsável gravam primeiro no CRM do sistema e depois vão ao PipeRun (falha de envio não desfaz, avisa na tela); negócios criados pelos formulários/Agenda de KOL passam a aparecer no CRM logo após a criação. Sem cópia diária do PipeRun.
+- [ ] CRM KOL: criação do negócio ainda nasce no PipeRun e é copiada em seguida; reenvio automático ao PipeRun do que falhou não existe.
+- [ ] CRM: acrescentar ao seletor CS Onboarding (83896), Funil Estagnados (72938, ~30 mil negócios: limite por etapa e busca) e E-commerce (102702); Distribuidor de Leads e Tulip-Teste ficam fora.

@@ -4,6 +4,7 @@
 // nota "Ficha KOL" com cupons, links dos formulários de indicação e comissionamento.
 // Staff-only (JWT + fn_is_internal_staff). Leads is_test nunca são sincronizados.
 // Não toca nos funis Vendas/CS nem na Golden Rule: o deal vive só no pipeline KOLs.
+import { mirrorDealToCrm } from "../_shared/crm-mirror.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import {
@@ -300,6 +301,7 @@ async function syncOneKol(leadId: string, steps: Step[]): Promise<{ ok: boolean;
     },
   });
 
+  mirrorDealToCrm(dealId);
   return { ok: true, deal_id: dealId };
 }
 

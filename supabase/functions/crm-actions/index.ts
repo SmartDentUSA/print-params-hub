@@ -13,8 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor,
-} from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -122,6 +121,16 @@ const piperunDealId = (deal: any) => {
   const n = Number(deal.piperun_deal_id);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+// Funis "CRM primeiro" (KOLs): a ação já foi gravada aqui; o envio ao PipeRun é tentado em seguida e nunca desfaz o que foi gravado.
+async function pushLater(deal: any, what: string, send: (pid: number) => Promise<{ success: boolean }>): Promise<boolean> {
+  const pid = piperunDealId(deal);
+  if (!pid || !PIPERUN_KEY) return false;
+  try {
+    const ok = !!(await send(pid)).success;
+    if (!ok) console.warn("[crm-actions] PipeRun não recebeu", what, deal.id);
+    return ok;
+  } catch (e) { console.warn("[crm-actions] PipeRun falhou", what, deal.id, (e as Error).message); return false; }
+}
 const requirePiperun = (deal: any) => {
   const id = piperunDealId(deal);
   if (!id) throw new HttpError("Este negócio não tem vínculo com o PipeRun; a ação não pôde ser gravada.", 409);
@@ -276,12 +285,16 @@ async function actionMove(ctx: Ctx, raw: unknown) {
   if (!target || (target as any).pipeline?.piperun_pipeline_id !== deal.pipeline_id) throw new HttpError("Etapa inválida para este funil.", 400);
   const from = await currentStage(deal);
   if (from?.id === target.id) return { ok: true, unchanged: true };
-  const res = await moveDealToStage(PIPERUN_KEY, requirePiperun(deal), target.piperun_stage_id);
-  if (!res.success) throw new HttpError("O PipeRun recusou a mudança de etapa. Nada foi alterado.", 502);
+  const first = isCrmFirst(deal.pipeline_id);
+  if (!first) {
+    const res = await moveDealToStage(PIPERUN_KEY, requirePiperun(deal), target.piperun_stage_id);
+    if (!res.success) throw new HttpError("O PipeRun recusou a mudança de etapa. Nada foi alterado.", 502);
+  }
   const now = new Date().toISOString();
   await sb.from("deals").update({ stage_id: target.piperun_stage_id, stage_name: target.piperun_name, last_stage_updated_at: now }).eq("id", deal.id);
-  await logTimeline(deal, "crm_stage_moved", `${deal.id}:${now}`, { from: from?.display_name ?? deal.stage_name, to: target.display_name }, ctx);
-  return { ok: true, stage_id: target.id };
+  const sent = first ? await pushLater(deal, "etapa", (pid) => moveDealToStage(PIPERUN_KEY, pid, target.piperun_stage_id)) : true;
+  await logTimeline(deal, "crm_stage_moved", `${deal.id}:${now}`, { from: from?.display_name ?? deal.stage_name, to: target.display_name, piperun_synced: sent }, ctx);
+  return { ok: true, stage_id: target.id, piperun_synced: sent };
 }
 
 async function actionLostReasons() {
@@ -302,25 +315,23 @@ async function actionClose(ctx: Ctx, raw: unknown) {
   if (deal.status !== "aberta") throw new HttpError("Este negócio já está fechado.", 409);
   const blocked = closeBlock(await currentStage(deal), input.outcome);
   if (blocked) throw new HttpError(blocked, 409);
-  const pid = requirePiperun(deal);
+  const first = isCrmFirst(deal.pipeline_id);
   const now = new Date();
   const closedAt = piperunLocalDateTime(now);
-  if (input.outcome === "won") {
-    const res = await piperunPut(PIPERUN_KEY, `deals/${pid}`, { status: 1, closed_at: closedAt });
-    if (!res.success) throw new HttpError("O PipeRun recusou marcar como ganho. Nada foi alterado.", 502);
-    await sb.from("deals").update({ status: "ganha", closed_at: now.toISOString() }).eq("id", deal.id);
-  } else {
-    if (!input.lost_reason_id) throw new HttpError("Informe o motivo da perda.", 400);
-    const res = await piperunPut(PIPERUN_KEY, `deals/${pid}`, {
-      status: 3, lost_reason_id: input.lost_reason_id, reason_close: input.comment ?? "", closed_at: closedAt,
-    });
-    if (!res.success) throw new HttpError("O PipeRun recusou marcar como perdido. Nada foi alterado.", 502);
-    await sb.from("deals").update({
-      status: "perdida", closed_at: now.toISOString(), loss_reason: input.lost_reason_name ?? null, loss_comment: input.comment ?? null,
-    }).eq("id", deal.id);
+  if (input.outcome === "lost" && !input.lost_reason_id) throw new HttpError("Informe o motivo da perda.", 400);
+  const payload = input.outcome === "won"
+    ? { status: 1, closed_at: closedAt }
+    : { status: 3, lost_reason_id: input.lost_reason_id, reason_close: input.comment ?? "", closed_at: closedAt };
+  if (!first) {
+    const res = await piperunPut(PIPERUN_KEY, `deals/${requirePiperun(deal)}`, payload);
+    if (!res.success) throw new HttpError(`O PipeRun recusou marcar como ${input.outcome === "won" ? "ganho" : "perdido"}. Nada foi alterado.`, 502);
   }
-  await logTimeline(deal, "crm_deal_closed_manual", `${deal.id}:${input.outcome}`, { outcome: input.outcome, reason: input.lost_reason_name ?? null, comment: input.comment ?? null }, ctx);
-  return { ok: true };
+  await sb.from("deals").update(input.outcome === "won"
+    ? { status: "ganha", closed_at: now.toISOString() }
+    : { status: "perdida", closed_at: now.toISOString(), loss_reason: input.lost_reason_name ?? null, loss_comment: input.comment ?? null }).eq("id", deal.id);
+  const sent = first ? await pushLater(deal, "fechamento", (pid) => piperunPut(PIPERUN_KEY, `deals/${pid}`, payload)) : true;
+  await logTimeline(deal, "crm_deal_closed_manual", `${deal.id}:${input.outcome}`, { outcome: input.outcome, reason: input.lost_reason_name ?? null, comment: input.comment ?? null, piperun_synced: sent }, ctx);
+  return { ok: true, piperun_synced: sent };
 }
 
 async function actionNote(ctx: Ctx, raw: unknown) {
@@ -549,11 +560,15 @@ async function actionOwner(ctx: Ctx, raw: unknown) {
   const { data: t } = await sb.from("team_members").select("id, nome_completo, piperun_owner_id").eq("id", input.team_member_id).eq("ativo", true).maybeSingle();
   const newOwner = ownerIdOf(t as any);
   if (!t || !newOwner) throw new HttpError("Responsável sem vínculo com o PipeRun.", 400);
-  const res = await updateDealOwner(PIPERUN_KEY, requirePiperun(deal), newOwner);
-  if (!res.success) throw new HttpError("O PipeRun recusou a troca de responsável. Nada foi alterado.", 502);
+  const first = isCrmFirst(deal.pipeline_id);
+  if (!first) {
+    const res = await updateDealOwner(PIPERUN_KEY, requirePiperun(deal), newOwner);
+    if (!res.success) throw new HttpError("O PipeRun recusou a troca de responsável. Nada foi alterado.", 502);
+  }
   await sb.from("deals").update({ owner_id: newOwner, owner_name: t.nome_completo }).eq("id", deal.id);
-  await logTimeline(deal, "crm_owner_changed", `${deal.id}:${Date.now()}`, { from: deal.owner_name, to: t.nome_completo }, ctx);
-  return { ok: true };
+  const sent = first ? await pushLater(deal, "responsável", (pid) => updateDealOwner(PIPERUN_KEY, pid, newOwner)) : true;
+  await logTimeline(deal, "crm_owner_changed", `${deal.id}:${Date.now()}`, { from: deal.owner_name, to: t.nome_completo, piperun_synced: sent }, ctx);
+  return { ok: true, piperun_synced: sent };
 }
 
 // ── Contato (cadastro de profissionais) e dados para contrato ──

@@ -5,6 +5,7 @@
 //   proprietário Beatriz) → grupo WhatsApp criado pelo Celular Comercial (vendedor +
 //   KOL + Beatriz) → mensagem no grupo → nota completa no deal → timeline do lead.
 // Não toca em funis Vendas/CS: o deal vive só no pipeline KOL.
+import { mirrorDealToCrm } from "../_shared/crm-mirror.ts";
 import { z } from "npm:zod@3.23.8";
 import { piperunGet, piperunPost, addDealNote, normalizePipeRunDealStatus } from "../_shared/piperun-field-map.ts";
 import { findPersonByContact, validateCachedPerson, isValidEmailTld } from "../_shared/piperun-person-resolver.ts";
@@ -307,5 +308,6 @@ export async function runKolCandidate(deps: {
 
   regPatch.steps = steps;
   await sb.from("kol_candidate_registrations").update(regPatch).eq("id", reg.id);
+  mirrorDealToCrm(dealId);
   return { ok: steps.every((s) => s.ok), lead_id: prof.id, nome: profName, deal_id: dealId || null, wa_group: groupJid, origin, steps };
 }

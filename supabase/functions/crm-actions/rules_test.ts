@@ -68,3 +68,9 @@ Deno.test("contrato: escolha do vendedor vence; sem escolha segue o faturamento 
   assertEquals(defaultContractEntity(null, "company"), "pj");
   assertEquals(defaultContractEntity(null, null), "pf");
 });
+
+Deno.test("KOLs gravam primeiro no CRM do sistema; Vendas e Distribuição seguem confirmando no PipeRun", async () => {
+  const { isCrmFirst } = await import("./rules.ts");
+  for (const id of [107400, 109840, 109841, "107400"]) if (!isCrmFirst(id)) throw new Error(`esperado CRM primeiro: ${id}`);
+  for (const id of [18784, 39047, null, undefined]) if (isCrmFirst(id)) throw new Error(`esperado PipeRun primeiro: ${id}`);
+});

@@ -4,6 +4,7 @@
 // Chamado só pelo smart-ops-ingest-lead (service role). Nunca passa pela Golden Rule
 // de Vendas e não toca em deals de outros funis. Deal aberto no mesmo funil é
 // reaproveitado (só recebe nota) para não duplicar.
+import { mirrorDealToCrm } from "../_shared/crm-mirror.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import {
@@ -161,6 +162,7 @@ Deno.serve(async (req) => {
       dedupe_hash: `${form.form_purpose}:${leadId}:${dealId}:${nowIso.slice(0, 16)}`,
     }).then(() => {}, () => {});
 
+    mirrorDealToCrm(dealId);
     return json({ ok: true, deal_id: dealId, person_id: personId, created_deal: createdDeal, origin, produto_interesse: interest });
   } catch (e) {
     console.error("[kol-expansao-crm-sync]", e);

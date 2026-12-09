@@ -190,7 +190,7 @@ export function CloseDealDialog({ deal, outcome, onClose, onDone }: {
       lost_reason_id: outcome === "lost" ? Number(reason) : null,
       lost_reason_name: outcome === "lost" ? reasons.data?.reasons.find((r) => String(r.id) === reason)?.name ?? null : null,
     }),
-    onSuccess: () => { toast.success(outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido"); refresh(deal!.id); onClose(); onDone?.(); },
+    onSuccess: (r: any) => { const m = outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido"; if (r?.piperun_synced === false) toast.warning(`${m}. Salvo no CRM; o PipeRun ainda não recebeu.`); else toast.success(m); refresh(deal!.id); onClose(); onDone?.(); },
     onError: (e: Error) => toast.error(e.message),
   });
   return (

@@ -94,12 +94,12 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
   const move = useMutation({
     mutationFn: (stageId: string) => crmCall("move_stage", { deal_id: dealId!, stage_id: stageId }),
-    onSuccess: () => { toast.success("Etapa alterada"); refresh(dealId!); },
+    onSuccess: (r: any) => { if (r?.piperun_synced === false) toast.warning("Etapa alterada. Salvo no CRM; o PipeRun ainda não recebeu."); else toast.success("Etapa alterada"); refresh(dealId!); },
     onError: (e: Error) => toast.error(e.message),
   });
   const setOwner = useMutation({
     mutationFn: (teamMemberId: string) => crmCall("set_owner", { deal_id: dealId!, team_member_id: teamMemberId }),
-    onSuccess: () => { toast.success("Responsável alterado"); refresh(dealId!); },
+    onSuccess: (r: any) => { if (r?.piperun_synced === false) toast.warning("Responsável alterado. Salvo no CRM; o PipeRun ainda não recebeu."); else toast.success("Responsável alterado"); refresh(dealId!); },
     onError: (e: Error) => toast.error(e.message),
   });
   const sellers = useQuery({

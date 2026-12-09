@@ -98,7 +98,7 @@ export function CrmBoard() {
       return { prev };
     },
     onError: (e: Error, _v, ctx) => { if (ctx?.prev) qc.setQueryData(queryKey, ctx.prev); toast.error(e.message); },
-    onSuccess: (_r, v) => toast.success(`Movido para ${v.stage.display_name}`),
+    onSuccess: (r: any, v) => r?.piperun_synced === false ? toast.warning(`Movido para ${v.stage.display_name}. Salvo no CRM; o PipeRun ainda não recebeu.`) : toast.success(`Movido para ${v.stage.display_name}`),
     onSettled: () => qc.invalidateQueries({ queryKey: ["crm-board"] }),
   });
 
