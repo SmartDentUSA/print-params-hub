@@ -4766,6 +4766,67 @@ export type Database = {
           },
         ]
       }
+      crm_agents: {
+        Row: {
+          assistant_name: string
+          company_description: string | null
+          company_name: string | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          followup: NonNullable<Json>
+          id: string
+          instructions: string | null
+          is_active: boolean
+          is_default: boolean
+          name: string
+          personality: string | null
+          settings: NonNullable<Json>
+          tools: NonNullable<Json>
+          updated_at: string
+          welcome_message: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          assistant_name: string
+          company_description?: string | null
+          company_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          followup?: NonNullable<Json>
+          id?: string
+          instructions?: string | null
+          is_active?: boolean
+          is_default?: boolean
+          name: string
+          personality?: string | null
+          settings?: NonNullable<Json>
+          tools?: NonNullable<Json>
+          updated_at?: string
+          welcome_message?: string | null
+        }
+        Update: {
+          assistant_name?: string
+          company_description?: string | null
+          company_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          followup?: NonNullable<Json>
+          id?: string
+          instructions?: string | null
+          is_active?: boolean
+          is_default?: boolean
+          name?: string
+          personality?: string | null
+          settings?: NonNullable<Json>
+          tools?: NonNullable<Json>
+          updated_at?: string
+          welcome_message?: string | null
+        }
+        Relationships: []
+      }
       crm_deal_files: {
         Row: {
           created_at: string

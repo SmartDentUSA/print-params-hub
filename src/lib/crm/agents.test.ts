@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { agentProblems, copyMonday, toDraft, type AgentDraft } from "./agents.ts";
+
+const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
+const schedule = () => ({ enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(true), day(false)] });
+const tool = () => ({ enabled: false, triggers: [], examples: [] });
+const defaults = (): AgentDraft => ({
+  name: "", assistant_name: "", personality: "", welcome_message: "", company_name: "Smart Dent", company_description: "", instructions: "",
+  is_active: false, is_default: false,
+  settings: { temperature: 0.7, debounce_seconds: 20, wait_cadence: true, segment_limit: 350, segment_min: 20, history_max: 30, hours: schedule() },
+  tools: { update_status: tool(), add_tag: tool(), remove_tag: tool(), update_contact: tool(), stop_ai: tool() },
+  followup: { enabled: false, statuses: ["Sem resultado"], mark_no_result: true, schedule: schedule(), steps: [] },
+});
+
+test("copiar de segunda muda só os dias abertos", () => {
+  const s = schedule(); s.days[0] = day(true, "08:00", "17:00");
+  const out = copyMonday(s);
+  assert.deepEqual(out.days[3], day(true, "08:00", "17:00"));
+  assert.deepEqual(out.days[6], day(false));
+});
+
+test("agente sem nome, com horário invertido ou etapa vazia não salva", () => {
+  const a = defaults();
+  assert.equal(agentProblems(a).length, 2);
+  a.name = "Agente"; a.assistant_name = "Lia";
+  assert.deepEqual(agentProblems(a), []);
+  a.settings.hours.days[0] = day(true, "18:00", "09:00");
+  a.followup.steps = [{ wait_value: 30, wait_unit: "minutes", prompt: " " }];
+  assert.equal(agentProblems(a).length, 2);
+});
+
+test("agente antigo abre com os padrões que faltam", () => {
+  const d = toDraft({ id: "x", name: "A", assistant_name: "B", personality: null as unknown as string, settings: { temperature: 0.2 } as AgentDraft["settings"], tools: {} as AgentDraft["tools"] }, defaults());
+  assert.equal(d.personality, "");
+  assert.equal(d.settings.temperature, 0.2);
+  assert.equal(d.settings.segment_limit, 350);
+  assert.equal(d.tools.stop_ai.enabled, false);
+});

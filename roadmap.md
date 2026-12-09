@@ -54,3 +54,5 @@
 - [x] CRM: cabeçalho com os botões da Agenda (Cadastrar indicações, Inscrição KOLs, Tabela vigente, Criativos).
 - [x] CRM proposta: origem de cada preço e tabela usada identificadas no cabeçalho, em cada item, na proposta gravada e na aba Propostas.
 - [x] CRM: aba "Templates de propostas" (produtos + condições + textos do PDF; só administrador cria/edita; vendedor escolhe ao gerar a proposta)
+- [x] CRM: aba Agentes (lista, seis abas de configuração, Construtor com IA e chat de teste), só administrador; 5 testes de regras + 3 de tela; conferida com dados de exemplo e IA real fora da tela.
+- [ ] CRM Agentes: ligar o agente ao WhatsApp (responder leads, ferramentas, horários e follow-up em execução). Aguarda o usuário decidir e indicar o número; voz e base de conhecimento por agente não foram feitas.

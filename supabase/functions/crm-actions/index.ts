@@ -19,6 +19,9 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
+import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
+import type {} from "../_shared/ai-gateway/models.d.ts";
+import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "./agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -221,6 +224,41 @@ const TemplateIn = z.object({
 });
 const TemplateIdIn = z.object({ id: uuid });
 const CnpjIn = z.object({ cnpj: z.string().max(24) });
+// Agentes do CRM
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const AgentScheduleIn = z.object({
+  enabled: z.boolean(), timezone: z.enum(AGENT_TIMEZONES),
+  days: z.array(z.object({ enabled: z.boolean(), from: hhmm, to: hhmm }).strict().refine((d) => !d.enabled || d.from < d.to, "início deve ser antes do fim")).length(7),
+}).strict();
+const AgentToolIn = z.object({
+  enabled: z.boolean(),
+  triggers: z.array(z.object({ when: z.string().trim().min(1).max(300), action: z.string().trim().max(120) }).strict()).max(30),
+  examples: z.array(z.object({ contact: z.string().trim().min(1).max(300), action: z.string().trim().max(120) }).strict()).max(10),
+  stop_mode: z.enum(["handoff", "pause"]).optional(),
+  stop_keywords: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+}).strict();
+const AgentIn = z.object({
+  id: uuid.optional().nullable(),
+  name: z.string().trim().min(1).max(120), assistant_name: z.string().trim().min(1).max(120),
+  personality: optText(2000), welcome_message: optText(2000), company_name: optText(200), company_description: optText(2000), instructions: optText(20000),
+  is_active: z.boolean(), is_default: z.boolean(),
+  settings: z.object({
+    temperature: z.number().min(0).max(1), debounce_seconds: z.number().int().min(0).max(60), wait_cadence: z.boolean(),
+    segment_limit: z.number().int().min(50).max(2000), segment_min: z.number().int().min(0).max(500), history_max: z.number().int().min(1).max(200),
+    hours: AgentScheduleIn,
+  }).strict(),
+  tools: z.object({ update_status: AgentToolIn, add_tag: AgentToolIn, remove_tag: AgentToolIn, update_contact: AgentToolIn, stop_ai: AgentToolIn }).strict(),
+  followup: z.object({
+    enabled: z.boolean(), statuses: z.array(z.enum(FOLLOWUP_STATUSES)).max(3), mark_no_result: z.boolean(), schedule: AgentScheduleIn,
+    steps: z.array(z.object({ wait_value: z.number().int().min(1).max(10000), wait_unit: z.enum(["minutes", "hours"]), prompt: z.string().trim().min(1).max(2000) }).strict()).max(3),
+  }).strict(),
+});
+const AgentIdIn = z.object({ id: uuid });
+const ChatMsgIn = z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) });
+// O rascunho da tela vai junto, para testar antes de salvar; nome pode estar vazio num agente novo.
+const AgentDraftIn = AgentIn.extend({ name: z.string().max(120), assistant_name: z.string().max(120) });
+const AgentChatIn = z.object({ agent: AgentDraftIn, messages: z.array(ChatMsgIn).min(1).max(40) });
+const AgentPreviewIn = z.object({ agent: AgentDraftIn });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
 const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
 
@@ -875,7 +913,7 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
 }
 
 // ── Templates de propostas: a equipe lê os ativos; só administrador cria, edita e exclui ──
-const requireAdmin = (ctx: Ctx) => { if (!ctx.actor.isAdmin) throw new HttpError("Só administradores alteram os templates de proposta.", 403); };
+const requireAdmin = (ctx: Ctx, what = "alteram os templates de proposta") => { if (!ctx.actor.isAdmin) throw new HttpError(`Só administradores ${what}.`, 403); };
 async function actionTemplateList(ctx: Ctx) {
   let q = sb.from("crm_proposal_templates").select("*").order("name");
   if (!ctx.actor.isAdmin) q = q.eq("is_active", true);
@@ -904,6 +942,123 @@ async function actionTemplateDelete(ctx: Ctx, raw: unknown) {
   const { error } = await sb.from("crm_proposal_templates").delete().eq("id", id);
   if (error) throw new HttpError("Não foi possível excluir o template.", 500);
   return { ok: true };
+}
+
+// ── Agentes: só administrador; nesta fase o agente é configurado e testado na tela, sem enviar nada a leads ──
+const AGENT_ADMIN = "configuram os agentes";
+const TEST_VARS = { leadName: "Dr. Teste", leadCompany: "Clínica Teste", leadRole: "Dentista" };
+const agentRow = (a: AgentConfig) => ({
+  name: a.name, assistant_name: a.assistant_name, personality: blank(a.personality), welcome_message: blank(a.welcome_message),
+  company_name: blank(a.company_name), company_description: blank(a.company_description), instructions: blank(a.instructions),
+  is_active: a.is_active, is_default: a.is_default, settings: a.settings, tools: a.tools, followup: a.followup,
+});
+async function actionAgentList(ctx: Ctx) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { data, error } = await sb.from("crm_agents").select("*").order("is_default", { ascending: false }).order("name");
+  if (error) throw new HttpError("Não foi possível carregar os agentes.", 500);
+  return { agents: data ?? [], defaults: defaultAgent(), tool_labels: AGENT_TOOL_LABELS, followup_statuses: FOLLOWUP_STATUSES, timezones: AGENT_TIMEZONES };
+}
+async function actionAgentSave(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const input = parse(AgentIn, raw);
+  const row = agentRow(input as AgentConfig);
+  // Só um agente padrão: tira a marca dos outros antes de gravar este.
+  if (row.is_default) {
+    let q = sb.from("crm_agents").update({ is_default: false }).eq("is_default", true);
+    if (input.id) q = q.neq("id", input.id);
+    const { error } = await q;
+    if (error) throw new HttpError("Não foi possível trocar o agente padrão.", 500);
+  }
+  const res = input.id
+    ? await sb.from("crm_agents").update(row).eq("id", input.id).select("*").maybeSingle()
+    : await sb.from("crm_agents").insert({ ...row, created_by: ctx.userId, created_by_name: ctx.displayName }).select("*").maybeSingle();
+  if (res.error) { console.error("[crm-actions] agent_save", res.error.message); throw new HttpError("Não foi possível salvar o agente.", 500); }
+  if (!res.data) throw new HttpError("Agente não encontrado.", 404);
+  return { agent: res.data };
+}
+async function actionAgentDelete(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { id } = parse(AgentIdIn, raw);
+  const { error } = await sb.from("crm_agents").delete().eq("id", id);
+  if (error) throw new HttpError("Não foi possível excluir o agente.", 500);
+  return { ok: true };
+}
+function actionAgentPreview(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { agent } = parse(AgentPreviewIn, raw);
+  return Promise.resolve({ prompt: agentSystemPrompt(agent as AgentConfig, TEST_VARS, true) });
+}
+function aiFail(e: unknown): never {
+  if (e instanceof HttpError) throw e;
+  if (e instanceof GatewayError) {
+    console.error("[crm-actions] IA", e.code, e.message);
+    if (e.httpStatus === 402) throw new HttpError("Os créditos de IA do workspace acabaram.", 402);
+    if (e.httpStatus === 429) throw new HttpError("Muitas chamadas à IA agora. Tente de novo em instantes.", 429);
+    throw new HttpError("A IA não respondeu. Tente novamente.", 502);
+  }
+  console.error("[crm-actions] IA", e);
+  throw new HttpError("A IA não respondeu. Tente novamente.", 502);
+}
+async function actionAgentTest(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { agent, messages } = parse(AgentChatIn, raw);
+  const a = agent as AgentConfig;
+  try {
+    const stream = await streamResponse({
+      model: AGENT_MODEL, reasoning: { effort: "low" },
+      instructions: agentSystemPrompt(a, TEST_VARS, false),
+      input: messages.slice(-a.settings.history_max).map((m) => ({ role: m.role, content: m.content })),
+    });
+    let text = "";
+    for await (const event of stream) {
+      if (event.type === "response.output_text.delta") text += event.delta;
+      else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou responder a esta mensagem.", 422);
+    }
+    const segments = segmentReply(text, a.settings.segment_limit, a.settings.segment_min);
+    if (!segments.length) throw new HttpError("A IA não devolveu resposta.", 502);
+    return { segments };
+  } catch (e) { aiFail(e); }
+}
+const BUILDER_FIELDS = ["assistant_name", "personality", "welcome_message", "instructions"] as const;
+async function actionAgentBuilder(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { agent, messages } = parse(AgentChatIn, raw);
+  const nullable = { type: ["string", "null"] };
+  try {
+    const stream = await streamResponse({
+      model: AGENT_MODEL, reasoning: { effort: "low" },
+      instructions: [
+        "Você é o Construtor de agentes do CRM da Smart Dent. O administrador descreve, em linguagem natural, como o agente de WhatsApp deve trabalhar e você traduz isso em mudanças nos campos do agente.",
+        "Campos que você pode mudar: assistant_name (nome com que a IA se apresenta), personality (texto curto), welcome_message (pode usar {{LEAD_NAME}}, {{LEAD_COMPANY}}, {{GREETING}}), instructions (prompt principal, em Markdown; pode usar {{lead.nome}}, {{lead.empresa}}, {{lead.cargo}}, {{data_atual}}, {{empresa}}).",
+        "Para cada campo devolva o texto COMPLETO novo, ou null quando não muda. Ao mudar instructions, preserve o que já existe e acrescente ou ajuste só o necessário.",
+        "Nunca invente preços, prazos, produtos ou dados da empresa: se faltar informação, pergunte em reply e devolva null nos campos.",
+        "reply: resposta curta ao administrador, em português do Brasil, dizendo o que você propôs ou o que precisa saber.",
+        "Agente atual (JSON):",
+        JSON.stringify(Object.fromEntries(BUILDER_FIELDS.map((k) => [k, (agent as Record<string, unknown>)[k] ?? ""]))),
+      ].join("\n"),
+      input: messages.map((m) => ({ role: m.role, content: m.content })),
+      text: { format: { type: "json_schema", name: "agent_changes", strict: true, schema: {
+        type: "object", additionalProperties: false, required: ["reply", "changes"],
+        properties: {
+          reply: { type: "string" },
+          changes: { type: "object", additionalProperties: false, required: [...BUILDER_FIELDS], properties: Object.fromEntries(BUILDER_FIELDS.map((k) => [k, nullable])) },
+        },
+      } } },
+    });
+    let text = "";
+    for await (const event of stream) {
+      if (event.type === "response.output_text.delta") text += event.delta;
+      else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou este pedido.", 422);
+    }
+    const out = JSON.parse(text) as { reply: string; changes: Record<string, string | null> };
+    const limits: Record<string, number> = { assistant_name: 120, personality: 2000, welcome_message: 2000, instructions: 20000 };
+    const changes: Record<string, string> = {};
+    for (const k of BUILDER_FIELDS) {
+      const v = out.changes?.[k];
+      if (typeof v === "string" && v.trim() && v.trim() !== String((agent as Record<string, unknown>)[k] ?? "").trim()) changes[k] = v.trim().slice(0, limits[k]);
+    }
+    return { reply: String(out.reply ?? "").trim() || "Pronto.", changes };
+  } catch (e) { aiFail(e); }
 }
 
 async function loadProposal(ctx: Ctx, proposalId: string) {
@@ -941,6 +1096,8 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
+  agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
+  agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,
 };
 
 Deno.serve(async (req) => {
