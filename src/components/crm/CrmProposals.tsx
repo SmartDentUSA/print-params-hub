@@ -253,7 +253,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
             </div>
           </div>
 
-          <div className="min-h-0 space-y-4 p-4 md:overflow-y-auto">
+          <div className="min-h-0 space-y-3 p-4 text-xs md:overflow-y-auto [&_button[role=combobox]]:h-8 [&_button[role=combobox]]:text-xs [&_input]:h-8 [&_input]:px-2 [&_input]:text-xs [&_label]:text-xs [&_legend]:text-xs [&_p]:text-xs [&_textarea]:min-h-[52px] [&_textarea]:text-xs">
             <div className="rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold">Dados para o contrato</p>
@@ -275,8 +275,8 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Escolha os produtos na lista para montar a proposta.</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 text-[11px] text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Nome do produto</th><th className="px-2 py-2 text-left font-medium">Variação</th>
                       <th className="px-2 py-2 font-medium">Preço tabela</th><th className="px-2 py-2 font-medium">Quantidade</th>
@@ -288,15 +288,12 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                       <tr key={l.key} className="border-t align-top">
                         <td className="px-3 py-2">
                           <p className="leading-tight">{l.product}</p>
-                          {l.list_price > l.table_price && <p className="text-xs text-muted-foreground">De {formatBRL(l.list_price)}</p>}
-                          {l.source && <p className="text-[11px] text-muted-foreground">Preço: {l.source}</p>}
-                          {!(l.table_price > 0) && <p className="text-xs font-medium text-destructive">Sem preço — informe o preço de tabela.</p>}
                         </td>
-                        <td className="px-2 py-2 text-xs">{l.variation ? <span className="font-semibold text-primary">{l.variation}</span> : <span className="text-muted-foreground">—</span>}</td>
-                        <td className="px-2 py-2"><Input aria-label={`Preço tabela de ${l.name}`} className="h-8 w-28 text-right" type="number" min={0} step={0.01} value={l.table_price} onChange={(e) => patch(l.key, { table_price: Number(e.target.value) })} /></td>
-                        <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="h-8 w-16 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
+                        <td className="px-2 py-2 text-[11px]">{l.variation ? <span className="font-semibold text-primary">{l.variation}</span> : <span className="text-muted-foreground">—</span>}</td>
+                        <td className="px-2 py-2"><Input aria-label={`Preço tabela de ${l.name}`} className={cn("w-24 text-right", !(l.table_price > 0) && "border-destructive")} title={l.source ? `Preço: ${l.source}` : "Sem preço — informe o preço de tabela"} type="number" min={0} step={0.01} value={l.table_price} onChange={(e) => patch(l.key, { table_price: Number(e.target.value) })} /></td>
+                        <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="w-14 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
                         <td className="px-2 py-2">
-                          <Input aria-label={`Desconto de ${l.name}`} className="h-8 w-20 text-center" type="number" min={0} max={100} step={0.5} value={l.discount_pct} onChange={(e) => patch(l.key, { discount_pct: Number(e.target.value) })} />
+                          <Input aria-label={`Desconto de ${l.name}`} className="w-16 text-center" type="number" min={0} max={100} step={0.5} value={l.discount_pct} onChange={(e) => patch(l.key, { discount_pct: Number(e.target.value) })} />
                           {l.discount_pct > 0 && l.discount_pct <= 100 && <p className="mt-0.5 text-center text-[10px] text-muted-foreground">{formatBRL(l.unit_price)} un.</p>}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right font-medium">{formatBRL(l.quantity * money(l.unit_price))}</td>
@@ -326,7 +323,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                   <div><Label htmlFor="crm-ps-term">Prazo para a 1ª parcela (dias)</Label><Input id="crm-ps-term" type="number" min={0} max={365} value={ps.first_term_days} onChange={(e) => setPs((v) => ({ ...v, first_term_days: e.target.value }))} /></div>
                   <div><Label htmlFor="crm-ps-interval">Intervalo entre as parcelas (dias)</Label><Input id="crm-ps-interval" type="number" min={0} max={365} value={ps.interval_days} onChange={(e) => setPs((v) => ({ ...v, interval_days: e.target.value }))} /></div>
                   <div><Label htmlFor="crm-ps-due">Dia de vencimento</Label><Input id="crm-ps-due" type="number" min={1} max={31} value={ps.due_day} onChange={(e) => setPs((v) => ({ ...v, due_day: e.target.value }))} /></div>
-                  <div className="flex items-end justify-end sm:col-span-3"><Button type="button" size="sm" variant="ghost" onClick={() => setPs({ ...EMPTY_PS })}>Limpar pagamento de P&amp;S</Button></div>
+                  <div className="flex items-end justify-end sm:col-span-3"><Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPs({ ...EMPTY_PS })}>Limpar pagamento de P&amp;S</Button></div>
                 </div>
               </fieldset>
               <fieldset className="rounded-lg border p-3 sm:col-span-2">
@@ -342,7 +339,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                   <div><Label htmlFor="crm-mrr-first">Data 1ª parcela</Label><Input id="crm-mrr-first" type="date" value={mrr.first_date} onChange={(e) => setMrr((m) => ({ ...m, first_date: e.target.value }))} /></div>
                   <div><Label htmlFor="crm-mrr-due">Dia de vencimento</Label><Input id="crm-mrr-due" type="number" min={1} max={31} value={mrr.due_day} onChange={(e) => setMrr((m) => ({ ...m, due_day: e.target.value }))} /></div>
                   <div className="sm:col-span-4"><Label htmlFor="crm-mrr-comment">Comentário da forma de pagamento MRR</Label><Textarea id="crm-mrr-comment" rows={2} maxLength={1000} value={mrr.comment} onChange={(e) => setMrr((m) => ({ ...m, comment: e.target.value }))} /></div>
-                  <div className="flex justify-end sm:col-span-4"><Button type="button" size="sm" variant="ghost" onClick={() => setMrr({ ...EMPTY_MRR })}>Limpar pagamento de MRR</Button></div>
+                  <div className="flex justify-end sm:col-span-4"><Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setMrr({ ...EMPTY_MRR })}>Limpar pagamento de MRR</Button></div>
                 </div>
               </fieldset>
               <div className="sm:col-span-2">
