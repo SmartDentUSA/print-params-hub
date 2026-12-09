@@ -56,7 +56,9 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
   const found = useMemo(() => {
     const q = search.trim().toLowerCase();
     const all = catalog.data?.products ?? [];
-    return q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all;
+    const hit = q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all;
+    // Itens com preço primeiro; os sem preço no cadastro ficam ao final (o vendedor digita o valor).
+    return [...hit].sort((a, b) => Number(b.unit_price > 0) - Number(a.unit_price > 0));
   }, [catalog.data, search]);
 
   const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
@@ -98,12 +100,12 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
-      <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>Gerar proposta</DialogTitle>
           <DialogDescription>{catalog.data?.source ?? "Carregando preços…"}</DialogDescription>
         </DialogHeader>
-        <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto md:grid-cols-[320px_1fr] md:overflow-hidden">
+        <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto md:grid-cols-[440px_1fr] md:overflow-hidden">
           <div className="flex min-h-0 flex-col border-b p-4 md:border-b-0 md:border-r">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -114,20 +116,23 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               {catalog.isError && <p className="p-3 text-sm text-destructive">{(catalog.error as Error).message}</p>}
               {catalog.data && found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
               {catalog.data && found.length > 0 && <p className="px-2 pb-1 text-xs text-muted-foreground">{found.length} {found.length === 1 ? "item" : "itens"}</p>}
-              <ul className="space-y-1">
+              <ul className="divide-y">
                 {found.map((p) => (
                   <li key={p.key}>
                     <button type="button" onClick={() => add(p)} aria-label={`Adicionar ${p.name}`}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted">
+                      className="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-muted">
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{p.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{[p.category, p.sku ? `SKU ${p.sku}` : null].filter(Boolean).join(" · ")}</span>
+                        <span className="block break-words text-xs leading-snug">{p.product ?? p.name}</span>
+                        {p.variation && <span className="mt-0.5 inline-block rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary">{p.variation}</span>}
+                        <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{[p.sku ? `SKU ${p.sku}` : null, p.category].filter(Boolean).join(" · ")}</span>
                       </span>
-                      <span className="shrink-0 text-right text-xs">
-                        {p.list_price > p.unit_price && <span className="block text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
-                        <span className="block font-medium">{p.unit_price > 0 ? formatBRL(p.unit_price) : "Sem preço"}</span>
+                      <span className="shrink-0 whitespace-nowrap text-right text-xs">
+                        {p.list_price > p.unit_price && <span className="block text-[10px] text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
+                        {p.unit_price > 0
+                          ? <span className="block font-semibold">{formatBRL(p.unit_price)}</span>
+                          : <span className="block text-[10px] text-muted-foreground">Sem preço</span>}
                       </span>
-                      <Plus className="h-4 w-4 shrink-0 text-primary" />
+                      <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                     </button>
                   </li>
                 ))}
