@@ -123,6 +123,7 @@ export function CrmDashboard() {
   const openTotal = Math.max(1, d.open.count);
   const mt = d.activities;
   const ck = d.period.cycle_kinds;
+  const kinds = d.period.kind_metrics;
   const days = (n: number | null | undefined) => (n == null ? "—" : `${Number(n).toLocaleString("pt-BR")} dias`);
   const createdTotal = Math.max(1, d.period.created.count);
   const maxSeller = Math.max(1, ...d.sellers.map((s) => s.revenue));
@@ -155,9 +156,33 @@ export function CrmDashboard() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Kpi label="Receita fechada" value={formatBRL(won.value)} icon={Receipt}><Delta current={won.value} previous={prev.won.value} /></Kpi>
+        <section aria-label="Receita fechada" className="rounded-xl border bg-card p-4">
+          <div className="flex items-center justify-between gap-2"><h3 className="text-xs text-muted-foreground">Receita fechada</h3><Receipt className="h-4 w-4 text-primary" /></div>
+          <p className="mt-2 text-2xl font-bold">{formatBRL(won.value)}</p>
+          <Delta current={won.value} previous={prev.won.value} />
+          {kinds && <dl className="mt-3 divide-y border-t">
+            {([{ label: "Receita de equipamentos", metric: kinds.equipment }, { label: "Receita de insumos", metric: kinds.supplies }] as const).map(({ label, metric }) => (
+              <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-2 py-2">
+                <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-semibold tabular-nums">{formatBRL(metric.revenue)}</dd>
+              </div>
+            ))}
+            {(kinds.other.won > 0 || kinds.other.lost > 0) && <div className="flex flex-wrap justify-between gap-2 pt-2 text-[11px] text-muted-foreground"><dt>Outros / sem itens classificados</dt><dd>{formatBRL(kinds.other.revenue)}</dd></div>}
+          </dl>}
+        </section>
         <Kpi label="Negócios ganhos" value={int(won.count)} icon={BadgeCheck}><Delta current={won.count} previous={prev.won.count} /></Kpi>
-        <Kpi label="Taxa de conversão" value={pct(conversionRate(won.count, lost.count))} hint="ganhos ÷ encerrados" icon={Target} />
+        <section aria-label="Taxa de conversão" className="rounded-xl border bg-card p-4">
+          <div className="flex items-center justify-between gap-2"><h3 className="text-xs text-muted-foreground">Taxa de conversão</h3><Target className="h-4 w-4 text-primary" /></div>
+          <p className="mt-2 text-2xl font-bold">{pct(conversionRate(won.count, lost.count))}</p>
+          <p className="mt-1 text-xs text-muted-foreground">ganhos ÷ encerrados</p>
+          {kinds && <dl className="mt-3 divide-y border-t">
+            {([{ label: "Equipamentos", metric: kinds.equipment }, { label: "Insumos", metric: kinds.supplies }] as const).map(({ label, metric }) => (
+              <div key={label} className="flex items-start justify-between gap-2 py-2">
+                <dt className="text-xs text-muted-foreground">{label}<span className="mt-0.5 block text-[11px]">{int(metric.won)} ganhos · {int(metric.lost)} perdidos</span></dt>
+                <dd className="text-sm font-semibold tabular-nums">{pct(conversionRate(metric.won, metric.lost))}</dd>
+              </div>
+            ))}
+          </dl>}
+        </section>
         <Kpi label="Ticket médio" value={formatBRL(ticket)} hint="por negócio ganho" icon={Wallet}><Delta current={ticket} previous={prevTicket} /></Kpi>
         {ck ? (
           <section aria-label="Ciclo de venda" className="rounded-xl border bg-card p-4">
@@ -187,6 +212,7 @@ export function CrmDashboard() {
         <Kpi label="Propostas emitidas" value={int(d.proposals.count)} hint={formatBRL(d.proposals.value)} icon={FileText} />
       </div>
 
+      {kinds && <p className="text-xs text-muted-foreground">Classificação pelos itens do negócio, igual ao ciclo de venda. Negócios com equipamentos e insumos contam uma vez, em Equipamentos; demais produtos e negócios sem itens ficam em Outros.</p>}
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel eyebrow="Vendas no período">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -30,3 +30,8 @@ describe("CRM — formatação", () => {
     assert.equal(deltaPct(10, 0), null);
   });
 });
+
+test("conversão separada: equipamentos 2 ganhos/2 perdas = 50%; insumos 3 ganhos/1 perda = 75%", () => {
+  assert.equal(conversionRate(2, 2), 50);
+  assert.equal(conversionRate(3, 1), 75);
+});

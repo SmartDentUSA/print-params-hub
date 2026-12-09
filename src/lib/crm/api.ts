@@ -123,8 +123,9 @@ export const CRM_FILES_BUCKET = "crm-deal-files";
 export const DASHBOARD_PERIODS = { month: "Este mês", last_month: "Mês passado", "7": "Últimos 7 dias", "30": "Últimos 30 dias", "90": "Últimos 90 dias", year: "Este ano" } as const;
 export type DashboardPeriod = keyof typeof DASHBOARD_PERIODS;
 type CountValue = { count: number; value: number };
+export type CrmKindMetric = { won: number; lost: number; revenue: number };
 export type CrmDashboard = {
-  period: { won: CountValue; lost: CountValue; created: { count: number }; cycle_days: number | null; cycle_kinds?: { equipment: { days: number | null; count: number }; supplies: { days: number | null; count: number }; other: number } };
+  period: { kind_metrics?: { equipment: CrmKindMetric; supplies: CrmKindMetric; other: CrmKindMetric }; won: CountValue; lost: CountValue; created: { count: number }; cycle_days: number | null; cycle_kinds?: { equipment: { days: number | null; count: number }; supplies: { days: number | null; count: number }; other: number } };
   previous: { won: CountValue; lost: CountValue; created: { count: number } };
   open: { count: number; value: number; stages: Array<{ stage_id: string | null; count: number; value: number; avg_days: number | null }> };
   series: Array<{ bucket: string; revenue: number; won: number; created: number }>;

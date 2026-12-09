@@ -61,3 +61,5 @@
 - [x] CRM Agentes: "Adicionar agente" (nome + instância) cria uma configuração nova por agente; seletor para trocar de agente no cabeçalho.
 - [x] CRM: aba Vendedores (só administrador) habilita quem entra no CRM e abre o funil e o dashboard de cada um; acesso negado no servidor a quem não está habilitado. Começam habilitados os 10 com negócios em aberto (aguarda confirmação do usuário).
 - [x] Equipe: seletor "Habilitar CRM" no card de cada membro (mesmo campo da aba Vendedores do CRM).
+
+- [x] CRM Dashboard: conversão e receita fechada separadas em Equipamentos/Insumos, mantendo totais e Outros sem duplicar negócios mistos.
