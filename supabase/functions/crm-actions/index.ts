@@ -528,7 +528,8 @@ async function actionToggle(ctx: Ctx, raw: unknown) {
 async function actionActivityDelete(ctx: Ctx, raw: unknown) {
   const input = parse(ActivityIdIn, raw);
   const hit = await loadActivity(ctx, input.activity_id);
-  if (!hit) throw new HttpError("Atividade não encontrada.", 404);
+  // Excluir é idempotente: clique repetido ou lista desatualizada não vira erro (mesma resposta para inexistente e sem acesso).
+  if (!hit) return { ok: true, already_gone: true };
   await sb.from("crm_activities").delete().eq("id", hit.activity.id);
   return { ok: true };
 }

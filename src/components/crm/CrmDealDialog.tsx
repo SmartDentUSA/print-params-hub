@@ -123,7 +123,9 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   });
   const toggle = useMutation({
     mutationFn: (v: { id: string; done: boolean }) => crmCall("toggle_activity", { activity_id: v.id, done: v.done }),
-    onSuccess: () => refresh(dealId!), onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => refresh(dealId!),
+    // Atividade que já não existe (excluída em outra aba ou por clique repetido): a lista é recarregada.
+    onError: (e: Error) => { if ((e as { status?: number }).status === 404) { refresh(dealId!); toast.info("Esta atividade já tinha sido excluída. A lista foi atualizada."); } else toast.error(e.message); },
   });
   const removeActivity = useMutation({
     mutationFn: (id: string) => crmCall("delete_activity", { activity_id: id }),
@@ -171,7 +173,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
         </a>
       )}
       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">{ACTIVITY_LABEL[a.kind]}</span>
-      <button type="button" aria-label={`Excluir ${a.title}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => removeActivity.mutate(a.id)}>
+      <button type="button" aria-label={`Excluir ${a.title}`} className="rounded p-1 text-destructive hover:bg-destructive/10" disabled={removeActivity.isPending} onClick={() => removeActivity.mutate(a.id)}>
         <Trash2 className="h-3.5 w-3.5" />
       </button>
     </li>
