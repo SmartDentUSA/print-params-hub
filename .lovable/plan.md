@@ -24,11 +24,12 @@ Sem contato | C1 | C2 | C3 | SDR/Nutrição | Apresentação/Visita | Proposta |
 - Conversa: painel lateral com o histórico de WhatsApp do lead e campo de resposta, pelo número do próprio vendedor.
 - Janela do negócio, com navegação "1 de N":
   - lateral: nome, etapa, Ligar, Abrir conversa, Enviar e-mail, Agendar reunião, Ganho, Perdido (com motivo), responsável, Resumo da IA (dossiê já existente) e resumo do lead;
-  - Histórico: linha do tempo do negócio e do lead;
+  - Histórico: a mesma timeline completa do lead que existe hoje no Público / Lista (formulários, CRM, loja, WhatsApp, e-mails, cursos, navegação), somada aos eventos do próprio negócio (mudança de etapa, notas, atividades, reuniões);
   - Atividades: lista de tarefas com marcar como concluída;
   - Agendamentos: reuniões marcadas;
   - Arquivos: anexos do negócio;
   - Informações do Contato: dados da pessoa/organização e campos personalizados já existentes na base de leads;
+  - Ficha do lead: praticamente tudo que o Público / Lista mostra hoje (histórico, análise cognitiva, oportunidades, fluxo, ações, CS, ERP, financeiro, dossiê e equipamentos), reaproveitando a ficha atual sem redesenhá-la;
   - Informações do Negócio: número, valor, data de criação e a trilha de etapas clicável.
 - Visual: mesma disposição das telas de referência, nas cores e fontes do padrão da marca (marinho, laranja só como acento).
 
@@ -39,6 +40,7 @@ Sem contato | C1 | C2 | C3 | SDR/Nutrição | Apresentação/Visita | Proposta |
 - Enquanto o PipeRun continuar em uso, toda ação feita aqui (mudar etapa, ganho, perdido, nota, atividade) é gravada também no PipeRun. Sem isso, a sincronização que roda a cada 30 minutos desfaria a alteração.
 - Etapas com trava no PipeRun são respeitadas: C1, C2, SDR/Nutrição e Apresentação/Visita não permitem ganhar/perder; C3 só permite perder.
 - Excluir negócio: fica só para administrador.
+- A ficha e a timeline do lead só abrem para o vendedor quando ele é o responsável por um negócio daquele lead; a lista geral do Público / Lista continua só para administrador.
 
 ## Passos de construção
 1. Identificar o responsável de forma confiável: hoje quase todos os negócios abertos de Vendas têm o responsável só pelo nome (o código do responsável está vazio em cerca de 3.800 negócios). Preencher o código a partir do histórico do PipeRun e fazer a sincronização gravá-lo sempre, mantendo a guarda anti-regressão.
@@ -59,6 +61,7 @@ Sem contato | C1 | C2 | C3 | SDR/Nutrição | Apresentação/Visita | Proposta |
 - Nova função `fn_current_team_member()` (security definer, e-mail confirmado ↔ `team_members.email`, `ativo`), revogada de `anon`; RPCs `fn_crm_board(p_pipeline, p_owner)`, `fn_crm_deal_detail(p_deal)`, `fn_crm_conversation(p_deal)` com filtro `owner_id = piperun_owner_id` do chamador ou `is_admin`; sempre `merged_into IS NULL`.
 - Novas tabelas: `crm_pipeline_stages`, `crm_activities`, `crm_notes`, `crm_deal_files` (bucket privado), todas com GRANT + RLS (service role e leitura via RPC).
 - Edge function `crm-actions` (JWT validado em código, Zod): usa `moveDealToStage`, `addDealNote`, `createLiveScheduledActivity` e os helpers `piperunPut`; envio de WhatsApp reaproveita `smart-ops-wa-send`/Zernio com checagem de posse e da janela de 24 h.
+- Ficha/timeline: reutilizar `LeadDetailPanel` como está (sem editar o arquivo), dentro da janela do negócio; ele lê `smart-ops-leads-api?action=detail`. Primeiro passo da construção: conferir como essa função autentica hoje e fazê-la aceitar a sessão do vendedor apenas para leads com negócio dele (admin inalterado). As consultas diretas do painel (ex.: `lead_page_views`) passam por RPC com a mesma checagem.
 - Frontend: `src/pages/CrmFunil.tsx`, componentes em `src/components/crm/` com `@dnd-kit` (já instalado), `useQuery`/`useMutation`; item `so-crm` em `systemMenu.ts` e caso no `AdminViewSecure`; rota `/crm` para vendedor sem papel admin. `LeadDetailPanel.tsx` não é alterado.
 - Etapas: vínculo por funil + nome normalizado, pois o mesmo id aparece com nomes diferentes no espelho.
 
