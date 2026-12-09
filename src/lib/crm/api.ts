@@ -54,12 +54,12 @@ export type CrmActivity = {
   id: string; deal_id: string; kind: ActivityKind; title: string; due_at: string | null; done_at: string | null;
   meeting_url: string | null; assigned_name: string | null; created_by_name: string | null; created_at: string;
 };
-export type CrmNote = { id: string; body: string; created_by_name: string | null; created_at: string; piperun_synced: boolean };
+export type CrmNote = { id: string; body: string; created_by_name: string | null; created_at: string; piperun_synced: boolean; audio?: CrmMedia | null };
 export type CrmFile = { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; created_by_name: string | null; created_at: string; storage_path: string };
 export type CrmEvent = { id: string; event_type: string; event_timestamp: string; event_data: Record<string, any> | null };
 
 export type CrmMedia = {
-  id: string; media_type: "audio" | "image"; direction: "inbound" | "outbound" | null; sender_name: string | null; instance_name: string | null;
+  id: string; media_type: "audio" | "image"; direction: "inbound" | "outbound" | "note" | null; sender_name: string | null; instance_name: string | null;
   message_at: string; duration_seconds: number | null; transcript: string | null; status: "stored" | "expired"; expires_at: string;
 };
 

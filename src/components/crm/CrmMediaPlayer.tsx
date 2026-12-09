@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { crmCall, type CrmMedia } from "@/lib/crm/api";
 
-/** Botão que busca um link temporário e toca o áudio (ou mostra a imagem) guardado do WhatsApp. */
+/** Botão que busca um link temporário e toca o áudio (ou mostra a imagem) guardado: WhatsApp ou nota por voz. */
 export function CrmMediaPlayer({ dealId, media }: { dealId: string; media: CrmMedia }) {
   const [url, setUrl] = useState<string | null>(null);
   const audio = media.media_type === "audio";
@@ -20,7 +20,7 @@ export function CrmMediaPlayer({ dealId, media }: { dealId: string; media: CrmMe
   if (url) {
     return audio
       // Se o link temporário vencer, o botão volta para gerar outro.
-      ? <audio className="mt-1.5 h-9 w-full max-w-sm" controls autoPlay src={url} onError={() => setUrl(null)} aria-label="Áudio do WhatsApp" />
+      ? <audio className="mt-1.5 h-9 w-full max-w-sm" controls autoPlay src={url} onError={() => setUrl(null)} aria-label={media.direction === "note" ? "Áudio da nota" : "Áudio do WhatsApp"} />
       : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Imagem recebida pelo WhatsApp" className="mt-1.5 max-h-56 rounded-md border" onError={() => setUrl(null)} /></a>;
   }
   return (

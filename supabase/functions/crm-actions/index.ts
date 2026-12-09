@@ -19,7 +19,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
-import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
+import { GatewayError, streamResponse, transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1.22";
+import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./voice-note.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "../_shared/crm-agents.ts";
@@ -167,6 +168,7 @@ const DealIn = z.object({ deal_id: uuid });
 const MoveIn = z.object({ deal_id: uuid, stage_id: uuid });
 const CloseIn = z.object({ deal_id: uuid, outcome: z.enum(["won", "lost"]), lost_reason_id: z.number().int().optional().nullable(), lost_reason_name: z.string().max(200).optional().nullable(), comment: z.string().max(2000).optional().nullable() });
 const NoteIn = z.object({ deal_id: uuid, body: z.string().trim().min(1).max(5000) });
+const VoiceNoteIn = z.object({ deal_id: uuid, audio_base64: z.string().min(100).max(VOICE_NOTE_MAX_BASE64), mime_type: z.string().trim().min(5).max(80), duration_seconds: z.number().int().min(1).max(600) });
 const ActivityIn = z.object({
   deal_id: uuid, kind: z.enum(ACTIVITY_KINDS), title: z.string().trim().min(1).max(300),
   due_at: z.string().datetime().optional().nullable(), done: z.boolean().optional(), assigned_team_member_id: uuid.optional().nullable(),
@@ -394,8 +396,17 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
   const mediaLeadIds = await leadIdsOf(deal);
   const media = mediaLeadIds.length
     ? await sb.from("wa_media_files").select("id, media_type, direction, sender_name, instance_name, message_at, duration_seconds, transcript, status, expires_at")
-      .in("lead_id", mediaLeadIds).in("status", ["stored", "expired"]).order("message_at", { ascending: false }).limit(200).then((r) => r.data ?? [])
+      .in("lead_id", mediaLeadIds).is("note_id", null).in("status", ["stored", "expired"]).order("message_at", { ascending: false }).limit(200).then((r) => r.data ?? [])
     : [];
+  // Notas por voz: o áudio acompanha a própria nota.
+  // deno-lint-ignore no-explicit-any
+  const noteIds = (notes as any[]).map((n) => n.id);
+  if (noteIds.length) {
+    const { data: audios } = await sb.from("wa_media_files").select("id, note_id, media_type, direction, sender_name, instance_name, message_at, duration_seconds, transcript, status, expires_at").in("note_id", noteIds);
+    const byNote = new Map((audios ?? []).map((a) => [a.note_id, a]));
+    // deno-lint-ignore no-explicit-any
+    for (const n of notes as any[]) n.audio = byNote.get(n.id) ?? null;
+  }
   const entity = defaultContractEntity(deal.crm_contract_entity, deal.billing_entity);
   return {
     deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null, contract_entity: entity },
@@ -466,23 +477,71 @@ async function actionClose(ctx: Ctx, raw: unknown) {
   return { ok: true, piperun_synced: sent };
 }
 
+/** Grava a nota no PipeRun (quando há negócio lá), no CRM e na timeline do lead. */
+// deno-lint-ignore no-explicit-any
+async function saveNote(ctx: Ctx, deal: any, body: string, voice?: { seconds: number | null }) {
+  let synced = false;
+  const pid = piperunDealId(deal);
+  if (pid && PIPERUN_KEY) {
+    const head = voice ? " — nota por voz (transcrição)" : "";
+    const res = await addDealNote(PIPERUN_KEY, pid, `<b>${esc(ctx.displayName)}</b> (CRM Smart Dent)${head}<br>${esc(body).replace(/\n/g, "<br>")}`);
+    synced = res.success;
+  }
+  const { data: note, error } = await sb.from("crm_notes").insert({
+    deal_id: deal.id, lead_id: await canonicalLeadId(deal.lead_id), body,
+    created_by: ctx.userId, created_by_name: ctx.displayName, piperun_synced: synced,
+  }).select("*").single();
+  if (error) throw new HttpError("Não foi possível salvar a nota.", 500);
+  await logTimeline(deal, "crm_note_added", note.id, { note: body.slice(0, 1000), ...(voice ? { voice: true, duration_seconds: voice.seconds, transcricao: body.slice(0, 5000) } : {}) }, ctx);
+  return { note, synced };
+}
+
 async function actionNote(ctx: Ctx, raw: unknown) {
   const input = parse(NoteIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
-  let synced = false;
-  const pid = piperunDealId(deal);
-  if (pid && PIPERUN_KEY) {
-    const res = await addDealNote(PIPERUN_KEY, pid, `<b>${esc(ctx.displayName)}</b> (CRM Smart Dent)<br>${esc(input.body).replace(/\n/g, "<br>")}`);
-    synced = res.success;
-  }
-  const { data: note, error } = await sb.from("crm_notes").insert({
-    deal_id: deal.id, lead_id: await canonicalLeadId(deal.lead_id), body: input.body,
-    created_by: ctx.userId, created_by_name: ctx.displayName, piperun_synced: synced,
-  }).select("*").single();
-  if (error) throw new HttpError("Não foi possível salvar a nota.", 500);
-  await logTimeline(deal, "crm_note_added", note.id, { note: input.body.slice(0, 1000) }, ctx);
+  const { note, synced } = await saveNote(ctx, deal, input.body);
   return { ok: true, note, piperun_synced: synced };
+}
+
+/** Nota por voz: o áudio gravado pelo vendedor é transcrito, vira nota e fica guardado por 90 dias como os áudios do WhatsApp. */
+async function actionVoiceNote(ctx: Ctx, raw: unknown) {
+  const input = parse(VoiceNoteIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  let bytes: Uint8Array;
+  try { bytes = Uint8Array.from(atob(input.audio_base64), (c) => c.charCodeAt(0)); } catch (_) { throw new HttpError("Áudio inválido. Grave novamente.", 400); }
+  const problem = voiceNoteProblem({ bytes: bytes.length, seconds: input.duration_seconds, mime: input.mime_type });
+  if (problem) throw new HttpError(problem, 400);
+  const mime = input.mime_type.split(";")[0].trim().toLowerCase();
+  const ext = voiceNoteExtension(mime);
+  let transcript = "";
+  try {
+    const out = await transcribeAudio({ model: "openai/gpt-transcribe", file: new File([bytes.buffer as ArrayBuffer], `nota.${ext}`, { type: mime }), language: "pt" });
+    transcript = String((out as { text?: string }).text ?? "").trim();
+  } catch (e) {
+    console.error("[crm-actions] voice note", String((e as Error).message ?? e));
+    throw new HttpError("Não foi possível transcrever o áudio agora. Tente novamente.", 502);
+  }
+  if (!transcript) throw new HttpError("Não deu para entender o áudio. Grave novamente, mais perto do microfone.", 422);
+  const { note, synced } = await saveNote(ctx, deal, transcript.slice(0, 5000), { seconds: input.duration_seconds });
+
+  // O arquivo é guardado depois da nota: se falhar, a transcrição já está salva.
+  let audioStored = false;
+  const fileId = crypto.randomUUID();
+  const path = `notas/${String(note.created_at).slice(0, 7)}/${fileId}.${ext}`;
+  const up = await sb.storage.from("crm-wa-media").upload(path, bytes, { contentType: mime, upsert: true });
+  if (up.error) console.error("[crm-actions] voice note storage", up.error.message);
+  else {
+    const { error } = await sb.from("wa_media_files").insert({
+      id: fileId, inbox_id: crypto.randomUUID(), note_id: note.id, lead_id: note.lead_id, media_type: "audio", direction: "note",
+      sender_name: ctx.displayName, message_at: note.created_at, expires_at: new Date(new Date(note.created_at).getTime() + 90 * 86_400_000).toISOString(),
+      storage_path: path, mime_type: mime, size_bytes: bytes.length, duration_seconds: input.duration_seconds, transcript, status: "stored", timeline_logged: true,
+    });
+    if (error) { console.error("[crm-actions] voice note file", error.message); await sb.storage.from("crm-wa-media").remove([path]); }
+    else audioStored = true;
+  }
+  return { ok: true, note, piperun_synced: synced, audio_stored: audioStored };
 }
 
 async function createPiperunActivity(deal: any, title: string, startIso: string, durationMin: number, description = "") {
@@ -727,8 +786,13 @@ async function actionMediaUrl(ctx: Ctx, raw: unknown) {
   const deal = await loadDeal(ctx, input.deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
   const ids = await leadIdsOf(deal);
-  const { data: f } = await sb.from("wa_media_files").select("lead_id, status, storage_path").eq("id", input.media_id).maybeSingle();
-  if (!f || !f.lead_id || !ids.includes(f.lead_id)) throw new HttpError("Arquivo não encontrado.", 404);
+  const { data: f } = await sb.from("wa_media_files").select("lead_id, note_id, status, storage_path").eq("id", input.media_id).maybeSingle();
+  if (!f) throw new HttpError("Arquivo não encontrado.", 404);
+  if (f.note_id) {
+    // Áudio de nota por voz: vale o negócio da nota.
+    const { data: n } = await sb.from("crm_notes").select("deal_id").eq("id", f.note_id).maybeSingle();
+    if (n?.deal_id !== deal.id) throw new HttpError("Arquivo não encontrado.", 404);
+  } else if (!f.lead_id || !ids.includes(f.lead_id)) throw new HttpError("Arquivo não encontrado.", 404);
   if (f.status !== "stored" || !f.storage_path) throw new HttpError("Este arquivo já foi apagado (guardamos por 90 dias).", 410);
   const { data, error } = await sb.storage.from("crm-wa-media").createSignedUrl(f.storage_path, 600);
   if (error || !data) throw new HttpError("Arquivo indisponível.", 404);
@@ -1308,7 +1372,7 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
-  add_note: actionNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
+  add_note: actionNote, add_voice_note: actionVoiceNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,

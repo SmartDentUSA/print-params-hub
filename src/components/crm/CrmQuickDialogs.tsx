@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ACTIVITY_KINDS, ACTIVITY_LABEL, crmCall, type ActivityKind } from "@/lib/crm/api";
 import { localInputToIso } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
+import { blobToBase64, CrmVoiceNote, type VoiceClip } from "./CrmVoiceNote";
 
 export type DealRef = { id: string; nome: string };
 
@@ -90,27 +91,38 @@ export function ActivityDialog({ deal, defaultKind = "ligacao", defaultDone = fa
 export function NoteDialog({ deal, onClose }: { deal: DealRef | null; onClose: () => void }) {
   const refresh = useCrmRefresh();
   const [body, setBody] = useState("");
-  useEffect(() => { if (deal) setBody(""); }, [deal?.id]);
+  const [clip, setClip] = useState<VoiceClip | null>(null);
+  useEffect(() => { if (deal) { setBody(""); setClip(null); } }, [deal?.id]);
   const save = useMutation({
-    mutationFn: () => crmCall<{ piperun_synced: boolean }>("add_note", { deal_id: deal!.id, body: body.trim() }),
+    mutationFn: async () => clip
+      ? crmCall<{ piperun_synced: boolean; audio_stored?: boolean }>("add_voice_note", {
+        deal_id: deal!.id, audio_base64: await blobToBase64(clip.blob), mime_type: clip.mime, duration_seconds: clip.seconds,
+      })
+      : crmCall<{ piperun_synced: boolean; audio_stored?: boolean }>("add_note", { deal_id: deal!.id, body: body.trim() }),
     onSuccess: (r) => {
-      if (r.piperun_synced) toast.success("Nota salva"); else toast.warning("Nota salva aqui, mas o PipeRun não confirmou o registro.");
+      const label = clip ? "Nota por voz transcrita e salva" : "Nota salva";
+      if (!r.piperun_synced) toast.warning(`${label} aqui, mas o PipeRun não confirmou o registro.`);
+      else if (clip && r.audio_stored === false) toast.warning("Transcrição salva, mas o áudio não pôde ser guardado.");
+      else toast.success(label);
+      if (clip) URL.revokeObjectURL(clip.url);
       refresh(deal!.id); onClose();
     },
     onError: (e: Error) => toast.error(e.message),
   });
   return (
-    <Dialog open={!!deal} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={!!deal} onOpenChange={(o) => !o && !save.isPending && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Adicionar nota</DialogTitle>
           <DialogDescription>{deal?.nome}</DialogDescription>
         </DialogHeader>
-        <Textarea aria-label="Nota" value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={5000} placeholder="Escreva a nota deste negócio" />
+        {!clip && <Textarea aria-label="Nota" value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={5000} placeholder="Escreva a nota deste negócio ou grave por voz" />}
+        {deal && <CrmVoiceNote key={deal.id} clip={clip} onChange={setClip} disabled={save.isPending} />}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending || !body.trim()}>
-            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar
+          <Button variant="outline" onClick={onClose} disabled={save.isPending}>Cancelar</Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || (!clip && !body.trim())}>
+            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {save.isPending && clip ? "Transcrevendo…" : clip ? "Transcrever e salvar" : "Salvar"}
           </Button>
         </DialogFooter>
       </DialogContent>

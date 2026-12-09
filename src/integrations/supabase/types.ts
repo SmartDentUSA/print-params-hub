@@ -34836,6 +34836,7 @@ export type Database = {
           media_type: string
           message_at: string
           mime_type: string | null
+          note_id: string | null
           sender_name: string | null
           size_bytes: number | null
           status: string
@@ -34861,6 +34862,7 @@ export type Database = {
           media_type: string
           message_at: string
           mime_type?: string | null
+          note_id?: string | null
           sender_name?: string | null
           size_bytes?: number | null
           status?: string
@@ -34885,6 +34887,7 @@ export type Database = {
           media_type?: string
           message_at?: string
           mime_type?: string | null
+          note_id?: string | null
           sender_name?: string | null
           size_bytes?: number | null
           status?: string
@@ -34894,7 +34897,15 @@ export type Database = {
           transcript?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "wa_media_files_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "crm_notes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       wa_message_dedup: {
         Row: {

@@ -1,0 +1,3 @@
+ALTER TABLE public.wa_media_files ADD COLUMN IF NOT EXISTS note_id uuid REFERENCES public.crm_notes(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS wa_media_files_note_id_key ON public.wa_media_files(note_id) WHERE note_id IS NOT NULL;
+COMMENT ON COLUMN public.wa_media_files.note_id IS 'Nota por voz do CRM a que o áudio pertence (inbox_id é só um identificador próprio nesses registros).';

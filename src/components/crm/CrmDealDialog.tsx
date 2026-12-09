@@ -82,7 +82,9 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = [])
     const m = map[e.event_type] ?? { title: e.event_type };
     return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: e.event_type.startsWith("reuniao_") ? "Reunião" : "Manual" };
   });
-  const fromNotes = notes.map<FeedItem>((n) => ({ id: `n-${n.id}`, at: n.created_at, title: "Nota adicionada", detail: n.body, by: n.created_by_name, tag: "Nota" }));
+  const fromNotes = notes.map<FeedItem>((n) => n.audio
+    ? { id: `n-${n.id}`, at: n.created_at, title: `Nota por voz${mediaDuration(n.audio.duration_seconds)}`, detail: `Transcrição: ${n.body}`, by: n.created_by_name, tag: "Nota", media: n.audio }
+    : { id: `n-${n.id}`, at: n.created_at, title: "Nota adicionada", detail: n.body, by: n.created_by_name, tag: "Nota" });
   return [...fromEvents, ...fromNotes, ...fromMedia].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
 
