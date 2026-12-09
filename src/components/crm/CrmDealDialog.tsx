@@ -250,9 +250,9 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
               {/* Conteúdo */}
               <Tabs value={tab} onValueChange={setTab} className="flex min-w-0 flex-1 flex-col">
                 <div className="flex items-center justify-between gap-2 border-b px-4">
-                  <TabsList className="h-12 flex-1 justify-start gap-1 overflow-x-auto bg-transparent p-0">
+                  <TabsList className="h-12 flex-1 justify-start gap-0.5 overflow-x-auto bg-transparent p-0">
                     {[["historico", "Histórico"], ["atividades", "Atividades"], ["agendamentos", "Agendamentos"], ["propostas", `Propostas${d.proposals.length ? ` (${d.proposals.length})` : ""}`], ["arquivos", "Arquivos"], ["contato", "Informações do Contato"], ["negocio", "Informações do Negócio"]].map(([v, l]) => (
-                      <TabsTrigger key={v} value={v} className="rounded-md px-3 text-sm text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">{l}</TabsTrigger>
+                      <TabsTrigger key={v} value={v} className="whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">{l}</TabsTrigger>
                     ))}
                   </TabsList>
                   <div className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
