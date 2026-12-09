@@ -56,7 +56,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
   const found = useMemo(() => {
     const q = search.trim().toLowerCase();
     const all = catalog.data?.products ?? [];
-    return (q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all).slice(0, 80);
+    return q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all;
   }, [catalog.data, search]);
 
   const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
@@ -113,6 +113,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               {catalog.isLoading && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
               {catalog.isError && <p className="p-3 text-sm text-destructive">{(catalog.error as Error).message}</p>}
               {catalog.data && found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
+              {catalog.data && found.length > 0 && <p className="px-2 pb-1 text-xs text-muted-foreground">{found.length} {found.length === 1 ? "item" : "itens"}</p>}
               <ul className="space-y-1">
                 {found.map((p) => (
                   <li key={p.key}>
@@ -124,7 +125,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
                       </span>
                       <span className="shrink-0 text-right text-xs">
                         {p.list_price > p.unit_price && <span className="block text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
-                        <span className="block font-medium">{formatBRL(p.unit_price)}</span>
+                        <span className="block font-medium">{p.unit_price > 0 ? formatBRL(p.unit_price) : "Sem preço"}</span>
                       </span>
                       <Plus className="h-4 w-4 shrink-0 text-primary" />
                     </button>

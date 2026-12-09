@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import ProfessionalQualifications from "@/components/smartops/ProfessionalQualifications";
 import { crmCall, ENTITY_LABEL, type ContractEntity, type CrmDealDetail } from "@/lib/crm/api";
 import { formatDate, formatDocument } from "@/lib/crm/format";
+import { AREA_ATUACAO_OPTIONS, canonicalize, ESPECIALIDADE_OPTIONS, type TaxonomyOption } from "@/lib/dentalTaxonomy";
 import { cn } from "@/lib/utils";
 import { useCrmRefresh } from "./CrmQuickDialogs";
 
@@ -32,6 +34,9 @@ const address = (v: unknown): Address => {
 function toForm(lead: Record<string, any> | null): Form {
   const l = lead ?? {};
   const text = Object.fromEntries(TEXT_KEYS.map((k) => [k, l[k] ?? ""])) as Record<TextKey, string>;
+  // Mesmas listas dos formulários; valor antigo fora da lista é mantido como está.
+  text.area_atuacao = canonicalize(AREA_ATUACAO_OPTIONS, text.area_atuacao);
+  text.especialidade = canonicalize(ESPECIALIDADE_OPTIONS, text.especialidade);
   return {
     ...text, pessoa_endereco: address(l.pessoa_endereco), empresa_endereco: address(l.empresa_endereco),
     prof_qualifications: l.prof_qualifications && typeof l.prof_qualifications === "object" ? l.prof_qualifications : {},
@@ -73,19 +78,71 @@ export function CrmContactTab({ d }: { d: CrmDealDetail }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const field = (key: TextKey, label: string, opts: { placeholder?: string; className?: string } = {}) => (
+  const [searching, setSearching] = useState<"" | "cep-pf" | "cep-pj" | "cnpj">("");
+  // CEP (ViaCEP): preenche rua, bairro, cidade e estado; número e complemento ficam com quem edita.
+  const fillCep = async (which: "pf" | "pj") => {
+    const cep = String(which === "pf" ? form.prof_cep : form.empresa_endereco.postal_code ?? "").replace(/\D/g, "");
+    if (disabled || cep.length !== 8) return;
+    setSearching(which === "pf" ? "cep-pf" : "cep-pj");
+    try {
+      const j = await (await fetch(`https://viacep.com.br/ws/${cep}/json/`)).json();
+      if (j?.erro) { toast.error("CEP não encontrado."); return; }
+      setForm((f) => which === "pf"
+        ? { ...f, prof_city: j.localidade || f.prof_city, prof_state: j.uf || f.prof_state,
+            pessoa_endereco: { ...f.pessoa_endereco, street: j.logradouro || f.pessoa_endereco.street, district: j.bairro || f.pessoa_endereco.district, postal_code: cep } }
+        : { ...f, empresa_cidade: j.localidade || f.empresa_cidade, empresa_uf: j.uf || f.empresa_uf,
+            empresa_endereco: { ...f.empresa_endereco, street: j.logradouro || f.empresa_endereco.street, district: j.bairro || f.empresa_endereco.district } });
+      toast.success("Endereço preenchido pelo CEP");
+    } catch { toast.error("Não foi possível consultar o CEP."); } finally { setSearching(""); }
+  };
+  // CNPJ (Receita Federal): preenche razão social, nome fantasia e endereço da empresa.
+  const fillCnpj = async () => {
+    const cnpj = form.empresa_cnpj.replace(/\D/g, "");
+    if (disabled || cnpj.length !== 14) return;
+    setSearching("cnpj");
+    try {
+      const { company: c } = await crmCall<{ company: Record<string, string | null> }>("cnpj_lookup", { cnpj });
+      setForm((f) => ({
+        ...f, empresa_razao_social: c.razao_social || f.empresa_razao_social, empresa_nome: c.nome_fantasia || f.empresa_nome,
+        empresa_cidade: c.cidade || f.empresa_cidade, empresa_uf: c.uf || f.empresa_uf,
+        empresa_endereco: {
+          street: c.logradouro || f.empresa_endereco.street, number: c.numero || f.empresa_endereco.number, complement: c.complemento || f.empresa_endereco.complement,
+          district: c.bairro || f.empresa_endereco.district, postal_code: c.cep || f.empresa_endereco.postal_code,
+        },
+      }));
+      toast.success("Dados da empresa preenchidos pela Receita Federal");
+    } catch (e) { toast.error((e as Error).message); } finally { setSearching(""); }
+  };
+
+  const field = (key: TextKey, label: string, opts: { placeholder?: string; className?: string; onBlur?: () => void; busy?: boolean } = {}) => (
     <div className={opts.className}>
-      <Label htmlFor={`crm-${key}`}>{label}</Label>
-      <Input id={`crm-${key}`} disabled={disabled} placeholder={opts.placeholder} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+      <Label htmlFor={`crm-${key}`}>{label}{opts.busy && <Loader2 className="ml-1.5 inline h-3 w-3 animate-spin" />}</Label>
+      <Input id={`crm-${key}`} disabled={disabled} placeholder={opts.placeholder} value={form[key]} onBlur={opts.onBlur} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
     </div>
   );
-  const addr = (which: "pessoa_endereco" | "empresa_endereco", key: keyof Address, label: string, className?: string) => (
-    <div className={className}>
-      <Label htmlFor={`crm-${which}-${key}`}>{label}</Label>
-      <Input id={`crm-${which}-${key}`} disabled={disabled} value={form[which][key] ?? ""}
+  const addr = (which: "pessoa_endereco" | "empresa_endereco", key: keyof Address, label: string, onBlur?: () => void, busy?: boolean) => (
+    <div>
+      <Label htmlFor={`crm-${which}-${key}`}>{label}{busy && <Loader2 className="ml-1.5 inline h-3 w-3 animate-spin" />}</Label>
+      <Input id={`crm-${which}-${key}`} disabled={disabled} value={form[which][key] ?? ""} onBlur={onBlur}
         onChange={(e) => setForm((f) => ({ ...f, [which]: { ...f[which], [key]: e.target.value } }))} />
     </div>
   );
+  const choice = (key: "area_atuacao" | "especialidade", label: string, options: TaxonomyOption[]) => {
+    const current = form[key];
+    const legacy = !!current && !options.some((o) => o.value === current);
+    return (
+      <div>
+        <Label htmlFor={`crm-${key}`}>{label}</Label>
+        <Select value={current || undefined} disabled={disabled} onValueChange={(v) => setForm((f) => ({ ...f, [key]: v }))}>
+          <SelectTrigger id={`crm-${key}`}><SelectValue placeholder="Selecione" /></SelectTrigger>
+          <SelectContent>
+            {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+            {legacy && <SelectItem value={current}>{current}</SelectItem>}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  };
   const readOnly = (label: string, value: React.ReactNode) => (
     <div><Label>{label}</Label><p className="flex h-10 items-center rounded-md border bg-muted/40 px-3 text-sm">{value || "—"}</p></div>
   );
@@ -118,7 +175,7 @@ export function CrmContactTab({ d }: { d: CrmDealDetail }) {
       </section>
 
       <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">Cadastro do profissional — os mesmos campos do Portal Profissional.</p>
+        <p className="text-xs text-muted-foreground">Cadastro do profissional — os mesmos campos do Portal Profissional. Ao editar, CEP e CNPJ preenchem o endereço e a empresa sozinhos.</p>
         {editing ? (
           <div className="flex gap-2">
             <Button variant="outline" size="sm" disabled={save.isPending} onClick={() => { setForm(initial); setEditing(false); }}><X className="h-4 w-4" /> Cancelar</Button>
@@ -134,8 +191,8 @@ export function CrmContactTab({ d }: { d: CrmDealDetail }) {
         {readOnly("E-mail", d.lead.email)}
         {readOnly("Telefone", d.lead.telefone_normalized)}
         {field("prof_cro", "CRO")}
-        {field("area_atuacao", "Área de atuação")}
-        {field("especialidade", "Especialidade")}
+        {choice("area_atuacao", "Área de atuação", AREA_ATUACAO_OPTIONS)}
+        {choice("especialidade", "Especialidade", ESPECIALIDADE_OPTIONS)}
         <div className="sm:col-span-2 lg:col-span-3">
           <Label htmlFor="crm-prof_mini_cv">Mini CV</Label>
           <Textarea id="crm-prof_mini_cv" rows={3} disabled={disabled} value={form.prof_mini_cv} onChange={(e) => setForm((f) => ({ ...f, prof_mini_cv: e.target.value }))} />
@@ -144,7 +201,7 @@ export function CrmContactTab({ d }: { d: CrmDealDetail }) {
 
       <Section title="Pessoa física" badge={entity === "pf" ? "Usado no contrato" : undefined} highlight={entity === "pf"}>
         {field("pessoa_cpf", "CPF", { placeholder: "000.000.000-00" })}
-        {field("prof_cep", "CEP", { placeholder: "00000-000" })}
+        {field("prof_cep", "CEP", { placeholder: "00000-000", onBlur: () => fillCep("pf"), busy: searching === "cep-pf" })}
         {addr("pessoa_endereco", "street", "Rua / Avenida")}
         {addr("pessoa_endereco", "number", "Número")}
         {addr("pessoa_endereco", "complement", "Complemento")}
@@ -154,13 +211,13 @@ export function CrmContactTab({ d }: { d: CrmDealDetail }) {
       </Section>
 
       <Section title="Pessoa jurídica" badge={entity === "pj" ? "Usado no contrato" : undefined} highlight={entity === "pj"}>
-        {field("empresa_cnpj", "CNPJ", { placeholder: "00.000.000/0000-00" })}
+        {field("empresa_cnpj", "CNPJ", { placeholder: "00.000.000/0000-00", onBlur: fillCnpj, busy: searching === "cnpj" })}
         {field("empresa_razao_social", "Razão social")}
         {field("empresa_nome", "Nome fantasia")}
         {field("empresa_ie", "Inscrição estadual")}
         {field("empresa_email_nf", "E-mail para nota fiscal")}
         {field("empresa_telefone", "Telefone da empresa")}
-        {addr("empresa_endereco", "postal_code", "CEP")}
+        {addr("empresa_endereco", "postal_code", "CEP", () => fillCep("pj"), searching === "cep-pj")}
         {addr("empresa_endereco", "street", "Rua / Avenida")}
         {addr("empresa_endereco", "number", "Número")}
         {addr("empresa_endereco", "complement", "Complemento")}

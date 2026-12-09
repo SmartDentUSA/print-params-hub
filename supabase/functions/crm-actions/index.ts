@@ -11,6 +11,7 @@ import { addDealNote, moveDealToStage, piperunGet, piperunPost, piperunPut, upda
 import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
 import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
+import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor,
 } from "./rules.ts";
@@ -185,6 +186,7 @@ const ProposalIn = z.object({
   valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: optText(3000),
   price_table_id: uuid.nullable().optional(), price_table_name: optText(200),
 });
+const CnpjIn = z.object({ cnpj: z.string().max(24) });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
 const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
 
@@ -623,57 +625,97 @@ async function actionContractEntity(ctx: Ctx, raw: unknown) {
 }
 
 // ── Proposta ──
+// Tipos do catálogo que são produto comercial (category_config, depoimentos e dados da empresa ficam de fora).
+const COMMERCIAL_TYPES = ["product", "resin", "Resinas", "consumables", "Serviços"];
+// Amostra grátis (100 g das resinas 3.1) não entra em proposta — mesma regra das propostas de distribuidores.
+const isFreeSample = (cat: unknown, sub: unknown, qty: unknown) =>
+  /^\s*3\./.test(String(cat ?? "")) && /^\s*3\.1\b/.test(String(sub ?? "")) && Number(String(qty ?? "").replace(",", ".").replace(/[^\d.]/g, "")) === 100;
+
 async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
   const { deal_id } = parse(DealIn, raw);
   if (!(await loadDeal(ctx, deal_id))) throw new HttpError("Negócio não encontrado.", 404);
-  // Mesma regra da "Tabela vigente" da Agenda; sem tabela vigente, vale o preço de tabela da Loja Oficial.
+  // Lista = catálogo completo com variações. Havendo "Tabela vigente" (mesma regra da Agenda), o preço dela vale para os SKUs que ela traz.
   const { data: rows } = await sb.from("promotional_tables")
     .select("id, name, status, commercial_active, valid_from, valid_until, updated_at, price_table_mode, price_table_distributor_id")
     .eq("commercial_active", true).eq("status", "active");
   const t = (pickCommercialTables((rows ?? []) as any[], Date.now()).current?.row ?? null) as any;
-  const own = !!t && (t.price_table_mode === "exclusive" || t.price_table_mode === "clone");
-  let list: any = null;
-  if (own) {
-    list = (await sb.from("dealer_price_lists").select("id, currency").eq("promotional_table_id", t.id).maybeSingle()).data;
-  } else {
-    let distId: string | null = t?.price_table_distributor_id ?? null;
-    if (!distId) distId = (await sb.from("distributors").select("id").ilike("nome_fantasia", "%Loja Oficial%").limit(1).maybeSingle()).data?.id ?? null;
-    if (distId) {
-      list = (await sb.from("dealer_price_lists").select("id, currency").eq("distributor_id", distId).is("promotional_table_id", null)
-        .order("version", { ascending: false }).limit(1).maybeSingle()).data;
-    }
-  }
   const products: Array<Record<string, unknown>> = [];
+  const promo = new Map<string, { unit: number; list: number }>();
   if (t) {
+    const own = t.price_table_mode === "exclusive" || t.price_table_mode === "clone";
+    let list: any = null;
+    if (own) {
+      list = (await sb.from("dealer_price_lists").select("id").eq("promotional_table_id", t.id).maybeSingle()).data;
+    } else {
+      let distId: string | null = t.price_table_distributor_id ?? null;
+      if (!distId) distId = (await sb.from("distributors").select("id").ilike("nome_fantasia", "%Loja Oficial%").limit(1).maybeSingle()).data?.id ?? null;
+      if (distId) {
+        list = (await sb.from("dealer_price_lists").select("id").eq("distributor_id", distId).is("promotional_table_id", null)
+          .order("version", { ascending: false }).limit(1).maybeSingle()).data;
+      }
+    }
+    if (list) {
+      const { data: items } = await sb.from("dealer_price_items").select("sku, price_base, price_dealer, is_active").eq("price_list_id", list.id).limit(2000);
+      for (const i of items ?? []) {
+        const base = Number(i.price_base) || 0;
+        const unit = own ? (Number(i.price_dealer) || base) : base;
+        if (i.sku && i.is_active !== false && unit > 0) promo.set(String(i.sku).trim(), { unit, list: Math.max(base, unit) });
+      }
+    }
     const { data: secs } = await sb.from("promotional_table_sections").select("id, title, sort_order").eq("promotional_table_id", t.id).order("sort_order");
-    const ids = (secs ?? []).map((s: any) => s.id);
+    const ids = (secs ?? []).map((x: any) => x.id);
     const { data: combo } = ids.length
       ? await sb.from("promotional_table_items").select("id, section_id, name, sku, quantity, market_unit_price, promotional_unit_price, sort_order").in("section_id", ids).order("sort_order")
       : { data: [] as any[] };
-    for (const s of secs ?? []) {
-      for (const i of (combo ?? []).filter((x: any) => x.section_id === (s as any).id)) {
+    for (const sec of secs ?? []) {
+      for (const i of (combo ?? []).filter((x: any) => x.section_id === (sec as any).id)) {
         const unit = Number(i.promotional_unit_price) || 0;
         if (unit <= 0) continue;
-        products.push({ key: `combo:${i.id}`, name: i.name, sku: i.sku ?? null, category: (s as any).title, group: (s as any).title,
+        products.push({ key: `combo:${i.id}`, name: i.name, sku: i.sku ?? null, category: (sec as any).title, group: (sec as any).title,
           list_price: Number(i.market_unit_price) || unit, unit_price: unit, default_qty: Number(i.quantity) || 1 });
       }
     }
   }
-  if (list) {
-    const { data: items } = await sb.from("dealer_price_items")
-      .select("id, name, sku, category, price_base, price_dealer, is_active, sort_order").eq("price_list_id", list.id).order("category").order("name").limit(1000);
-    for (const i of items ?? []) {
-      const base = Number(i.price_base) || 0;
-      const unit = own ? (Number(i.price_dealer) || base) : base;
-      if (i.is_active === false || unit <= 0) continue;
-      products.push({ key: i.id, name: i.name, sku: i.sku ?? null, category: i.category ?? "Outros", group: null, list_price: Math.max(base, unit), unit_price: unit, default_qty: 1 });
+  const [{ data: cat, error: catErr }, { data: vars }] = await Promise.all([
+    sb.from("system_a_catalog").select("id, name, product_category, product_subcategory, price")
+      .eq("active", true).eq("approved", true).in("category", COMMERCIAL_TYPES).order("product_category").order("name").limit(2000),
+    sb.from("catalog_product_variations").select("id, catalog_product_id, presentation_qty, unidade, color, sku, price_brl, sort_order").order("sort_order").limit(5000),
+  ]);
+  if (catErr) throw new HttpError("Não foi possível carregar o catálogo.", 500);
+  const byProduct = new Map<string, any[]>();
+  for (const v of vars ?? []) byProduct.set(v.catalog_product_id, [...(byProduct.get(v.catalog_product_id) ?? []), v]);
+  for (const p of cat ?? []) {
+    const category = p.product_category ?? "Outros";
+    const variations = byProduct.get(p.id) ?? [];
+    if (!variations.length) {
+      const base = Number(p.price) || 0;
+      products.push({ key: p.id, name: p.name, sku: null, category, group: null, list_price: base, unit_price: base, default_qty: 1 });
+      continue;
+    }
+    for (const v of variations) {
+      if (isFreeSample(p.product_category, p.product_subcategory, v.presentation_qty)) continue;
+      const size = [v.presentation_qty, v.unidade].filter(Boolean).join(" ");
+      const label = [size, v.color].filter(Boolean).join(" · ");
+      const base = Number(v.price_brl) || 0;
+      const hit = v.sku ? promo.get(String(v.sku).trim()) : undefined;
+      products.push({ key: v.id, name: label ? `${p.name} — ${label}` : p.name, sku: v.sku ?? null, category, group: null,
+        list_price: hit ? Math.max(hit.list, base) : base, unit_price: hit ? hit.unit : base, default_qty: 1 });
     }
   }
   return {
     table: t ? { id: t.id, name: t.name, valid_until: t.valid_until } : null,
-    source: t ? `Tabela vigente: ${t.name}` : "Preço de tabela (Loja Oficial)",
-    currency: list?.currency ?? "BRL", products,
+    source: t ? `Catálogo completo · preços da tabela vigente: ${t.name}` : "Catálogo completo · preço de tabela",
+    currency: "BRL", products,
   };
+}
+
+async function actionCnpjLookup(_ctx: Ctx, raw: unknown) {
+  const { cnpj } = parse(CnpjIn, raw);
+  if (onlyDigits(cnpj).length !== 14) throw new HttpError("CNPJ inválido: informe os 14 dígitos.", 400);
+  const info = await lookupCnpj(cnpj);
+  if (!info) throw new HttpError("CNPJ não encontrado na Receita Federal.", 404);
+  const { socios: _socios, ...company } = info;
+  return { company };
 }
 
 const brl = (n: unknown) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(n) || 0);
@@ -749,7 +791,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   schedule_meeting: actionMeeting, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
-  proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
+  cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
 };
 
 Deno.serve(async (req) => {
