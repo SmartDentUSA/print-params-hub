@@ -41,6 +41,7 @@ interface TeamMember {
   evo_go_last_check_at: string | null;
   messaging_provider: string | null;
   ativo: boolean;
+  crm_enabled?: boolean | null;
 }
 
 const slugifyName = (s: string) =>
@@ -733,6 +734,18 @@ export function SmartOpsTeam() {
     fetchMembers();
   };
 
+  /** Habilita a pessoa a entrar no CRM (/crm) e ver os próprios negócios; mesmo campo da aba Vendedores do CRM. */
+  const toggleCrm = async (m: TeamMember, enabled: boolean) => {
+    setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, crm_enabled: enabled } : x)));
+    const { error } = await supabase.from("team_members").update({ crm_enabled: enabled } as never).eq("id", m.id);
+    if (error) {
+      setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, crm_enabled: !enabled } : x)));
+      toast({ title: "Não foi possível alterar o acesso ao CRM", description: error.message, variant: "destructive" });
+      return;
+    }
+    toast({ title: enabled ? `${m.nome_completo} agora usa o CRM` : `${m.nome_completo} não entra mais no CRM` });
+  };
+
   const [deleteTarget, setDeleteTarget] = useState<TeamMember | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"todos" | "ativos" | "inativos">("todos");
@@ -1066,6 +1079,7 @@ export function SmartOpsTeam() {
                           <TableHead>WhatsApp</TableHead>
                           <TableHead>Conexão WhatsApp</TableHead>
                           <TableHead>Distribuidor de leads</TableHead>
+                          <TableHead className="w-24">Habilitar CRM</TableHead>
                           <TableHead className="w-20">Ativo</TableHead>
                           <TableHead className="w-32 text-right">Ações</TableHead>
                         </TableRow>
@@ -1080,6 +1094,11 @@ export function SmartOpsTeam() {
                             <TableCell className="font-mono text-xs">{m.whatsapp_number || "—"}</TableCell>
                             <TableCell><ConnectionCell member={m} live={live[m.id]} /></TableCell>
                             <TableCell><LeadRotationCell member={m} /></TableCell>
+                            <TableCell>
+                              <Switch aria-label={`Habilitar CRM para ${m.nome_completo}`} checked={m.ativo && m.crm_enabled === true} disabled={!m.ativo}
+                                title={m.ativo ? "Entra no CRM e vê os próprios negócios" : "Ative o membro para habilitar o CRM"}
+                                onCheckedChange={(v) => toggleCrm(m, v)} />
+                            </TableCell>
                             <TableCell><Switch checked={m.ativo} onCheckedChange={() => toggleAtivo(m)} /></TableCell>
                             <TableCell className="text-right space-x-1">
                               <Button variant="ghost" size="sm" onClick={() => openEdit(m)}>Editar</Button>
