@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -220,6 +220,24 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 }
 
 // ── Ações ──
+/** Quem a tela enxerga: vendedor só a si mesmo; administrador escolhe um vendedor ou todos. */
+async function ownerScope(ctx: Ctx, pickRaw: string | null | undefined) {
+  let all = false, ownerId = ctx.actor.ownerId, ownerName = ctx.actor.name, ownerKey = ctx.tm?.id ?? "all";
+  let sellers: Array<{ id: string; nome: string }> = [];
+  if (ctx.actor.isAdmin) {
+    const { data: tms } = await sb.from("team_members").select("id, nome_completo, piperun_owner_id, role").eq("ativo", true).order("nome_completo");
+    sellers = (tms ?? []).filter((t: any) => /^\d+$/.test(String(t.piperun_owner_id ?? ""))).map((t: any) => ({ id: t.id, nome: t.nome_completo }));
+    const pick = pickRaw ?? "all";
+    if (pick === "all") { all = true; ownerKey = "all"; }
+    else {
+      const t = (tms ?? []).find((x: any) => x.id === pick) as any;
+      if (!t) throw new HttpError("Responsável não encontrado.", 404);
+      ownerId = ownerIdOf(t); ownerName = t.nome_completo; ownerKey = t.id;
+    }
+  }
+  return { all, ownerId, ownerName, ownerKey, sellers };
+}
+
 async function actionBoard(ctx: Ctx, raw: unknown) {
   const input = parse(BoardIn, raw);
   const pipelineId = input.pipeline_id ?? VENDAS;
@@ -229,19 +247,7 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     .select("id, piperun_pipeline_id, piperun_name, display_name").eq("is_active", true).order("position");
   if (pipelinesError) throw new HttpError("Não foi possível carregar a lista de funis.", 500);
 
-  let all = false, ownerId = ctx.actor.ownerId, ownerName = ctx.actor.name, ownerKey = ctx.tm?.id ?? "all";
-  let sellers: Array<{ id: string; nome: string }> = [];
-  if (ctx.actor.isAdmin) {
-    const { data: tms } = await sb.from("team_members").select("id, nome_completo, piperun_owner_id, role").eq("ativo", true).order("nome_completo");
-    sellers = (tms ?? []).filter((t: any) => /^\d+$/.test(String(t.piperun_owner_id ?? ""))).map((t: any) => ({ id: t.id, nome: t.nome_completo }));
-    const pick = input.owner ?? "all";
-    if (pick === "all") { all = true; ownerKey = "all"; }
-    else {
-      const t = (tms ?? []).find((x: any) => x.id === pick) as any;
-      if (!t) throw new HttpError("Responsável não encontrado.", 404);
-      ownerId = ownerIdOf(t); ownerName = t.nome_completo; ownerKey = t.id;
-    }
-  }
+  const { all, ownerId, ownerName, ownerKey, sellers } = await ownerScope(ctx, input.owner);
   const from = input.period_days ? new Date(Date.now() - input.period_days * 86400_000).toISOString() : null;
   const { data: board, error } = await sb.rpc("fn_crm_board", {
     p_pipeline: pipelineId, p_all: all, p_owner_id: ownerId, p_owner_name: ownerName,
@@ -251,6 +257,28 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board,
+  };
+}
+
+const DashboardIn = z.object({ period: z.enum(DASHBOARD_PERIODS).optional(), pipeline_id: z.number().int().optional(), owner: z.string().max(64).optional().nullable() });
+/** Dashboard: resultados (ganhos, perdidos, criados) em todos os funis do responsável; negócios em aberto por etapa no funil escolhido. */
+async function actionDashboard(ctx: Ctx, raw: unknown) {
+  const input = parse(DashboardIn, raw);
+  const pipelineId = input.pipeline_id ?? VENDAS;
+  const { pipeline, stages } = await stagesOf(pipelineId);
+  if (!pipeline) throw new HttpError("Funil não encontrado.", 404);
+  const { data: pipelines } = await sb.from("crm_pipelines").select("id, piperun_pipeline_id, piperun_name, display_name").eq("is_active", true).order("position");
+  const { all, ownerId, ownerName, ownerKey, sellers } = await ownerScope(ctx, input.owner);
+  const period = input.period ?? "month";
+  const range = dashboardRange(period);
+  const { data, error } = await sb.rpc("fn_crm_dashboard", {
+    p_all: all, p_owner_id: ownerId, p_owner_name: ownerName,
+    p_from: range.from, p_to: range.to, p_prev_from: range.prevFrom, p_pipeline: pipelineId, p_bucket: range.bucket,
+  });
+  if (error) throw new HttpError("Não foi possível carregar o dashboard: " + error.message, 500);
+  return {
+    me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
+    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, period, range, dashboard: data,
   };
 }
 
@@ -855,7 +883,7 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
 }
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
-  board: actionBoard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
+  board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,

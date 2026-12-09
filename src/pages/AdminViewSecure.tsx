@@ -59,7 +59,7 @@ const SmartOpsStripePayments = lazy(() => import("@/components/SmartOpsStripePay
 const SmartOpsClassifieds = lazy(() => import("@/components/smartops/SmartOpsClassifieds"));
 const SmartOpsReactivationHub = lazy(() => import("@/components/SmartOpsReactivationHub").then(m => ({ default: m.SmartOpsReactivationHub })));
 const CoursesPage = lazy(() => import("@/components/smartops/CoursesPage"));
-const CrmBoard = lazy(() => import("@/components/crm/CrmBoard"));
+const CrmHome = lazy(() => import("@/components/crm/CrmHome"));
 
 // Um usuário pode ter múltiplos papéis (ex.: "user" + "distribuidor").
 // Escolhe o papel de maior privilégio para definir a navegação inicial.
@@ -356,7 +356,7 @@ export default function AdminViewSecure() {
       case 'settings': return <AdminSettings />;
       // Smart Ops (flattened)
       case 'so-bowtie': return <SmartOpsBowtie key={`bowtie-${refreshKey}`} />;
-      case 'so-crm': return <CrmBoard key={`crm-${refreshKey}`} />;
+      case 'so-crm': return <CrmHome key={`crm-${refreshKey}`} />;
       case 'so-kanban': return <SmartOpsLeadsList key={`leads-${refreshKey}`} />;
       case 'so-equipe': return <SmartOpsTeam key={`equipe-${refreshKey}`} />;
       case 'so-reguas': return <SmartOpsCSRules key={`reguas-${refreshKey}`} />;

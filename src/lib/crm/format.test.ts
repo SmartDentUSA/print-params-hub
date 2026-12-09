@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { discountedPrice, initials, phoneDigits } from "./format.ts";
+import { conversionRate, deltaPct, discountedPrice, initials, phoneDigits } from "./format.ts";
 
 describe("CRM — formatação", () => {
   test("telefone brasileiro sem DDI recebe 55; com DDI fica como está; curto é recusado", () => {
@@ -18,5 +18,15 @@ describe("CRM — formatação", () => {
     assert.equal(discountedPrice(99.9, 15), 84.92);
     assert.equal(discountedPrice(100, 150), 0);
     assert.equal(discountedPrice(100, -5), 100);
+  });
+  test("taxa de conversão é ganhos ÷ encerrados; sem encerrados é zero", () => {
+    assert.equal(conversionRate(3, 9), 25);
+    assert.equal(conversionRate(0, 0), 0);
+    assert.equal(conversionRate(1, 2), 33.3);
+  });
+  test("variação contra o período anterior; sem base de comparação devolve null", () => {
+    assert.equal(deltaPct(150, 100), 50);
+    assert.equal(deltaPct(50, 100), -50);
+    assert.equal(deltaPct(10, 0), null);
   });
 });

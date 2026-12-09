@@ -82,3 +82,28 @@ Deno.test("proposta: desconto da forma de pagamento incide sobre os itens e não
   assertEquals(t.discount, 100);
   assertEquals(t.total, 950);
 });
+
+import { dashboardRange } from "./rules.ts";
+
+Deno.test("dashboard: 'este mês' começa no dia 1 de São Paulo e termina agora, comparando com a mesma duração anterior", () => {
+  const now = new Date("2026-12-09T05:13:00Z"); // 02:13 de 09/12 em São Paulo
+  const r = dashboardRange("month", now);
+  assertEquals(r.from, "2026-12-01T03:00:00.000Z");
+  assertEquals(r.to, now.toISOString());
+  assertEquals(new Date(r.from).getTime() - new Date(r.prevFrom).getTime(), now.getTime() - new Date(r.from).getTime());
+  assertEquals(r.bucket, "day");
+});
+
+Deno.test("dashboard: à noite em São Paulo o mês ainda é o de lá, não o do UTC", () => {
+  const r = dashboardRange("month", new Date("2026-12-01T01:00:00Z")); // 22:00 de 30/11 em São Paulo
+  assertEquals(r.from, "2026-11-01T03:00:00.000Z");
+});
+
+Deno.test("dashboard: mês passado é o mês fechado inteiro; 7 dias inclui hoje; ano agrupa por mês", () => {
+  const now = new Date("2026-12-09T05:13:00Z");
+  const last = dashboardRange("last_month", now);
+  assertEquals([last.from, last.to], ["2026-11-01T03:00:00.000Z", "2026-12-01T03:00:00.000Z"]);
+  assertEquals(dashboardRange("7", now).from, "2026-12-03T03:00:00.000Z");
+  assertEquals(dashboardRange("year", now).bucket, "month");
+  assertEquals(dashboardRange("90", now).bucket, "week");
+});

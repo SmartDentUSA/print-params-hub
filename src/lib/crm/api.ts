@@ -115,3 +115,22 @@ export type CrmMessage = {
 };
 
 export const CRM_FILES_BUCKET = "crm-deal-files";
+
+// ── Dashboard ──
+export const DASHBOARD_PERIODS = { month: "Este mês", last_month: "Mês passado", "7": "Últimos 7 dias", "30": "Últimos 30 dias", "90": "Últimos 90 dias", year: "Este ano" } as const;
+export type DashboardPeriod = keyof typeof DASHBOARD_PERIODS;
+type CountValue = { count: number; value: number };
+export type CrmDashboard = {
+  period: { won: CountValue; lost: CountValue; created: { count: number }; cycle_days: number | null };
+  previous: { won: CountValue; lost: CountValue; created: { count: number } };
+  open: { count: number; value: number; stages: Array<{ stage_id: string | null; count: number; value: number; avg_days: number | null }> };
+  series: Array<{ bucket: string; revenue: number; won: number; created: number }>;
+  loss_reasons: Array<{ reason: string; count: number; value: number }>;
+  origins: Array<{ origin: string; count: number }>;
+  sellers: Array<{ name: string; won: number; revenue: number; lost: number; created: number }>;
+  activities: { overdue: number; today: number; done: number };
+  proposals: CountValue;
+};
+export type CrmDashboardResponse = Pick<CrmBoardResponse, "me" | "pipeline" | "pipelines" | "stages" | "sellers" | "owner"> & {
+  period: DashboardPeriod; range: { from: string; to: string; prevFrom: string; bucket: "day" | "week" | "month" }; dashboard: CrmDashboard;
+};

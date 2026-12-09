@@ -121,3 +121,29 @@ export const CRM_FIRST_PIPELINES = [107400, 109840, 109841] as const;
 export function isCrmFirst(pipelineId: unknown): boolean {
   return (CRM_FIRST_PIPELINES as readonly number[]).includes(Number(pipelineId));
 }
+
+// ── Dashboard ──
+export const DASHBOARD_PERIODS = ["month", "last_month", "7", "30", "90", "year"] as const;
+export type DashboardPeriod = typeof DASHBOARD_PERIODS[number];
+const SP_OFFSET_MS = 3 * 3600_000; // São Paulo = UTC-3, sem horário de verão
+
+/**
+ * Janela do dashboard no calendário de São Paulo: `to` nunca passa de agora, o período de comparação
+ * tem a mesma duração e termina onde o atual começa; o agrupamento do gráfico cresce com a janela.
+ */
+export function dashboardRange(period: DashboardPeriod, now: Date = new Date()) {
+  const sp = new Date(now.getTime() - SP_OFFSET_MS); // relógio de São Paulo lido como UTC
+  const y = sp.getUTCFullYear(), m = sp.getUTCMonth();
+  const spMidnight = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm, dd) + SP_OFFSET_MS);
+  let from: Date, to = now;
+  if (period === "month") from = spMidnight(y, m, 1);
+  else if (period === "last_month") { from = spMidnight(y, m - 1, 1); to = spMidnight(y, m, 1); }
+  else if (period === "year") from = spMidnight(y, 0, 1);
+  else from = spMidnight(y, m, sp.getUTCDate() - (Number(period) - 1));
+  const span = to.getTime() - from.getTime();
+  const days = span / 86400_000;
+  return {
+    from: from.toISOString(), to: to.toISOString(), prevFrom: new Date(from.getTime() - span).toISOString(),
+    bucket: days <= 62 ? "day" as const : days <= 200 ? "week" as const : "month" as const,
+  };
+}

@@ -47,3 +47,16 @@ export function discountedPrice(tablePrice: number, discountPct: number): number
   const pct = Math.min(100, Math.max(0, Number(discountPct) || 0));
   return Math.round((Number(tablePrice) || 0) * (100 - pct)) / 100;
 }
+
+/** Variação em % contra o período anterior; sem base (anterior zerado) devolve null. */
+export function deltaPct(current: number, previous: number): number | null {
+  const prev = Number(previous) || 0;
+  if (prev <= 0) return null;
+  return Math.round(((Number(current) || 0) - prev) / prev * 1000) / 10;
+}
+
+/** Taxa de conversão = ganhos ÷ encerrados (ganhos + perdidos), em %; sem encerrados é 0. */
+export function conversionRate(won: number, lost: number): number {
+  const closed = (Number(won) || 0) + (Number(lost) || 0);
+  return closed > 0 ? Math.round((Number(won) || 0) / closed * 1000) / 10 : 0;
+}

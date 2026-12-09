@@ -1,0 +1,43 @@
+import { lazy, Suspense } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Kanban, LayoutDashboard, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { CrmBoard } from "./CrmBoard";
+
+const CrmDashboard = lazy(() => import("./CrmDashboard"));
+
+const TABS = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "funil", label: "Funil de venda", icon: Kanban },
+] as const;
+
+/** Abas do CRM. A aba fica na URL (`crm_tab`); sem ela abre o funil, para os links de negócio continuarem valendo. */
+export function CrmHome() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("crm_tab") === "dashboard" ? "dashboard" : "funil";
+  const select = (id: string) => setParams((prev) => {
+    const n = new URLSearchParams(prev);
+    if (id === "funil") n.delete("crm_tab"); else n.set("crm_tab", id);
+    n.delete("crm_deal");
+    return n;
+  }, { replace: true });
+
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="Áreas do CRM" className="flex gap-1 border-b">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => select(t.id)}
+            className={cn("-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              tab === t.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            <t.icon className="h-4 w-4" /> {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "dashboard"
+        ? <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}><CrmDashboard /></Suspense>
+        : <CrmBoard />}
+    </div>
+  );
+}
+
+export default CrmHome;

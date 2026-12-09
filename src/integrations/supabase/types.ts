@@ -41127,6 +41127,19 @@ export type Database = {
         }
         Returns: Json
       }
+      fn_crm_dashboard: {
+        Args: {
+          p_all: boolean
+          p_bucket?: string
+          p_from: string
+          p_owner_id: number
+          p_owner_name: string
+          p_pipeline: number
+          p_prev_from: string
+          p_to: string
+        }
+        Returns: Json
+      }
       fn_crm_norm: { Args: { t: string }; Returns: string }
       fn_crm_resolve_stage: {
         Args: { p_pipeline: number; p_stage_id: number; p_stage_name: string }

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { LogOut, Smartphone } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { AuthPage } from "@/components/AuthPage";
-import { CrmBoard } from "@/components/crm/CrmBoard";
+import { CrmHome } from "@/components/crm/CrmHome";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -37,7 +37,7 @@ export default function CrmFunil() {
           <LogOut className="h-4 w-4" /> Sair
         </Button>
       </header>
-      <main className="px-4 py-5 sm:px-6"><CrmBoard /></main>
+      <main className="px-4 py-5 sm:px-6"><CrmHome /></main>
     </div>
   );
 }
