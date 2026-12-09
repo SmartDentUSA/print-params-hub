@@ -48,7 +48,7 @@ Sem contato | C1 | C2 | C3 | SDR/Nutrição | Apresentação/Visita | Proposta |
 3. Etapas do funil em tabela própria (funil, etapa, ordem, cor, travas), carregada do PipeRun, com agrupamento dos nomes antigos na etapa atual (ex.: "Contato Feito", "Etapa 00").
 4. Atividades, notas e arquivos do negócio em tabelas novas, com espelho na timeline do lead.
 5. Função de ações do CRM (mover etapa, ganho/perdido, nota, atividade, reunião): confere sessão e posse do negócio, grava no PipeRun e no sistema, registra na timeline.
-6. Página "Meu funil" (menu Smart Ops → CRM e endereço próprio para o vendedor), com kanban, painel de conversa e janela do negócio.
+6. Página "Meu funil" com kanban, painel de conversa e janela do negócio. No menu lateral, o item "Bowtie" deixa de aparecer e "CRM" entra no lugar dele (primeira posição do Smart Ops); a tela do Bowtie não é apagada, só fica oculta. O vendedor sem perfil de administrador vê apenas o item CRM.
 7. Agendar reunião: nesta fase usa o Google Meet já existente (agenda da empresa) e registra em Agendamentos; a agenda individual entra na Fase 2.
 8. Testes das regras (vendedor não lê nem move negócio de outro; travas de etapa; ganho/perdido) e conferência na tela com um vendedor real.
 
@@ -62,7 +62,7 @@ Sem contato | C1 | C2 | C3 | SDR/Nutrição | Apresentação/Visita | Proposta |
 - Novas tabelas: `crm_pipeline_stages`, `crm_activities`, `crm_notes`, `crm_deal_files` (bucket privado), todas com GRANT + RLS (service role e leitura via RPC).
 - Edge function `crm-actions` (JWT validado em código, Zod): usa `moveDealToStage`, `addDealNote`, `createLiveScheduledActivity` e os helpers `piperunPut`; envio de WhatsApp reaproveita `smart-ops-wa-send`/Zernio com checagem de posse e da janela de 24 h.
 - Ficha/timeline: reutilizar `LeadDetailPanel` como está (sem editar o arquivo), dentro da janela do negócio; ele lê `smart-ops-leads-api?action=detail`. Primeiro passo da construção: conferir como essa função autentica hoje e fazê-la aceitar a sessão do vendedor apenas para leads com negócio dele (admin inalterado). As consultas diretas do painel (ex.: `lead_page_views`) passam por RPC com a mesma checagem.
-- Frontend: `src/pages/CrmFunil.tsx`, componentes em `src/components/crm/` com `@dnd-kit` (já instalado), `useQuery`/`useMutation`; item `so-crm` em `systemMenu.ts` e caso no `AdminViewSecure`; rota `/crm` para vendedor sem papel admin. `LeadDetailPanel.tsx` não é alterado.
+- Frontend: `src/pages/CrmFunil.tsx`, componentes em `src/components/crm/` com `@dnd-kit` (já instalado), `useQuery`/`useMutation`; em `systemMenu.ts` o item `so-bowtie` sai da lista visível e `so-crm` entra na mesma posição (o menu do Copilot acompanha; ajustar `SECTION_SUBTABS` e a seção inicial padrão se hoje for o Bowtie), com caso novo no `AdminViewSecure`; rota `/crm` para vendedor sem papel admin. `LeadDetailPanel.tsx` não é alterado.
 - Etapas: vínculo por funil + nome normalizado, pois o mesmo id aparece com nomes diferentes no espelho.
 
 ## Fases seguintes (já decididas, fora desta entrega)
