@@ -122,6 +122,8 @@ export function CrmDashboard() {
   const lostTotal = Math.max(1, lost.count);
   const openTotal = Math.max(1, d.open.count);
   const mt = d.activities;
+  const ck = d.period.cycle_kinds;
+  const days = (n: number | null | undefined) => (n == null ? "—" : `${Number(n).toLocaleString("pt-BR")} dias`);
   const createdTotal = Math.max(1, d.period.created.count);
   const maxSeller = Math.max(1, ...d.sellers.map((s) => s.revenue));
 
@@ -157,7 +159,28 @@ export function CrmDashboard() {
         <Kpi label="Negócios ganhos" value={int(won.count)} icon={BadgeCheck}><Delta current={won.count} previous={prev.won.count} /></Kpi>
         <Kpi label="Taxa de conversão" value={pct(conversionRate(won.count, lost.count))} hint="ganhos ÷ encerrados" icon={Target} />
         <Kpi label="Ticket médio" value={formatBRL(ticket)} hint="por negócio ganho" icon={Wallet}><Delta current={ticket} previous={prevTicket} /></Kpi>
-        <Kpi label="Ciclo de venda" value={d.period.cycle_days == null ? "—" : `${d.period.cycle_days.toLocaleString("pt-BR")} dias`} hint="criação → ganho" icon={Timer} />
+        {ck ? (
+          <section aria-label="Ciclo de venda" className="rounded-xl border bg-card p-4">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-xs text-muted-foreground">Ciclo de venda</h3>
+              <span className="rounded-md border p-1.5 text-primary"><Timer className="h-3.5 w-3.5" /></span>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-3">
+              {[{ label: "Equipamentos", c: ck.equipment }, { label: "Insumos", c: ck.supplies }].map(({ label, c }) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+                  <dd>
+                    <span className="block text-2xl font-bold tabular-nums tracking-tight">{days(c.days)}</span>
+                    <span className="block text-xs text-muted-foreground">{int(c.count)} {c.count === 1 ? "ganho" : "ganhos"}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-1 text-xs text-muted-foreground">criação → ganho, pelos itens do negócio</p>
+          </section>
+        ) : (
+          <Kpi label="Ciclo de venda" value={days(d.period.cycle_days)} hint="criação → ganho" icon={Timer} />
+        )}
         <Kpi label="Negócios criados" value={int(d.period.created.count)} icon={FilePlus2}><Delta current={d.period.created.count} previous={prev.created.count} /></Kpi>
         <Kpi label="Negócios perdidos" value={int(lost.count)} icon={CircleX}><Delta current={lost.count} previous={prev.lost.count} goodWhenUp={false} /></Kpi>
         <Kpi label="Valor perdido" value={formatBRL(lost.value)} icon={TrendingDown}><Delta current={lost.value} previous={prev.lost.value} goodWhenUp={false} /></Kpi>
