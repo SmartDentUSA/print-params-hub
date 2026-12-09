@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { ClipboardList, ExternalLink, Instagram } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { CrmEvent } from "@/lib/crm/api";
 import { formatDateTime } from "@/lib/crm/format";
 import { BRIEFING_STATUS_LABEL, type MeetingBriefing } from "@/lib/crm/meetingReport";
+import { MeetingSupportBlocks } from "./CrmMeetingSupport";
 
 function Block({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
   return <section className={`rounded-lg border bg-card p-3 ${wide ? "md:col-span-2" : ""}`}><h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4><div className="text-sm">{children}</div></section>;
@@ -51,20 +52,7 @@ function BriefingBody({ b, leadName }: { b: MeetingBriefing; leadName: string })
       <Items title="Reuniões anteriores" items={b.reunioes_anteriores} />
       <Items title="Últimos vendedores" items={b.vendedores_anteriores} />
       <Items title="Anotações relevantes" items={b.anotacoes_relevantes} />
-      {!!b.depoimentos?.length && (
-        <Block title="Depoimentos de clientes da região">
-          <ul className="space-y-1">{b.depoimentos.map((d, k) => (
-            <li key={k}><a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-start gap-1 text-primary underline"><ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />{d.titulo}</a>{(d.cidade || d.uf) && <span className="text-muted-foreground"> · {d.cidade || d.uf}</span>}</li>
-          ))}</ul>
-        </Block>
-      )}
-      {!!b.profissionais?.length && (
-        <Block title="Profissionais cadastrados da região">
-          <ul className="space-y-1">{b.profissionais.map((p, k) => (
-            <li key={k}><a href={p.instagram} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline"><Instagram className="h-3.5 w-3.5" />{p.nome}</a>{(p.cidade || p.uf) && <span className="text-muted-foreground"> · {[p.cidade, p.uf].filter(Boolean).join("/")}</span>}</li>
-          ))}</ul>
-        </Block>
-      )}
+      <MeetingSupportBlocks s={b} />
       <Items title="O que ainda não sabemos" items={b.lacunas} wide />
     </div>
   );

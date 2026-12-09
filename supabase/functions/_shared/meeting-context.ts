@@ -3,6 +3,7 @@
 // (blueprint-meeting-analyzer). Só lê; regras puras exportadas e testadas em meeting-context_test.ts.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { fetchProductDossier, renderDossierForPrompt } from "./product-rag.ts";
+import { EMPTY_SUPPORT, gatherSupport, type MeetingSupport } from "./meeting-support.ts";
 
 const SITE = "https://www.smartdent.com.br";
 const fold = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -88,19 +89,6 @@ export function recentSellers(rows: Array<{ name?: string | null; at?: string | 
   return [...best.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, max).map((x) => ({ nome: x.nome, ultimo_contato: day(x.at) }));
 }
 
-/** Só referências do mesmo lugar: primeiro a mesma cidade, depois o mesmo estado; nunca de outro estado. */
-export function pickLocal<T>(items: T[], city: unknown, uf: unknown, get: (x: T) => { city?: unknown; uf?: unknown }, max = 5): T[] {
-  const c = normCity(city), u = fold(uf);
-  if (!c && !u) return [];
-  const same: T[] = [], state: T[] = [];
-  for (const it of items) {
-    const g = get(it);
-    if (c && normCity(g.city) === c && (!u || !fold(g.uf) || fold(g.uf) === u)) same.push(it);
-    else if (u && fold(g.uf) === u) state.push(it);
-  }
-  return [...same, ...state].slice(0, max);
-}
-
 /** Instagram como endereço clicável; vazio quando o cadastro não tem um usuário válido. */
 export function instagramUrl(v: unknown): string {
   const m = String(v ?? "").trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?].*$/, "");
@@ -117,8 +105,8 @@ export interface MeetingContext {
   meetings: Array<{ data: string; vendedor: string; titulo: string; resumo: string; detalhes: string[]; transcricao: string }>;
   sellers: Array<{ nome: string; ultimo_contato: string }>;
   kol_referrals: string[];
-  testimonials: Array<{ titulo: string; url: string; cidade: string; uf: string }>;
-  professionals: Array<{ nome: string; instagram: string; cidade: string; uf: string; especialidade: string }>;
+  /** Depoimentos, profissionais e clientes a até 30 km da cidade da pessoa, e materiais do produto (anexados pelo servidor). */
+  support: MeetingSupport;
   product_dossier: string;
   sources: Record<string, number>;
 }
@@ -137,8 +125,8 @@ export async function gatherMeetingContext(sb: Sb, i: { leadId: string; crmDealU
   const { data: lead } = await sb.from("lia_attendances").select("*").eq("id", id).is("merged_into", null).maybeSingle();
   // deno-lint-ignore no-explicit-any
   const L = (lead ?? {}) as Record<string, any>;
-  const city = String(L.cidade ?? L.prof_city ?? "").trim(), uf = String(L.uf ?? "").trim();
-  const [deals, proposals, items, forms, pages, light, rich, propEvents, first, notes, acts, orders, courses, products, sdr, reports, kols, tests, profs] = await Promise.all([
+  const city = String(L.prof_city ?? L.cidade ?? "").trim(), uf = String(L.uf ?? "").trim();
+  const [deals, proposals, items, forms, pages, light, rich, propEvents, first, notes, acts, orders, courses, products, sdr, reports, kols] = await Promise.all([
     rows(sb.from("deals").select("id, piperun_deal_id, deal_title, pipeline_name, stage_name, status, owner_name, value, items_text, origin_name, loss_reason, piperun_created_at, closed_at, created_at").eq("lead_id", id).order("piperun_created_at", { ascending: false, nullsFirst: false }).limit(40), "deals"),
     rows(sb.from("crm_proposals").select("number, status, items, totals, created_at, created_by_name, deal_id").eq("lead_id", id).order("created_at", { ascending: false }).limit(15), "proposals"),
     rows(sb.from("deal_items").select("deal_id, product_name, nome_produto, quantity, quantidade, total_value, valor_total, deal_date, data_proposta, vendor_name").eq("lead_id", id).limit(120), "deal_items"),
@@ -156,13 +144,13 @@ export async function gatherMeetingContext(sb: Sb, i: { leadId: string; crmDealU
     rows(sb.from("lead_sdr_interactions").select("sdr_name, interaction_type, notes, outcome, product_interest, competitor_mentioned, contacted_at").eq("lead_id", id).order("contacted_at", { ascending: false }).limit(15), "sdr"),
     rows(sb.from("lead_activity_log").select("event_timestamp, dedupe_hash, event_data").eq("lead_id", id).eq("event_type", "reuniao_analisada").order("event_timestamp", { ascending: false }).limit(8), "reports"),
     rows(sb.from("v_kol_leads_reportable").select("id, nome, prof_display_name, prof_kol_form_ids"), "kols"),
-    uf ? rows(sb.from("v_testimonials_geo").select("title, slug, geo_city, geo_uf, client_name").eq("geo_uf", uf.toUpperCase()).limit(200), "testimonials") : Promise.resolve([]),
-    rows(sb.from("lia_attendances").select("id, prof_display_name, instagram, prof_city, cidade, uf, especialidade").is("merged_into", null).not("prof_display_name", "is", null).not("instagram", "is", null).limit(400), "professionals"),
   ]);
 
   const current = deals.find((d) => (i.crmDealUuid && d.id === i.crmDealUuid) || (i.piperunDealId && String(d.piperun_deal_id) === String(i.piperunDealId)));
   const product = String(current?.items_text || L.produto_interesse || L.produto_interesse_auto || "").trim();
-  const dossier = product ? renderDossierForPrompt(await fetchProductDossier(sb as never, cut(product, 120)), "Produto de interesse") : "";
+  const dossierData = product ? await fetchProductDossier(sb as never, cut(product, 120)) : null;
+  const dossier = dossierData ? renderDossierForPrompt(dossierData, "Produto de interesse") : "";
+  const support = lead ? await gatherSupport(sb, { leadId: id, lead: L, product, productName: dossierData?.name ?? null }).catch((e) => { console.warn("[meeting-context] support", String(e)); return EMPTY_SUPPORT; }) : EMPTY_SUPPORT;
 
   const itemsByDeal = new Map<string, string[]>();
   for (const it of items) {
@@ -203,10 +191,6 @@ export async function gatherMeetingContext(sb: Sb, i: { leadId: string; crmDealU
     return { data: day(d.scheduled_start ?? r.event_timestamp), vendedor: String(d.seller_name ?? ""), titulo: String(d.title ?? "Reunião"), resumo: String(a.resumo ?? ""), detalhes: det, transcricao: idx < 3 ? String(d.notes_text ?? "").slice(0, 20_000) : "" };
   });
 
-  const testimonials = pickLocal(tests, city, uf, (t) => ({ city: t.geo_city, uf: t.geo_uf }), 5).map((t) => ({ titulo: String(t.title), url: `${SITE}/base-conhecimento/E/${t.slug}`, cidade: String(t.geo_city ?? ""), uf: String(t.geo_uf ?? "") }));
-  const professionals = pickLocal(profs.filter((p) => p.id !== id && instagramUrl(p.instagram)), city, uf, (p) => ({ city: p.prof_city ?? p.cidade, uf: p.uf }), 5)
-    .map((p) => ({ nome: String(p.prof_display_name), instagram: instagramUrl(p.instagram), cidade: String(p.prof_city ?? p.cidade ?? "").replace(/\s*\([^)]*\)/g, ""), uf: String(p.uf ?? ""), especialidade: String(p.especialidade ?? "") }));
-
   const ctx: MeetingContext = {
     lead_name: String(L.nome ?? "").trim() || "Cliente", city, uf, product,
     facts: leadFacts(L),
@@ -230,10 +214,10 @@ export async function gatherMeetingContext(sb: Sb, i: { leadId: string; crmDealU
       ...meetings.map((m) => ({ name: m.vendedor, at: m.data })),
     ]),
     kol_referrals: [...new Set(kolReferrals)],
-    testimonials, professionals, product_dossier: dossier,
+    support, product_dossier: dossier,
     sources: {},
   };
-  ctx.sources = { negocios: ctx.deals.length, propostas: ctx.proposals.length, formularios: ctx.forms.length, paginas: ctx.pages.length, eventos: ctx.timeline.length, anotacoes: ctx.notes.length, pedidos_loja: ctx.orders.length, cursos: ctx.courses.length, reunioes: ctx.meetings.length, depoimentos: testimonials.length, profissionais: professionals.length };
+  ctx.sources = { negocios: ctx.deals.length, propostas: ctx.proposals.length, formularios: ctx.forms.length, paginas: ctx.pages.length, eventos: ctx.timeline.length, anotacoes: ctx.notes.length, pedidos_loja: ctx.orders.length, cursos: ctx.courses.length, reunioes: ctx.meetings.length, depoimentos: support.depoimentos.length, profissionais: support.profissionais.length, clientes_regiao: support.clientes.length, materiais: support.materiais.length };
   return ctx;
 }
 
@@ -260,7 +244,8 @@ export function renderMeetingContext(c: MeetingContext, max = 110_000): string {
     sec("Conteúdos e páginas acessadas", c.pages),
     sec("Linha do tempo (mais recente primeiro)", c.timeline),
     c.product_dossier ? `## Ficha do produto de interesse\n${c.product_dossier}` : "## Ficha do produto de interesse\n- não encontrada no catálogo",
-    sec(`Depoimentos de clientes da mesma cidade/estado`, c.testimonials.map((t) => `${t.titulo} · ${t.cidade || t.uf}`), "nenhum depoimento da região"),
+    sec(`Depoimentos de clientes a até 30 km${c.support.base ? ` de ${c.support.base.cidade}/${c.support.base.uf}` : ""}`, c.support.depoimentos.map((t) => `${t.titulo} · ${t.cidade}/${t.uf}`), "nenhum depoimento na região"),
+    sec("Materiais do produto de interesse (títulos; os links são anexados automaticamente)", c.support.materiais.map((m) => `${m.tipo}: ${m.titulo}`), "nenhum material vinculado ao produto"),
     ...c.meetings.filter((m) => m.transcricao).map((m) => `## Transcrição da reunião de ${m.data}\n${m.transcricao}`),
   ];
   return parts.join("\n\n").slice(0, max);

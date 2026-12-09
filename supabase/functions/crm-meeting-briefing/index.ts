@@ -57,7 +57,7 @@ Regras:
 - argumentos: vantagens do produto de interesse para o caso deste cliente, apoiadas na ficha do produto e no histórico. Não cite preço nem especificação que não esteja na ficha.
 - objecoes: objeções prováveis (as já ditas em reuniões/mensagens anteriores primeiro) e como responder a cada uma.
 - perguntas: perguntas de descoberta para o que ainda não se sabe. roteiro: passos curtos para conduzir a reunião. alertas: riscos e cuidados (ex.: negócio perdido antes, outro vendedor já atendeu, pendência aberta).
-- Não escreva links nem perfis de rede social: depoimentos e profissionais da região são anexados automaticamente.
+- Não escreva links, perfis de rede social nem nomes de outros clientes: depoimentos, profissionais, clientes da região (raio de 30 km da cidade do cliente) e materiais do produto são anexados automaticamente.
 - Chame o cliente pelo nome (${c.leadName}) e o vendedor pelo nome (${c.sellerName}). Nunca escreva "lead", "Oraculo SmartDent" nem "conta organizadora".
 - Português do Brasil, frases curtas e objetivas; cada item de lista com até 30 palavras.
 
@@ -115,8 +115,7 @@ async function processRow(sb: Sb, row: Row): Promise<string> {
     const ctx = await gatherMeetingContext(sb as never, { leadId: row.lead_id, crmDealUuid: st.crm_deal_uuid ?? null, piperunDealId: st.deal_id ?? null });
     const sellerName = String(st.seller_name ?? "").trim() || "Vendedor";
     const briefing = await generate(renderMeetingContext(ctx), { leadName: ctx.lead_name, sellerName, when: whenSP(startIso), title: String(base.title) });
-    briefing.depoimentos = ctx.testimonials;
-    briefing.profissionais = ctx.professionals;
+    Object.assign(briefing, { regiao: ctx.support.base, depoimentos: ctx.support.depoimentos, profissionais: ctx.support.profissionais, clientes: ctx.support.clientes, materiais: ctx.support.materiais });
     let notePosted = false;
     if (Number(st.deal_id) && PIPERUN_API_KEY) {
       try { notePosted = (await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), buildBriefingNote(briefing, { lead: ctx.lead_name, seller: sellerName }, whenSP(startIso)))).success; }

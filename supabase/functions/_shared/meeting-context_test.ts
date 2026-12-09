@@ -1,14 +1,8 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { compactTimeline, formEventLine, proposalEventLine, instagramUrl, leadFacts, normCity, pickLocal, recentSellers } from "./meeting-context.ts";
+import { compactTimeline, formEventLine, proposalEventLine, instagramUrl, leadFacts, normCity, recentSellers } from "./meeting-context.ts";
 
 Deno.test("cidade com estado entre parênteses é a mesma cidade", () => {
   assertEquals(normCity("BAURU (SP)"), normCity("Bauru"));
-});
-
-Deno.test("referências só da mesma cidade e depois do mesmo estado, nunca de outro estado", () => {
-  const items = [{ n: "a", c: "Salvador", u: "BA" }, { n: "b", c: "Campinas", u: "SP" }, { n: "c", c: "BAURU (SP)", u: "SP" }];
-  assertEquals(pickLocal(items, "Bauru", "SP", (x) => ({ city: x.c, uf: x.u })).map((x) => x.n), ["c", "b"]);
-  assertEquals(pickLocal(items, "", "", (x) => ({ city: x.c, uf: x.u })), []);
 });
 
 Deno.test("últimos vendedores: mais recente primeiro, sem repetir e sem nomes numéricos", () => {

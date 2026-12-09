@@ -10,7 +10,8 @@ import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { gatherMeetingContext, renderMeetingContext } from "../_shared/meeting-context.ts";
-import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
+import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, normalizeCoverage, normalizeProcedures, PORTFOLIO_CATEGORIES, PROCEDURES, type Analysis, type DriveDoc } from "./rules.ts";
+import type { MeetingSupport } from "../_shared/meeting-support.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -75,9 +76,11 @@ const S = { type: "string" } as const;
 const SA = { type: "array", items: S } as const;
 const SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["resumo", "decisoes", "dores", "desafios", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "conhece_smartdent", "experiencia_digital", "comportamento_lead", "avaliacao_vendedor", "tarefas_sugeridas", "mapa_mental", "panorama_cliente"],
+  required: ["resumo", "decisoes", "dores", "desafios", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "conhece_smartdent", "experiencia_digital", "comportamento_lead", "comportamento_vendedor", "cobertura_portfolio", "procedimentos", "avaliacao_vendedor", "tarefas_sugeridas", "mapa_mental", "panorama_cliente"],
   properties: {
-    resumo: S, decisoes: SA, dores: SA, desafios: SA, objecoes: SA, produtos_citados: SA, comportamento_lead: S,
+    resumo: S, decisoes: SA, dores: SA, desafios: SA, objecoes: SA, produtos_citados: SA, comportamento_lead: S, comportamento_vendedor: S,
+    cobertura_portfolio: { type: "array", items: { type: "object", additionalProperties: false, required: ["categoria", "citou", "produtos", "evidencia"], properties: { categoria: { type: "string", enum: [...PORTFOLIO_CATEGORIES] }, citou: { type: "boolean" }, produtos: SA, evidencia: S } } },
+    procedimentos: { type: "array", items: { type: "object", additionalProperties: false, required: ["procedimento", "situacao", "evidencia"], properties: { procedimento: { type: "string", enum: [...PROCEDURES] }, situacao: { type: "string", enum: ["faz", "nao_faz", "nao_mencionado"] }, evidencia: S } } },
     conhece_smartdent: { type: "object", additionalProperties: false, required: ["nivel", "evidencia"], properties: { nivel: { type: "string", enum: ["ja_e_cliente", "conhece", "nao_conhece", "nao_identificado"] }, evidencia: S } },
     experiencia_digital: { type: "object", additionalProperties: false, required: ["nivel", "evidencia"], properties: { nivel: { type: "string", enum: ["ja_usa", "teve_contato", "sem_contato", "nao_identificado"] }, evidencia: S } },
     tarefas_sugeridas: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "responsavel", "prazo_dias"], properties: { titulo: S, responsavel: { type: "string", enum: ["vendedor", "lead"] }, prazo_dias: { type: "number" } } } },
@@ -94,14 +97,18 @@ async function analyze(text: string, ctx: { leadName: string; sellerName: string
   const prompt = `Você é analista comercial sênior da Smart Dent (odontologia digital). Analise as anotações/transcrição de uma reunião de apresentação.
 Cliente: ${ctx.leadName}. Vendedor: ${ctx.sellerName}. Produto de interesse no CRM: ${ctx.product || "não informado"}.
 Regras:
-- Todos os campos, exceto panorama_cliente, usam SOMENTE o texto da reunião. Não invente fatos, valores, prazos nem nomes. Se algo não aparece, diga "não identificado".
+- Todos os campos, exceto panorama_cliente e procedimentos, usam SOMENTE o texto da reunião. Não invente fatos, valores, prazos nem nomes. Se algo não aparece, diga "não identificado".
 - Perfil comercial = comportamento observável na reunião (como decide, o que prioriza, sensibilidade a preço, domínio técnico). NÃO faça diagnóstico psicológico, de saúde ou de traços de personalidade sensíveis.
 - Não cite preços ou valores comerciais no resumo nem no perfil.
 - decisoes: o que ficou decidido ou combinado na reunião (vazio se nada foi decidido).
 - desafios: dificuldades atuais do lead no consultório/laboratório citadas por ele (ex.: perda de pacientes, dependência de laboratório, retrabalho, prazo, custo). Só o que ele disse.
 - conhece_smartdent: se o lead já é cliente, já conhecia a Smart Dent ou não conhecia; evidencia = trecho ou fato da reunião que mostra isso ("não identificado" se não aparece).
 - experiencia_digital: se o lead já usa odontologia digital (scanner, impressora 3D, CAD), só teve contato ou não teve; evidencia do texto.
-- comportamento_lead: como o lead se comportou na reunião (participação, perguntas, abertura, hesitações), só o observável.
+- comportamento_lead: SOMENTE o comportamento de ${ctx.leadName} na reunião (participação, perguntas, abertura, hesitações), só o observável. Não fale do vendedor aqui.
+- comportamento_vendedor: SOMENTE o comportamento de ${ctx.sellerName} na reunião (escuta, perguntas de descoberta, ritmo, clareza, como reagiu às objeções, se conduziu a um próximo passo), só o observável. Não fale do cliente aqui.
+- cobertura_portfolio: um item para CADA categoria do portfólio (${PORTFOLIO_CATEGORIES.join(", ")}). citou = true só se ${ctx.sellerName} citou na reunião algum produto ou solução daquela categoria; produtos = os nomes citados por ele; evidencia = trecho curto que mostra a citação. Se não citou: citou = false, produtos vazio, evidencia vazia.
+- procedimentos: um item para CADA procedimento (${PROCEDURES.join(", ")}). situacao = "faz" se ${ctx.leadName} faz hoje, "nao_faz" se disse que não faz, "nao_mencionado" se não há informação. Use a reunião e as respostas de formulários do histórico; evidencia = de onde veio (ex.: "disse na reunião que…" ou "formulário de 03/2026"). Nunca suponha pela especialidade.
+- Não escreva links nem nomes de outros clientes: materiais, depoimentos, profissionais e clientes da região são anexados automaticamente.
 - tarefas_sugeridas: tarefas pós-reunião concretas, cada uma com responsavel (vendedor ou lead). prazo_dias = dias após a reunião SOMENTE quando um prazo foi combinado no texto; caso contrário 0.
 - mapa_mental: tema central da reunião e de 4 a 7 ramos (ex.: Perfil do lead, Desafios, Interesse, Objeções, Decisões, Próximos passos), cada ramo com itens curtos de até 8 palavras.
 - Avalie a condução do vendedor (descoberta de necessidades, clareza técnica, tratamento de objeções, fechamento com próximo passo) com nota 0–10.
@@ -126,7 +133,10 @@ ${ctx.history || "sem histórico disponível"}`;
     else if (event.type === "response.refusal.delta") throw new Error("ai_refusal");
   }
   if (!out.trim()) throw new Error("ai_empty_output");
-  return JSON.parse(out) as Analysis;
+  const parsed = JSON.parse(out) as Analysis;
+  parsed.cobertura_portfolio = normalizeCoverage(parsed.cobertura_portfolio);
+  parsed.procedimentos = normalizeProcedures(parsed.procedimentos);
+  return parsed;
 }
 
 type StateRow = { id: string; lead_id: string; event_data: any; source_channel?: string | null; entity_type?: string | null; entity_id?: string | null };
@@ -188,12 +198,17 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
   const leadName = String((lead as any)?.nome ?? "").trim() || "Cliente";
   // Histórico completo do cliente (o mesmo do briefing pré-reunião); a falta dele não impede o relatório.
   let history = "";
-  try { history = renderMeetingContext(await gatherMeetingContext(sb as never, { leadId: row.lead_id, crmDealUuid: st.crm_deal_uuid ?? null, piperunDealId: st.deal_id ?? null, excludeDedupe: analysisDedupe(st) }), 70_000); }
-  catch (e) { console.warn("[blueprint-analyzer] history", String(e)); }
+  let apoio: MeetingSupport | undefined;
+  try {
+    const mc = await gatherMeetingContext(sb as never, { leadId: row.lead_id, crmDealUuid: st.crm_deal_uuid ?? null, piperunDealId: st.deal_id ?? null, excludeDedupe: analysisDedupe(st) });
+    history = renderMeetingContext(mc, 70_000);
+    apoio = mc.support;
+  } catch (e) { console.warn("[blueprint-analyzer] history", String(e)); }
   const analysis = await analyze(text, {
     history, leadName, sellerName: String(st.seller_name ?? "vendedor"),
     product: String((lead as any)?.produto_interesse ?? (lead as any)?.produto_interesse_auto ?? ""),
   });
+  if (apoio) analysis.apoio = apoio;
   const now = new Date().toISOString();
   // Timeline (uma por negócio).
   const { error: insErr } = await sb.from("lead_activity_log").insert({

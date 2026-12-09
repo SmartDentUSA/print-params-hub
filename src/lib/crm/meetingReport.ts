@@ -8,6 +8,10 @@ export type MeetingAnalysis = {
   conhece_smartdent?: { nivel: string; evidencia?: string };
   experiencia_digital?: { nivel: string; evidencia?: string };
   comportamento_lead?: string;
+  comportamento_vendedor?: string;
+  cobertura_portfolio?: Array<{ categoria: string; citou: boolean; produtos: string[]; evidencia?: string }>;
+  procedimentos?: Array<{ procedimento: string; situacao: "faz" | "nao_faz" | "nao_mencionado"; evidencia?: string }>;
+  apoio?: { base?: MeetingSupport["regiao"] } & Omit<MeetingSupport, "regiao">;
   avaliacao_vendedor?: { nota_conducao?: number; pontos_fortes?: string[]; melhorias?: string[]; resumo?: string };
   tarefas_sugeridas?: MeetingTask[];
   mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
@@ -28,9 +32,24 @@ export type MeetingBriefing = {
   interesse_atual?: { produto?: string; contexto?: string; mudanca_de_interesse?: string };
   historico_comercial?: string[]; compras?: string[]; conteudos_e_cursos?: string[]; reunioes_anteriores?: string[]; vendedores_anteriores?: string[]; anotacoes_relevantes?: string[];
   argumentos?: string[]; objecoes?: Array<{ objecao: string; resposta: string }>; perguntas?: string[]; roteiro?: string[]; alertas?: string[]; lacunas?: string[];
-  depoimentos?: Array<{ titulo: string; url: string; cidade?: string; uf?: string }>;
-  profissionais?: Array<{ nome: string; instagram: string; cidade?: string; uf?: string; especialidade?: string }>;
+} & MeetingSupport;
+export type SupportProfessional = { nome: string; cidade?: string; uf?: string; km?: number; especialidade?: string; area_atuacao?: string; instagram?: string; site?: string; youtube?: string; tiktok?: string; linkedin?: string; facebook?: string; whatsapp?: string; mesma_area?: boolean; mesma_solucao?: boolean };
+/** Apoio anexado pelo sistema: região = cidade da pessoa com raio em km. */
+export type MeetingSupport = {
+  regiao?: { cidade: string; uf: string; raio_km: number } | null;
+  depoimentos?: Array<{ titulo: string; url: string; cidade?: string; uf?: string; km?: number }>;
+  profissionais?: SupportProfessional[];
+  clientes?: Array<{ nome: string; cidade?: string; uf?: string; km?: number; especialidade?: string; comprou?: string; mesmo_produto?: boolean }>;
+  materiais?: Array<{ tipo: "video" | "documento" | "ebook" | "artigo"; titulo: string; url: string }>;
 };
+export const PROCEDURE_LABEL: Record<string, string> = { faz: "Faz hoje", nao_faz: "Não faz", nao_mencionado: "Não mencionado" };
+/** Link do WhatsApp com o contato do profissional pronto para o vendedor encaminhar; vazio quando não há nenhum contato. */
+export function professionalShareUrl(p: SupportProfessional): string {
+  const lines = [p.whatsapp ? `WhatsApp: https://wa.me/${p.whatsapp}` : "", p.instagram ? `Instagram: ${p.instagram}` : "", p.site ? `Site: ${p.site}` : ""].filter(Boolean);
+  if (!lines.length) return "";
+  const head = [p.nome, p.especialidade, [p.cidade, p.uf].filter(Boolean).join("/")].filter(Boolean).join(" · ");
+  return `https://wa.me/?text=${encodeURIComponent([head, ...lines].join("\n"))}`;
+}
 export const BRIEFING_STATUS_LABEL: Record<string, string> = { generating: "Briefing sendo preparado…", failed: "Não foi possível preparar o briefing; o sistema tenta de novo em alguns minutos" };
 export type MeetingReport = {
   id: string; at: string; title: string | null; scheduled_start: string | null; seller_name: string | null; lead_name?: string | null;

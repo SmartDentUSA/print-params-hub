@@ -1,4 +1,5 @@
 // Regras puras da análise pós-reunião (sem rede) — testadas em rules_test.ts.
+import type { MeetingSupport } from "../_shared/meeting-support.ts";
 
 export const MEET_NOTES_FOLDER_ID = "1yiMle9IVXelCuGBr-HVQnrJ0aIRxUsUJ"; // "Meet Recordings" de oraculosmartdent@gmail.com
 export const DOC_MIME = "application/vnd.google-apps.document";
@@ -72,10 +73,43 @@ export interface Analysis {
   conhece_smartdent?: { nivel: "ja_e_cliente" | "conhece" | "nao_conhece" | "nao_identificado"; evidencia: string };
   experiencia_digital?: { nivel: "ja_usa" | "teve_contato" | "sem_contato" | "nao_identificado"; evidencia: string };
   comportamento_lead?: string;
+  /** Comportamento do vendedor na reunião, separado do comportamento do cliente (ausente nos relatórios antigos). */
+  comportamento_vendedor?: string;
+  /** Categorias do portfólio que o vendedor citou na reunião: sempre as de PORTFOLIO_CATEGORIES, na ordem. */
+  cobertura_portfolio?: PortfolioCoverage[];
+  /** Procedimentos que o cliente faz hoje: sempre os de PROCEDURES, na ordem. */
+  procedimentos?: ProcedureStatus[];
+  /** Apoio anexado pelo servidor: região, depoimentos, profissionais, clientes e materiais. */
+  apoio?: MeetingSupport;
   tarefas_sugeridas?: SuggestedTask[];
   mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
   /** Panorama do cliente: a reunião somada a todo o histórico registrado (ausente nos relatórios antigos). */
   panorama_cliente?: Panorama;
+}
+
+export const PORTFOLIO_CATEGORIES = ["Soluções", "Resinas 3D", "Softwares", "Impressoras 3D", "Limpeza", "Pós impressão", "Finalização", "Cimentos", "Resinas diretas", "Fresagem", "Adesivos"] as const;
+export const PROCEDURES = ["Coroas sobre implante", "Coroas sobre dente", "Inlay/Onlay", "Placas miorrelaxantes", "Placas de clareamento", "Alinhadores invisíveis", "Guias cirúrgicos"] as const;
+export type ProcedureSituation = "faz" | "nao_faz" | "nao_mencionado";
+export interface PortfolioCoverage { categoria: string; citou: boolean; produtos: string[]; evidencia: string }
+export interface ProcedureStatus { procedimento: string; situacao: ProcedureSituation; evidencia: string }
+
+/** Lista fixa e completa das categorias: o que a análise não trouxe entra como "não citou"; categorias fora da lista são descartadas. */
+export function normalizeCoverage(xs: unknown): PortfolioCoverage[] {
+  const arr = Array.isArray(xs) ? xs : [];
+  return PORTFOLIO_CATEGORIES.map((categoria) => {
+    const x = arr.find((r) => norm(String(r?.categoria ?? "")) === norm(categoria)) as Partial<PortfolioCoverage> | undefined;
+    const produtos = (Array.isArray(x?.produtos) ? x!.produtos : []).map((p) => String(p).trim()).filter(Boolean).slice(0, 8);
+    return { categoria, citou: x?.citou === true, produtos: x?.citou === true ? produtos : [], evidencia: x?.citou === true ? String(x?.evidencia ?? "").trim() : "" };
+  });
+}
+/** Lista fixa e completa dos procedimentos: o que a análise não trouxe entra como "não mencionado". */
+export function normalizeProcedures(xs: unknown): ProcedureStatus[] {
+  const arr = Array.isArray(xs) ? xs : [];
+  return PROCEDURES.map((procedimento) => {
+    const x = arr.find((r) => norm(String(r?.procedimento ?? "")) === norm(procedimento)) as Partial<ProcedureStatus> | undefined;
+    const situacao: ProcedureSituation = x?.situacao === "faz" || x?.situacao === "nao_faz" ? x.situacao : "nao_mencionado";
+    return { procedimento, situacao, evidencia: situacao === "nao_mencionado" ? "" : String(x?.evidencia ?? "").trim() };
+  });
 }
 
 export interface Panorama {
@@ -147,13 +181,22 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   if (p.riscos?.length) L.push(`• Riscos: ${p.riscos.join("; ")}`);
   if (a.conhece_smartdent) L.push(`• Smart Dent: ${KNOWS_LABEL[a.conhece_smartdent.nivel] ?? a.conhece_smartdent.nivel}${a.conhece_smartdent.evidencia ? ` — ${a.conhece_smartdent.evidencia}` : ""}`);
   if (a.experiencia_digital) L.push(`• Odontologia digital: ${DIGITAL_LABEL[a.experiencia_digital.nivel] ?? a.experiencia_digital.nivel}${a.experiencia_digital.evidencia ? ` — ${a.experiencia_digital.evidencia}` : ""}`);
-  if (a.comportamento_lead) L.push(`• Comportamento na reunião: ${a.comportamento_lead}`);
+  if (a.comportamento_lead) L.push("", `🙋 Comportamento na reunião — ${leadName}`, a.comportamento_lead);
   const v = a.avaliacao_vendedor;
+  if (a.comportamento_vendedor) L.push("", `🧑‍💼 Comportamento na reunião — ${sellerName}`, a.comportamento_vendedor);
   L.push("", `🎯 Condução de ${sellerName}: ${v.nota_conducao}/10`, v.resumo);
   if (v.pontos_fortes?.length) L.push(`• Pontos fortes: ${v.pontos_fortes.join("; ")}`);
   if (v.melhorias?.length) L.push(`• A melhorar: ${v.melhorias.join("; ")}`);
   const tasks = sellerTasks(a);
   if (tasks.length) L.push("", "🗒️ Tarefas criadas no negócio", ...tasks.map((t) => `• ${t.titulo}${t.prazo_dias > 0 ? ` (em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""})` : ""}`));
+  if (a.cobertura_portfolio?.length) {
+    const yes = a.cobertura_portfolio.filter((c) => c.citou), no = a.cobertura_portfolio.filter((c) => !c.citou);
+    L.push("", "🧰 Portfólio citado na reunião");
+    if (yes.length) L.push(...yes.map((c) => `• ${c.categoria}${c.produtos.length ? `: ${c.produtos.join(", ")}` : ""}`));
+    if (no.length) L.push(`• Não citou: ${no.map((c) => c.categoria).join(", ")}`);
+  }
+  const does = (a.procedimentos ?? []).filter((x) => x.situacao === "faz");
+  if (does.length) L.push("", `🦷 Procedimentos que ${leadName} faz hoje`, ...does.map((x) => `• ${x.procedimento}`));
   const pc = a.panorama_cliente;
   if (pc?.resumo) {
     L.push("", `🧭 Panorama de ${leadName}`, pc.resumo);

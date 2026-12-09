@@ -1,5 +1,7 @@
 // Regras puras do briefing pré-reunião (sem rede) — testadas em rules_test.ts.
 
+import type { MeetingSupport } from "../_shared/meeting-support.ts";
+
 export const BRIEFING_EVENT = "reuniao_briefing";
 export const MEETING_CHANNELS = ["blueprint", "crm_nativo"] as const;
 /** Reunião que já começou há mais de 2 h não recebe briefing. */
@@ -29,8 +31,12 @@ export interface Briefing {
   alertas: string[];
   lacunas: string[];
   // Acrescentados pelo servidor a partir do cadastro (a IA nunca escreve links).
-  depoimentos?: Array<{ titulo: string; url: string; cidade: string; uf: string }>;
-  profissionais?: Array<{ nome: string; instagram: string; cidade: string; uf: string; especialidade?: string }>;
+  // Região = cidade da pessoa (nunca da empresa) com raio de 30 km — _shared/meeting-support.ts.
+  regiao?: MeetingSupport["base"];
+  depoimentos?: MeetingSupport["depoimentos"];
+  profissionais?: MeetingSupport["profissionais"];
+  clientes?: MeetingSupport["clientes"];
+  materiais?: MeetingSupport["materiais"];
 }
 
 type State = { status?: unknown; scheduled_start?: unknown; start_at?: unknown };
@@ -85,7 +91,9 @@ export function buildBriefingNote(b: Briefing, names: { lead: string; seller?: s
   L.push(...list("❓ Perguntas para a reunião", b.perguntas));
   L.push(...list("🗺️ Roteiro sugerido", b.roteiro));
   L.push(...list("⚠️ Alertas", b.alertas));
-  if (b.depoimentos?.length) L.push("⭐ Depoimentos da região", ...b.depoimentos.map((d) => `• ${d.titulo} (${d.cidade || d.uf}): ${d.url}`), "");
-  if (b.profissionais?.length) L.push("📷 Profissionais cadastrados da região", ...b.profissionais.map((p) => `• ${p.nome} (${p.cidade || p.uf}): ${p.instagram}`), "");
+  if (b.depoimentos?.length) L.push("⭐ Depoimentos da região (até 30 km)", ...b.depoimentos.map((d) => `• ${d.titulo} (${d.cidade || d.uf}): ${d.url}`), "");
+  if (b.profissionais?.length) L.push("📷 Profissionais cadastrados da região", ...b.profissionais.map((p) => `• ${[`${p.nome} (${p.cidade || p.uf})`, p.instagram || p.site].filter(Boolean).join(": ")}`), "");
+  if (b.clientes?.length) L.push("🏙️ Clientes Smart Dent na região", ...b.clientes.map((c) => `• ${c.nome} (${c.cidade})${c.mesmo_produto ? " — mesmo produto de interesse" : ""}`), "");
+  if (b.materiais?.length) L.push("📎 Materiais do produto", ...b.materiais.map((m) => `• ${m.titulo}: ${m.url}`), "");
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

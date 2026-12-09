@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Brain, ExternalLink, Loader2, Search } from "lucide-react";
+import { Brain, Check, ExternalLink, Loader2, Minus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,8 +9,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { crmCall, type CrmEvent } from "@/lib/crm/api";
 import { formatDateTime } from "@/lib/crm/format";
 import {
-  ANALYSIS_STATUS_LABEL, DIGITAL_LABEL, KNOWS_LABEL, parseTranscript, searchNotes, searchSegments, type MeetingAnalysis, type MeetingReport,
+  ANALYSIS_STATUS_LABEL, DIGITAL_LABEL, KNOWS_LABEL, PROCEDURE_LABEL, parseTranscript, searchNotes, searchSegments, type MeetingAnalysis, type MeetingReport,
 } from "@/lib/crm/meetingReport";
+import { MeetingSupportBlocks } from "./CrmMeetingSupport";
 
 const TEMP_CLASS: Record<string, string> = { quente: "bg-red-100 text-red-800", morno: "bg-amber-100 text-amber-800", frio: "bg-sky-100 text-sky-800" };
 
@@ -46,16 +47,19 @@ function Summary({ a, names }: { a: MeetingAnalysis; names: Names }) {
           {!!p?.riscos?.length && <div><dt className="inline font-medium">Riscos: </dt><dd className="inline">{p.riscos.join("; ")}</dd></div>}
         </dl>
       </Block>
-      <Block title="Comportamento na reunião">
-        {a.comportamento_lead && <p><span className="font-medium">{names.lead}: </span>{a.comportamento_lead}</p>}
-        {v && (
-          <div className="mt-1.5">
-            <p><span className="font-medium">{names.seller}{v.nota_conducao != null ? ` (condução ${v.nota_conducao}/10)` : ""}: </span>{v.resumo}</p>
-            {!!v.pontos_fortes?.length && <p className="mt-1 text-muted-foreground">Pontos fortes: {v.pontos_fortes.join("; ")}</p>}
-            {!!v.melhorias?.length && <p className="text-muted-foreground">A melhorar: {v.melhorias.join("; ")}</p>}
-          </div>
-        )}
-      </Block>
+      {a.comportamento_lead && <Block title={`Comportamento na reunião · ${names.lead}`}>{a.comportamento_lead}</Block>}
+      {(a.comportamento_vendedor || v) && (
+        <Block title={`Comportamento na reunião · ${names.seller}`}>
+          {a.comportamento_vendedor && <p>{a.comportamento_vendedor}</p>}
+          {v && (
+            <div className={a.comportamento_vendedor ? "mt-1.5" : ""}>
+              <p><span className="font-medium">Condução{v.nota_conducao != null ? ` ${v.nota_conducao}/10` : ""}: </span>{v.resumo}</p>
+              {!!v.pontos_fortes?.length && <p className="mt-1 text-muted-foreground">Pontos fortes: {v.pontos_fortes.join("; ")}</p>}
+              {!!v.melhorias?.length && <p className="text-muted-foreground">A melhorar: {v.melhorias.join("; ")}</p>}
+            </div>
+          )}
+        </Block>
+      )}
       <Items title="Produtos citados" items={a.produtos_citados} />
     </div>
   );
@@ -188,6 +192,41 @@ function Panorama({ p, names }: { p?: MeetingAnalysis["panorama_cliente"]; names
   );
 }
 
+function SalesSupport({ a, names }: { a: MeetingAnalysis; names: Names }) {
+  const cov = a.cobertura_portfolio ?? [], procs = a.procedimentos ?? [];
+  if (!cov.length && !procs.length && !a.apoio) return <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Este relatório foi gerado antes do apoio à venda existir.</p>;
+  const cited = cov.filter((c) => c.citou).length;
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      {cov.length > 0 && (
+        <Block title={`Portfólio citado por ${names.seller} · ${cited} de ${cov.length} categorias`}>
+          <ul aria-label="Categorias do portfólio citadas na reunião" className="space-y-1">
+            {cov.map((c) => (
+              <li key={c.categoria} className="flex items-start gap-2">
+                {c.citou ? <Check aria-label="Citou" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : <Minus aria-label="Não citou" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+                <span className={c.citou ? "" : "text-muted-foreground"}><span className="font-medium">{c.categoria}</span>{c.produtos?.length ? `: ${c.produtos.join(", ")}` : c.citou ? "" : " — não citou"}{c.evidencia && <span className="block text-xs text-muted-foreground">{c.evidencia}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+      {procs.length > 0 && (
+        <Block title={`Procedimentos que ${names.lead} faz hoje`}>
+          <ul aria-label="Procedimentos do cliente" className="space-y-1">
+            {procs.map((p) => (
+              <li key={p.procedimento} className="flex items-start gap-2">
+                {p.situacao === "faz" ? <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : <Minus aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+                <span className={p.situacao === "faz" ? "" : "text-muted-foreground"}><span className="font-medium">{p.procedimento}</span> — {PROCEDURE_LABEL[p.situacao] ?? p.situacao}{p.evidencia && <span className="block text-xs text-muted-foreground">{p.evidencia}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+      {a.apoio && <MeetingSupportBlocks s={{ ...a.apoio, regiao: a.apoio.base }} />}
+    </div>
+  );
+}
+
 function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["crm-meeting-report", dealId, eventId], staleTime: 5 * 60_000, queryFn: () => crmCall<{ report: MeetingReport }>("meeting_report", { deal_id: dealId, event_id: eventId }) });
   const r = q.data?.report;
@@ -208,18 +247,20 @@ function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: s
               {r.doc_url && <a href={r.doc_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline"><ExternalLink className="h-3.5 w-3.5" /> Documento original</a>}
             </div>
             <Tabs defaultValue="resumo">
-              <TabsList>
+              <TabsList className="h-auto flex-wrap justify-start">
                 <TabsTrigger value="resumo">Resumo e decisões</TabsTrigger>
                 <TabsTrigger value="transcricao">Transcrição</TabsTrigger>
                 <TabsTrigger value="mapa">Mapa mental</TabsTrigger>
                 <TabsTrigger value="tarefas">Tarefas</TabsTrigger>
                 <TabsTrigger value="panorama">Panorama do cliente</TabsTrigger>
+                <TabsTrigger value="apoio">Apoio à venda</TabsTrigger>
               </TabsList>
               <TabsContent value="resumo"><Summary a={r.analysis} names={names} /></TabsContent>
               <TabsContent value="transcricao"><Transcript text={r.transcript} /></TabsContent>
               <TabsContent value="mapa"><MindMap map={r.analysis.mapa_mental} /></TabsContent>
               <TabsContent value="tarefas"><Tasks a={r.analysis} names={names} /></TabsContent>
               <TabsContent value="panorama"><Panorama p={r.analysis.panorama_cliente} names={names} /></TabsContent>
+              <TabsContent value="apoio"><SalesSupport a={r.analysis} names={names} /></TabsContent>
             </Tabs>
           </>
         )}
