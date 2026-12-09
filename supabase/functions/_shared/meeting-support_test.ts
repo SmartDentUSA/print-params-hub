@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { httpUrl, personCity, productTokens, sameProduct, socialUrl, waDigits } from "./meeting-support.ts";
+import { httpUrl, plain, personCity, productTokens, sameProduct, socialUrl, waDigits } from "./meeting-support.ts";
 import { findCity } from "./geo-br.ts";
 
 Deno.test("a cidade usada é a da pessoa, nunca a da empresa", async () => {
@@ -30,4 +30,6 @@ Deno.test("links e WhatsApp dos profissionais só saem quando válidos", () => {
   assertEquals(waDigits("(19) 99999-0000"), "5519999990000");
   assertEquals(waDigits("5511972558589"), "5511972558589");
   assertEquals(waDigits("123"), "");
+  assertEquals(plain('["TÉCNICO EM PRÓTESE ODONTOLÓGICA"]'), "TÉCNICO EM PRÓTESE ODONTOLÓGICA");
+  assertEquals(plain("CLÍNICO GERAL"), "CLÍNICO GERAL");
 });

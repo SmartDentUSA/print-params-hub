@@ -6,7 +6,12 @@ import { cepCity, findCity, lookupNear, nearIndex, RADIUS_KM, type City } from "
 const SITE = "https://www.smartdent.com.br";
 const fold = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const cut = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
-const cleanCity = (s: unknown) => String(s ?? "").replace(/\s*\([^)]*\)/g, "").trim();
+/** Texto de um campo que pode vir como lista (ex.: especialidade ["A","B"]). */
+export function plain(v: unknown): string {
+  let x: unknown = v;
+  if (typeof x === "string" && /^\s*\[.*\]\s*$/.test(x)) { try { x = JSON.parse(x); } catch { /* texto comum */ } }
+  return Array.isArray(x) ? x.filter((i) => typeof i === "string" && i.trim()).join(", ") : String(x ?? "").trim();
+}
 
 export interface MeetingSupport {
   base: { cidade: string; uf: string; raio_km: number; fonte: "cadastro" | "cep" } | null;
@@ -125,18 +130,18 @@ export async function gatherSupport(sb: SupabaseClient, i: { leadId: string; lea
   const items = (await Promise.all(chunks(wonIds, 100).map((c) => rows(sb.from("deal_items").select("lead_id, deal_id, nome_produto, product_name").in("lead_id", c).limit(1000), "won_items")))).flat();
   const wonDealIds = new Set(won.map((d) => String(d.id)));
   const bought = new Map<string, Set<string>>();
-  const push = (lead: unknown, name: unknown) => { const n = cut(String(name ?? "").replace(/^\d{5,}\s*·\s*/, ""), 70); if (!n) return; const s = bought.get(String(lead)) ?? new Set<string>(); s.add(n); bought.set(String(lead), s); };
+  const push = (lead: unknown, name: unknown) => { const n = cut(String(name ?? "").trim().replace(/^\d{5,}\s*·\s*/, "").replace(/\s*·\s*x\d+\s*$/i, ""), 70); if (!n) return; const s = bought.get(String(lead)) ?? new Set<string>(); s.add(n); bought.set(String(lead), s); };
   for (const it of items) if (wonDealIds.has(String(it.deal_id))) push(it.lead_id, it.nome_produto ?? it.product_name);
   for (const d of won) for (const part of String(d.items_text ?? "").split("|")) push(d.lead_id, part);
   const boughtText = (id: unknown) => [...(bought.get(String(id)) ?? [])];
 
   const clientes = nearLeads.filter((x) => wonIds.includes(String(x.l.id)) && String(x.l.nome ?? "").trim())
-    .map(({ l, n }) => { const b = boughtText(l.id); return { nome: cut(l.nome, 80), cidade: n!.nome, uf: n!.uf, km: n!.km, especialidade: String(l.especialidade ?? ""), comprou: b.slice(0, 4).join("; "), mesmo_produto: sameProduct(tokens, b.join(" ")) }; })
-    .sort((a, b) => Number(b.mesmo_produto) - Number(a.mesmo_produto) || a.km - b.km).slice(0, 15);
+    .map(({ l, n }) => { const b = boughtText(l.id); return { nome: cut(l.nome, 80), cidade: n!.nome, uf: n!.uf, km: n!.km, especialidade: plain(l.especialidade), comprou: b.slice(0, 4).join("; "), mesmo_produto: sameProduct(tokens, b.join(" ")) }; })
+    .sort((a, b) => Number(b.mesmo_produto) - Number(a.mesmo_produto) || a.km - b.km || Number(!!b.comprou) - Number(!!a.comprou)).slice(0, 15);
 
   const area = fold(L.area_atuacao);
   const profissionais = profNear.map(({ p, n }) => ({
-    nome: String(p.prof_display_name), cidade: n!.nome, uf: n!.uf, km: n!.km, especialidade: String(p.especialidade ?? ""), area_atuacao: String(p.area_atuacao ?? ""),
+    nome: String(p.prof_display_name), cidade: n!.nome, uf: n!.uf, km: n!.km, especialidade: plain(p.especialidade), area_atuacao: plain(p.area_atuacao),
     instagram: socialUrl(p.instagram, "https://www.instagram.com/"), site: httpUrl(p.prof_site), youtube: socialUrl(p.prof_youtube, "https://www.youtube.com/@"), tiktok: socialUrl(p.prof_tiktok, "https://www.tiktok.com/@"),
     linkedin: socialUrl(p.pessoa_linkedin, "https://www.linkedin.com/in/"), facebook: socialUrl(p.pessoa_facebook, "https://www.facebook.com/"), whatsapp: waDigits(p.prof_wa_number),
     mesma_area: !!area && fold(p.area_atuacao) === area,
