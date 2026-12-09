@@ -9,7 +9,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { DOC_MIME, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
+import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -47,10 +47,12 @@ async function gw(connector: string, key: string, path: string): Promise<{ ok: b
   return { ok: r.ok, status: r.status, text: await r.text() };
 }
 
-async function findDoc(eventId: string) {
+async function findDoc(eventId: string, attachmentsOnly = false) {
   const ev = await gw("google_calendar", CAL_KEY, `/calendar/v3/calendars/primary/events/${eventId}`);
   if (!ev.ok) throw new Error(`calendar_${ev.status}: ${ev.text.slice(0, 200)}`);
   const event = JSON.parse(ev.text);
+  // Antes do horário marcado só vale o anexo do próprio evento (reunião feita mais cedo); a pasta fica para depois.
+  if (attachmentsOnly) return { docs: pickNotesDocs({ attachments: event.attachments ?? [], folderDocs: [], eventSummary: "" }), summary: String(event.summary ?? "") };
   const q = encodeURIComponent(`'${MEET_NOTES_FOLDER_ID}' in parents and mimeType='${DOC_MIME}' and trashed=false and createdTime > '${new Date(Date.now() - 4 * 86400000).toISOString()}'`);
   const fl = await gw("google_drive", DRIVE_KEYS[DRIVE_KEYS.length - 1], `/drive/v3/files?q=${q}&fields=files(id,name,mimeType,createdTime,modifiedTime)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`);
   if (!fl.ok) throw new Error(`drive_list_${fl.status}: ${fl.text.slice(0, 200)}`);
@@ -152,7 +154,9 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     const { error } = await sb.from("lead_activity_log").update({ event_data: st, updated_at: new Date().toISOString() }).eq("id", row.id);
     if (error) throw new Error(`state_update: ${error.message}`);
   };
-  const { docs, summary } = await findDoc(st.calendar_event_id);
+  const early = due === "early";
+  const { docs, summary } = await findDoc(st.calendar_event_id, early);
+  if (early && !docs.length) return { status: "waiting" };
   let doc: { id: string; name: string; via: string } | null = null;
   let text = "";
   for (const d of docs) {
@@ -221,7 +225,7 @@ Deno.serve(async (req) => {
     .eq("event_type", "reuniao_agendada").in("source_channel", [...MEETING_CHANNELS]).eq("event_data->>status", "created");
   const dealId = Number(body?.deal_id);
   if (Number.isInteger(dealId) && dealId > 0) q = q.eq("event_data->>deal_id", String(dealId));
-  else q = q.gte("event_timestamp", new Date(Date.now() - 4 * 86400000).toISOString()).lte("event_timestamp", new Date().toISOString());
+  else q = q.gte("event_timestamp", new Date(Date.now() - 4 * 86400000).toISOString()).lte("event_timestamp", new Date(Date.now() + EARLY_WINDOW_MS).toISOString());
   const { data, error } = await q.order("event_timestamp", { ascending: true }).limit(15);
   if (error) return json({ error: error.message }, 500);
 

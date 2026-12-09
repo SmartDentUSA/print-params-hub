@@ -5,7 +5,10 @@ const START = "2026-11-10T21:27:00.000Z";
 const END = "2026-11-10T22:27:00.000Z";
 
 Deno.test("procura 15 min após o início; desiste 3 dias após o fim", () => {
-  assertEquals(dueState(START, END, new Date("2026-11-10T21:35:00Z")), "wait");
+  // Reunião feita antes do horário: até 12 h antes do início já confere os anexos do evento.
+  assertEquals(dueState(START, END, new Date("2026-11-10T21:35:00Z")), "early");
+  assertEquals(dueState(START, END, new Date("2026-11-10T10:00:00Z")), "early");
+  assertEquals(dueState(START, END, new Date("2026-11-10T08:00:00Z")), "wait");
   assertEquals(dueState(START, END, new Date("2026-11-10T21:45:00Z")), "search");
   assertEquals(dueState(START, END, new Date("2026-11-14T22:40:00Z")), "give_up");
 });

@@ -7,14 +7,18 @@ export const SEARCH_AFTER_START_MS = 15 * 60 * 1000;
 /** Para de procurar depois de 3 dias sem documento. */
 export const GIVE_UP_AFTER_MS = 3 * 24 * 3600 * 1000;
 
-export type Due = "wait" | "search" | "give_up";
+/** Reunião feita antes do horário marcado: até 12 h antes do início, só os anexos do próprio evento são conferidos. */
+export const EARLY_WINDOW_MS = 12 * 3600 * 1000;
+
+export type Due = "wait" | "early" | "search" | "give_up";
 
 export function dueState(scheduledStartIso: string | null | undefined, scheduledEndIso: string | null | undefined, now = new Date()): Due {
   const start = new Date(scheduledStartIso ?? "").getTime();
   const end = new Date(scheduledEndIso ?? scheduledStartIso ?? "").getTime();
   if (!Number.isFinite(start) || !Number.isFinite(end)) return "give_up";
   const t = now.getTime();
-  if (t < start + SEARCH_AFTER_START_MS) return "wait";
+  if (t < start - EARLY_WINDOW_MS) return "wait";
+  if (t < start + SEARCH_AFTER_START_MS) return "early";
   if (t > end + GIVE_UP_AFTER_MS) return "give_up";
   return "search";
 }
