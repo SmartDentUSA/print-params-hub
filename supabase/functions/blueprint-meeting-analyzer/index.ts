@@ -9,6 +9,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
+import { gatherMeetingContext, renderMeetingContext } from "../_shared/meeting-context.ts";
 import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -74,7 +75,7 @@ const S = { type: "string" } as const;
 const SA = { type: "array", items: S } as const;
 const SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["resumo", "decisoes", "dores", "desafios", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "conhece_smartdent", "experiencia_digital", "comportamento_lead", "avaliacao_vendedor", "tarefas_sugeridas", "mapa_mental"],
+  required: ["resumo", "decisoes", "dores", "desafios", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "conhece_smartdent", "experiencia_digital", "comportamento_lead", "avaliacao_vendedor", "tarefas_sugeridas", "mapa_mental", "panorama_cliente"],
   properties: {
     resumo: S, decisoes: SA, dores: SA, desafios: SA, objecoes: SA, produtos_citados: SA, comportamento_lead: S,
     conhece_smartdent: { type: "object", additionalProperties: false, required: ["nivel", "evidencia"], properties: { nivel: { type: "string", enum: ["ja_e_cliente", "conhece", "nao_conhece", "nao_identificado"] }, evidencia: S } },
@@ -83,16 +84,17 @@ const SCHEMA = {
     mapa_mental: { type: "object", additionalProperties: false, required: ["tema", "ramos"], properties: { tema: S, ramos: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "itens"], properties: { titulo: S, itens: SA } } } } },
     proximos_passos: { type: "array", items: { type: "object", additionalProperties: false, required: ["responsavel", "acao"], properties: { responsavel: S, acao: S } } },
     temperatura: { type: "string", enum: ["quente", "morno", "frio"] },
+    panorama_cliente: { type: "object", additionalProperties: false, required: ["resumo", "primeira_interacao", "origem_e_indicacao", "estrutura_digital", "interesse_ao_longo_do_tempo", "historico_comercial", "compras_e_cursos", "conteudos_acessados", "reunioes_anteriores", "vendedores_anteriores", "recomendacao"], properties: { resumo: S, primeira_interacao: S, origem_e_indicacao: S, estrutura_digital: S, interesse_ao_longo_do_tempo: S, historico_comercial: SA, compras_e_cursos: SA, conteudos_acessados: SA, reunioes_anteriores: SA, vendedores_anteriores: SA, recomendacao: S } },
     perfil_comercial: { type: "object", additionalProperties: false, required: ["estilo_decisao", "prioridades", "sensibilidade_preco", "nivel_tecnico", "sinais_compra", "riscos"], properties: { estilo_decisao: S, prioridades: SA, sensibilidade_preco: S, nivel_tecnico: S, sinais_compra: SA, riscos: SA } },
     avaliacao_vendedor: { type: "object", additionalProperties: false, required: ["nota_conducao", "pontos_fortes", "melhorias", "resumo"], properties: { nota_conducao: { type: "number" }, pontos_fortes: SA, melhorias: SA, resumo: S } },
   },
 };
 
-async function analyze(text: string, ctx: { leadName: string; sellerName: string; product: string }): Promise<Analysis> {
+async function analyze(text: string, ctx: { leadName: string; sellerName: string; product: string; history: string }): Promise<Analysis> {
   const prompt = `Você é analista comercial sênior da Smart Dent (odontologia digital). Analise as anotações/transcrição de uma reunião de apresentação.
 Cliente: ${ctx.leadName}. Vendedor: ${ctx.sellerName}. Produto de interesse no CRM: ${ctx.product || "não informado"}.
 Regras:
-- Use SOMENTE o que está no texto. Não invente fatos, valores, prazos nem nomes. Se algo não aparece, diga "não identificado".
+- Todos os campos, exceto panorama_cliente, usam SOMENTE o texto da reunião. Não invente fatos, valores, prazos nem nomes. Se algo não aparece, diga "não identificado".
 - Perfil comercial = comportamento observável na reunião (como decide, o que prioriza, sensibilidade a preço, domínio técnico). NÃO faça diagnóstico psicológico, de saúde ou de traços de personalidade sensíveis.
 - Não cite preços ou valores comerciais no resumo nem no perfil.
 - decisoes: o que ficou decidido ou combinado na reunião (vazio se nada foi decidido).
@@ -105,10 +107,14 @@ Regras:
 - Avalie a condução do vendedor (descoberta de necessidades, clareza técnica, tratamento de objeções, fechamento com próximo passo) com nota 0–10.
 - Nomes: chame o cliente sempre pelo nome (${ctx.leadName}) e o vendedor sempre pelo nome (${ctx.sellerName}). Nunca escreva "lead", "o cliente" genérico, "o vendedor" genérico, "Oraculo SmartDent" nem "conta organizadora" em nenhum campo de texto.
 - As falas do vendedor responsável aparecem no texto com o nome ${ctx.sellerName}; trate-as como dele.
+- panorama_cliente: visão completa de ${ctx.leadName} juntando esta reunião com o HISTÓRICO REGISTRADO abaixo (cadastro, respostas de formulários, negócios e propostas, compras na loja, cursos, conteúdos acessados, anotações, linha do tempo, reuniões anteriores e vendedores). Use só o que está no histórico ou na reunião; o que não existir, escreva "não registrado" ou deixe a lista vazia. primeira_interacao = data e como chegou à Smart Dent; origem_e_indicacao = origens das conversões, congressos/eventos e indicação de profissional parceiro; estrutura_digital = scanner, impressora, CAD e o que imprime, conferindo o cadastro com o que foi dito na reunião; interesse_ao_longo_do_tempo = o que procurou em cada época e o que mudou (ex.: scanner há um ano, impressora agora); recomendacao = como seguir com este negócio considerando todo o histórico.
 - Português do Brasil, objetivo.
 
 TEXTO DA REUNIÃO:
-${text}`;
+${text}
+
+HISTÓRICO REGISTRADO (fora desta reunião):
+${ctx.history || "sem histórico disponível"}`;
   const stream = await streamResponse({
     model: "openai/gpt-6-astra", reasoning: { effort: "low" },
     input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
@@ -180,8 +186,12 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
   // A conta que abre a sala fala pelo vendedor responsável: a transcrição guardada e a análise usam o nome dele.
   if (st.seller_name) text = relabelSpeakers(text, String(st.seller_name));
   const leadName = String((lead as any)?.nome ?? "").trim() || "Cliente";
+  // Histórico completo do cliente (o mesmo do briefing pré-reunião); a falta dele não impede o relatório.
+  let history = "";
+  try { history = renderMeetingContext(await gatherMeetingContext(sb as never, { leadId: row.lead_id, crmDealUuid: st.crm_deal_uuid ?? null, piperunDealId: st.deal_id ?? null, excludeDedupe: analysisDedupe(st) }), 70_000); }
+  catch (e) { console.warn("[blueprint-analyzer] history", String(e)); }
   const analysis = await analyze(text, {
-    leadName, sellerName: String(st.seller_name ?? "vendedor"),
+    history, leadName, sellerName: String(st.seller_name ?? "vendedor"),
     product: String((lead as any)?.produto_interesse ?? (lead as any)?.produto_interesse_auto ?? ""),
   });
   const now = new Date().toISOString();
@@ -226,6 +236,12 @@ Deno.serve(async (req) => {
   if (wantsTarget && !authed) return json({ error: "unauthorized" }, 401);
   if (!LOVABLE_API_KEY || !CAL_KEY || !DRIVE_KEYS.length) return json({ error: "connectors_not_configured" }, 500);
 
+  // A rotina periódica também garante o briefing das reuniões que ainda vão acontecer (sem esperar a resposta).
+  if (!wantsTarget) {
+    const ping = fetch(`${SUPABASE_URL}/functions/v1/crm-meeting-briefing`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.text()).catch(() => {});
+    // deno-lint-ignore no-explicit-any
+    (globalThis as any).EdgeRuntime?.waitUntil?.(ping);
+  }
   let q = sb.from("lead_activity_log").select("id, lead_id, event_data, source_channel, entity_type, entity_id")
     .eq("event_type", "reuniao_agendada").in("source_channel", [...MEETING_CHANNELS]).eq("event_data->>status", "created");
   const dealId = Number(body?.deal_id);

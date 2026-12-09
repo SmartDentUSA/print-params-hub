@@ -11,7 +11,27 @@ export type MeetingAnalysis = {
   avaliacao_vendedor?: { nota_conducao?: number; pontos_fortes?: string[]; melhorias?: string[]; resumo?: string };
   tarefas_sugeridas?: MeetingTask[];
   mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
+  panorama_cliente?: MeetingPanorama;
 };
+/** Panorama do cliente no relatório: a reunião somada a todo o histórico registrado. */
+export type MeetingPanorama = {
+  resumo?: string; primeira_interacao?: string; origem_e_indicacao?: string; estrutura_digital?: string; interesse_ao_longo_do_tempo?: string;
+  historico_comercial?: string[]; compras_e_cursos?: string[]; conteudos_acessados?: string[]; reunioes_anteriores?: string[]; vendedores_anteriores?: string[];
+  recomendacao?: string;
+};
+/** Briefing pré-reunião gerado quando a reunião é agendada. */
+export type MeetingBriefing = {
+  resumo_executivo?: string; perfil?: string;
+  primeira_interacao?: { data?: string; como?: string };
+  origens?: string[]; indicacao_kol?: string;
+  estrutura_digital?: { scanner?: string; impressora?: string; outros?: string; o_que_imprime?: string };
+  interesse_atual?: { produto?: string; contexto?: string; mudanca_de_interesse?: string };
+  historico_comercial?: string[]; compras?: string[]; conteudos_e_cursos?: string[]; reunioes_anteriores?: string[]; vendedores_anteriores?: string[]; anotacoes_relevantes?: string[];
+  argumentos?: string[]; objecoes?: Array<{ objecao: string; resposta: string }>; perguntas?: string[]; roteiro?: string[]; alertas?: string[]; lacunas?: string[];
+  depoimentos?: Array<{ titulo: string; url: string; cidade?: string; uf?: string }>;
+  profissionais?: Array<{ nome: string; instagram: string; cidade?: string; uf?: string; especialidade?: string }>;
+};
+export const BRIEFING_STATUS_LABEL: Record<string, string> = { generating: "Briefing sendo preparado…", failed: "Não foi possível preparar o briefing; o sistema tenta de novo em alguns minutos" };
 export type MeetingReport = {
   id: string; at: string; title: string | null; scheduled_start: string | null; seller_name: string | null; lead_name?: string | null;
   meet_url: string | null; doc_url: string | null; analysis: MeetingAnalysis; transcript: string;

@@ -164,6 +164,30 @@ function Tasks({ a, names }: { a: MeetingAnalysis; names: Names }) {
   );
 }
 
+function Panorama({ p, names }: { p?: MeetingAnalysis["panorama_cliente"]; names: Names }) {
+  if (!p?.resumo) return <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Este relatório foi gerado antes do panorama do cliente existir.</p>;
+  const Line = ({ t, v }: { t: string; v?: string }) => (v ? <div><dt className="inline font-medium">{t}: </dt><dd className="inline">{v}</dd></div> : null);
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <div className="md:col-span-2"><Block title={`Panorama de ${names.lead}`}>{p.resumo}</Block></div>
+      <Block title="Trajetória com a Smart Dent">
+        <dl className="space-y-1">
+          <Line t="Primeira interação" v={p.primeira_interacao} />
+          <Line t="Origem e indicação" v={p.origem_e_indicacao} />
+          <Line t="Estrutura digital" v={p.estrutura_digital} />
+          <Line t="Interesse ao longo do tempo" v={p.interesse_ao_longo_do_tempo} />
+        </dl>
+      </Block>
+      {p.recomendacao && <Block title="Recomendação">{p.recomendacao}</Block>}
+      <Items title="Histórico comercial" items={p.historico_comercial} />
+      <Items title="Compras e cursos" items={p.compras_e_cursos} />
+      <Items title="Conteúdos acessados" items={p.conteudos_acessados} />
+      <Items title="Reuniões anteriores" items={p.reunioes_anteriores} />
+      <Items title="Últimos vendedores" items={p.vendedores_anteriores} />
+    </div>
+  );
+}
+
 function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["crm-meeting-report", dealId, eventId], staleTime: 5 * 60_000, queryFn: () => crmCall<{ report: MeetingReport }>("meeting_report", { deal_id: dealId, event_id: eventId }) });
   const r = q.data?.report;
@@ -189,11 +213,13 @@ function ReportDialog({ dealId, eventId, onClose }: { dealId: string; eventId: s
                 <TabsTrigger value="transcricao">Transcrição</TabsTrigger>
                 <TabsTrigger value="mapa">Mapa mental</TabsTrigger>
                 <TabsTrigger value="tarefas">Tarefas</TabsTrigger>
+                <TabsTrigger value="panorama">Panorama do cliente</TabsTrigger>
               </TabsList>
               <TabsContent value="resumo"><Summary a={r.analysis} names={names} /></TabsContent>
               <TabsContent value="transcricao"><Transcript text={r.transcript} /></TabsContent>
               <TabsContent value="mapa"><MindMap map={r.analysis.mapa_mental} /></TabsContent>
               <TabsContent value="tarefas"><Tasks a={r.analysis} names={names} /></TabsContent>
+              <TabsContent value="panorama"><Panorama p={r.analysis.panorama_cliente} names={names} /></TabsContent>
             </Tabs>
           </>
         )}

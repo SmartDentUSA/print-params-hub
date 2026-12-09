@@ -769,3 +769,6 @@ verify_jwt = false
 
 [functions.wa-media-archive]
 verify_jwt = false
+
+[functions.crm-meeting-briefing]
+verify_jwt = false

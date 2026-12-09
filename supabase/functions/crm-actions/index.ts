@@ -619,6 +619,10 @@ async function actionMeeting(ctx: Ctx, raw: unknown) {
       },
     });
     if (tlErr) console.warn("[crm-actions] timeline reuniao_agendada", tlErr.message);
+    // Briefing pré-reunião: gerado em seguida, sem segurar o agendamento.
+    const ping = fetch(`${SUPABASE_URL}/functions/v1/crm-meeting-briefing`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.text()).catch(() => {});
+    // deno-lint-ignore no-explicit-any
+    (globalThis as any).EdgeRuntime?.waitUntil?.(ping);
   }
   return { ok: true, activity, meeting_url: meetUrl };
 }

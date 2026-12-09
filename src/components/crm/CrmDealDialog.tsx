@@ -19,6 +19,7 @@ import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
 import { MeetingReports } from "./CrmMeetingReport";
+import { MeetingBriefings } from "./CrmMeetingBriefing";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
 import { ActivityDialog, CloseDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
 import "@/styles/intelligence-dark.css";
@@ -69,6 +70,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = [])
       crm_activity_done: { title: `${kind} concluída`, detail: d.title },
       crm_meeting_scheduled: { title: "Reunião agendada", detail: [d.title, d.start_at ? formatDateTime(d.start_at) : null].filter(Boolean).join(" · ") },
       reuniao_agendada: { title: "Reunião agendada", detail: [d.title, (d.scheduled_start ?? d.start_at) ? formatDateTime(d.scheduled_start ?? d.start_at) : null].filter(Boolean).join(" · ") },
+      reuniao_briefing: { title: "Briefing pré-reunião — em Agendamentos", detail: d.briefing?.resumo_executivo ?? (d.status === "generating" ? "Sendo preparado…" : null) },
       reuniao_analisada: { title: "Reunião analisada — relatório em Agendamentos", detail: d.analysis?.resumo ?? null },
       crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
       crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
@@ -354,6 +356,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                         <ul className="space-y-2">{meetings.map(activityRow)}</ul>
                       </>
                     )}
+                    <MeetingBriefings events={d.events} leadName={d.lead?.nome} />
                     <MeetingReports dealId={d.deal.id} events={d.events} />
                   </TabsContent>
 

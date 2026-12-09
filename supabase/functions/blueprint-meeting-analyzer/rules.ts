@@ -74,6 +74,14 @@ export interface Analysis {
   comportamento_lead?: string;
   tarefas_sugeridas?: SuggestedTask[];
   mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
+  /** Panorama do cliente: a reunião somada a todo o histórico registrado (ausente nos relatórios antigos). */
+  panorama_cliente?: Panorama;
+}
+
+export interface Panorama {
+  resumo: string; primeira_interacao: string; origem_e_indicacao: string; estrutura_digital: string; interesse_ao_longo_do_tempo: string;
+  historico_comercial: string[]; compras_e_cursos: string[]; conteudos_acessados: string[]; reunioes_anteriores: string[]; vendedores_anteriores: string[];
+  recomendacao: string;
 }
 
 export interface SuggestedTask { titulo: string; responsavel: "vendedor" | "lead"; prazo_dias: number }
@@ -146,6 +154,12 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   if (v.melhorias?.length) L.push(`• A melhorar: ${v.melhorias.join("; ")}`);
   const tasks = sellerTasks(a);
   if (tasks.length) L.push("", "🗒️ Tarefas criadas no negócio", ...tasks.map((t) => `• ${t.titulo}${t.prazo_dias > 0 ? ` (em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""})` : ""}`));
+  const pc = a.panorama_cliente;
+  if (pc?.resumo) {
+    L.push("", `🧭 Panorama de ${leadName}`, pc.resumo);
+    if (pc.interesse_ao_longo_do_tempo) L.push(`• Interesse ao longo do tempo: ${pc.interesse_ao_longo_do_tempo}`);
+    if (pc.recomendacao) L.push(`• Recomendação: ${pc.recomendacao}`);
+  }
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
