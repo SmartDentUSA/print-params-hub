@@ -87,8 +87,8 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
         source: items.every((i) => (i.price_source ?? null) === (items[0].price_source ?? null)) ? items[0].price_source ?? null : undefined,
       })) }));
   }, [found]);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const toggle = (name: string) => setClosed((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
+  const [opened, setOpened] = useState<Set<string>>(new Set()); // categorias começam fechadas
+  const toggle = (name: string) => setOpened((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
   const priceCell = (p: CrmProduct) => (
     <span className="shrink-0 whitespace-nowrap text-right text-xs">
       {p.list_price > p.unit_price && <span className="block text-[10px] text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
@@ -179,7 +179,7 @@ export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: b
               {catalog.data && found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
               {catalog.data && found.length > 0 && <p className="px-2 pb-1 text-xs text-muted-foreground">{found.length} {found.length === 1 ? "item" : "itens"} em {groups.length} {groups.length === 1 ? "categoria" : "categorias"}</p>}
               {groups.map((c) => {
-                const isOpen = !!search.trim() || !closed.has(c.name);
+                const isOpen = !!search.trim() || opened.has(c.name);
                 return (
                   <section key={c.name} aria-label={c.name} className="mb-1">
                     <button type="button" onClick={() => toggle(c.name)} aria-expanded={isOpen}
