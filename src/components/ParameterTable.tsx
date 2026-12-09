@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { ProcessingInstructionsView, parseMarkdownInstructions } from "@/components/ProcessingInstructionsView";
+import { formatParameterValue } from '@/utils/parameterValue';
 
 interface ParameterSet {
   id: string;
@@ -34,23 +35,8 @@ export function ParameterTable({ parameterSet, processingInstructions, infoCardU
   const { t } = useLanguage();
 
   const formatValue = (value: number | undefined | null, type?: string): string => {
-    if (value === 0 || value === null || value === undefined) {
-      return "-";
-    }
-    
-    // Apply specific formatting based on parameter type
-    switch (type) {
-      case 'time':
-        return value.toFixed(2); // Cure times with 2 decimal places
-      case 'height':
-        return value.toFixed(3); // Layer height with 3 decimal places  
-      case 'percentage':
-        return value.toFixed(1); // Percentages with 1 decimal place
-      case 'integer':
-        return Math.round(value).toString(); // Whole numbers
-      default:
-        return value.toFixed(2); // Default 2 decimal places
-    }
+    const decimals = type === 'height' ? 3 : type === 'percentage' ? 1 : type === 'integer' ? 0 : 2;
+    return formatParameterValue(value, decimals);
   };
 
   const normalLayersParams = [

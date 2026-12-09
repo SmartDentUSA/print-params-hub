@@ -5,6 +5,7 @@ import { getStorageImageUrl } from '@/utils/storageImage';
 import KbSectionHeader from './KbSectionHeader';
 import KbChips, { KbChipOption } from './KbChips';
 import KbResinSheetDialog from './KbResinSheetDialog';
+import { formatParameterValue } from '@/utils/parameterValue';
 
 interface Brand { id: string; name: string; slug: string }
 interface Model { id: string; name: string; slug: string; image_url: string | null; resinCount?: number }
@@ -339,11 +340,7 @@ function ResinCard({ p, index, t, onOpenSheet }: { p: ParamRow; index: number; t
 }
 
 function ParamItem({ label, value, unit, decimals = 0 }: { label: string; value: number | string | null; unit: string; decimals?: number }) {
-  // Exibe a precisão completa gravada no banco (sem arredondar nem esconder casas decimais).
-  const n = value === null || value === undefined || value === '' ? null : Number(value);
-  const shown = n === null || Number.isNaN(n)
-    ? '—'
-    : n.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: Math.max(decimals, 3) });
+  const shown = formatParameterValue(value, decimals);
   return (
     <div className="kb-pitem">
       <div className="kb-pitem-l">{label}</div>
