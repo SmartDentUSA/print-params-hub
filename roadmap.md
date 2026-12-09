@@ -58,3 +58,4 @@
 - [ ] CRM Agentes: ligar o agente ao WhatsApp (responder leads, ferramentas, horários e follow-up em execução). Aguarda o usuário decidir e indicar o número; voz e base de conhecimento por agente não foram feitas.
 - [x] CRM Agentes: a aba abre direto nas seis sub-abas de configuração (novo agente quando não há nenhum; o único agente quando há um); a lista fica no link "Agentes".
 - [x] CRM Agentes: seletor de instâncias de WhatsApp ativas no agente (aba Configurações); cada instância pertence a um agente só. A resposta automática nessas instâncias ainda não foi ligada (aguarda confirmação do usuário).
+- [x] CRM Agentes: "Adicionar agente" (nome + instância) cria uma configuração nova por agente; seletor para trocar de agente no cabeçalho.

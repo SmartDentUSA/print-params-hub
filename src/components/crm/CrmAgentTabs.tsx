@@ -124,7 +124,7 @@ export function ScheduleEditor({ label, value, timezones, onChange }: { label: s
 }
 
 /** Instâncias de WhatsApp ativas em que o agente é usado; uma instância atende por um agente só. */
-function InstancesCard({ draft, set, meta }: TabProps) {
+export function InstancesCard({ draft, set, meta }: Pick<TabProps, "set" | "meta"> & { draft: Pick<AgentDraft, "instance_ids"> & { id?: string | null } }) {
   const list = meta.instances ?? [];
   const ids = draft.instance_ids ?? [];
   return (

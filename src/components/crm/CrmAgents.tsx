@@ -13,7 +13,13 @@ import { crmCall } from "@/lib/crm/api";
 import { formatDateTime } from "@/lib/crm/format";
 import { agentProblems, applyChanges, toDraft, type AgentDraft, type BuilderField, type CrmAgent, type CrmAgentList } from "@/lib/crm/agents";
 import { AgentBuilderChat, AgentChangesPanel, AgentTestChat, emptyBuilder, useBuilder, type BuilderState } from "./CrmAgentChats";
-import { FollowupTab, ProfileTab, SettingsTab, ToolsTab, TrainingTab } from "./CrmAgentTabs";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FollowupTab, InstancesCard, ProfileTab, SettingsTab, ToolsTab, TrainingTab } from "./CrmAgentTabs";
+
+/** Dados pedidos ao adicionar um agente: nomes e instâncias; o resto começa nos padrões, uma configuração nova por agente. */
+type AgentSeed = Pick<AgentDraft, "name" | "assistant_name" | "instance_ids">;
 
 const TABS = [
   { id: "construtor", label: "Construtor", icon: Sparkles },
@@ -31,9 +37,11 @@ export function CrmAgents() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const selected = params.get("crm_agent");
-  const open = (id: string | null) => setParams((prev) => { const n = new URLSearchParams(prev); if (id) n.set("crm_agent", id); else { n.delete("crm_agent"); n.delete("crm_agent_tab"); } return n; }, { replace: true });
+  const open = (id: string | null) => setParams((prev) => { const n = new URLSearchParams(prev); if (id === "novo") n.delete("crm_agent_tab"); if (id) n.set("crm_agent", id); else { n.delete("crm_agent"); n.delete("crm_agent_tab"); } return n; }, { replace: true });
   const q = useQuery({ queryKey: ["crm-agents"], queryFn: () => crmCall<CrmAgentList>("agent_list") });
   const [removing, setRemoving] = useState<CrmAgent | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [seed, setSeed] = useState<AgentSeed | null>(null);
   const remove = useMutation({
     mutationFn: (id: string) => crmCall("agent_delete", { id }),
     onSuccess: () => { toast.success("Agente excluído"); setRemoving(null); qc.invalidateQueries({ queryKey: ["crm-agents"] }); },
@@ -55,8 +63,12 @@ export function CrmAgents() {
   const auto = selected ? null : meta.agents.length === 1 ? meta.agents[0] : null;
   const current = auto ?? (selected && selected !== "novo" ? meta.agents.find((a) => a.id === selected) ?? null : null);
   if (selected === "novo" || current || (!selected && meta.agents.length === 0)) {
-    return <AgentEditor key={current?.id ?? "novo"} meta={meta} saved={current} onBack={() => open("lista")}
-      onSaved={(a) => { qc.invalidateQueries({ queryKey: ["crm-agents"] }); if (!current) open(a.id); }} />;
+    return (<>
+      <AgentEditor key={current?.id ?? `novo-${JSON.stringify(seed)}`} meta={meta} saved={current} seed={current ? null : seed} onBack={() => open("lista")}
+        onOpen={(id) => open(id)} onAdd={() => setAdding(true)}
+        onSaved={(a) => { qc.invalidateQueries({ queryKey: ["crm-agents"] }); if (!current) { setSeed(null); open(a.id); } }} />
+      <AddAgentDialog open={adding} meta={meta} onClose={() => setAdding(false)} onCreate={(s) => { setSeed(s); setAdding(false); open("novo"); }} />
+    </>);
   }
 
   return (
@@ -66,7 +78,7 @@ export function CrmAgents() {
           <h1 className="text-2xl font-bold tracking-tight">Agentes</h1>
           <p className="text-sm text-muted-foreground">Agentes de IA do CRM: perfil, treinamento, configurações, ferramentas e follow-up.</p>
         </div>
-        <Button onClick={() => open("novo")}><Plus className="h-4 w-4" /> Novo agente</Button>
+        <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Adicionar agente</Button>
       </div>
       <PhaseNote />
       {meta.agents.length === 0 ? (
@@ -95,6 +107,7 @@ export function CrmAgents() {
           ))}
         </ul>
       )}
+      <AddAgentDialog open={adding} meta={meta} onClose={() => setAdding(false)} onCreate={(s) => { setSeed(s); setAdding(false); open("novo"); }} />
       <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>Excluir o agente {removing?.name}?</AlertDialogTitle><AlertDialogDescription>Toda a configuração dele é apagada. Esta ação não pode ser desfeita.</AlertDialogDescription></AlertDialogHeader>
@@ -105,20 +118,49 @@ export function CrmAgents() {
   );
 }
 
+function AddAgentDialog({ open, meta, onClose, onCreate }: { open: boolean; meta: CrmAgentList; onClose: () => void; onCreate: (s: AgentSeed) => void }) {
+  const empty: AgentSeed = { name: "", assistant_name: "", instance_ids: [] };
+  const [s, setS] = useState<AgentSeed>(empty);
+  useEffect(() => { if (open) setS(empty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open]);
+  const taken = meta.agents.some((a) => a.name.trim().toLowerCase() === s.name.trim().toLowerCase());
+  const ok = !!s.name.trim() && !!s.assistant_name.trim() && !taken;
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>Adicionar agente</DialogTitle>
+          <DialogDescription>Escolha a instância e dê um nome. O agente nasce com uma configuração nova, separada dos outros.</DialogDescription></DialogHeader>
+        <div className="space-y-3">
+          <label className="block text-xs font-medium">Nome do agente no sistema
+            <Input className="mt-1" maxLength={120} placeholder="Ex.: Agente CS" value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></label>
+          {taken && <p className="text-xs text-destructive">Já existe um agente com esse nome.</p>}
+          <label className="block text-xs font-medium">Nome do assistente (como a IA se apresenta)
+            <Input className="mt-1" maxLength={120} value={s.assistant_name} onChange={(e) => setS({ ...s, assistant_name: e.target.value })} /></label>
+          <InstancesCard draft={{ instance_ids: s.instance_ids, id: null }} meta={meta} set={(p) => setS({ ...s, instance_ids: p.instance_ids ?? [] })} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button disabled={!ok} onClick={() => onCreate({ ...s, name: s.name.trim(), assistant_name: s.assistant_name.trim() })}>Criar configuração</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 const PhaseNote = () => (
   <p role="note" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Nesta fase o agente é configurado e testado aqui. Ele ainda não responde leads no WhatsApp: ferramentas, horários e follow-up ficam salvos, mas nada é enviado.
   </p>
 );
 
-function AgentEditor({ meta, saved, onBack, onSaved }: { meta: CrmAgentList; saved: CrmAgent | null; onBack: () => void; onSaved: (a: CrmAgent) => void }) {
+function AgentEditor({ meta, saved, seed, onBack, onSaved, onOpen, onAdd }: { meta: CrmAgentList; saved: CrmAgent | null; seed: AgentSeed | null; onBack: () => void; onSaved: (a: CrmAgent) => void; onOpen: (id: string) => void; onAdd: () => void }) {
   const [params, setParams] = useSearchParams();
   const wanted = params.get("crm_agent_tab");
   const tab: TabId = TABS.some((t) => t.id === wanted) ? (wanted as TabId) : saved ? "construtor" : "perfil";
   const setTab = (id: TabId) => setParams((prev) => { const n = new URLSearchParams(prev); n.set("crm_agent_tab", id); return n; }, { replace: true });
 
   const initial = useMemo(() => toDraft(saved, meta.defaults), [saved, meta.defaults]);
-  const [draft, setDraft] = useState<AgentDraft>(initial);
+  // O que veio de "Adicionar agente" entra como alteração pendente, para poder salvar em seguida.
+  const [draft, setDraft] = useState<AgentDraft>(() => (seed ? { ...initial, ...seed } : initial));
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
   const set = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const dirty = JSON.stringify(draft) !== baseline;
@@ -157,12 +199,22 @@ function AgentEditor({ meta, saved, onBack, onSaved }: { meta: CrmAgentList; sav
   const improve = () => { send(IMPROVE); setSide("mudancas"); setTab("construtor"); };
   const props = { draft, set, meta };
   const pending = Object.keys(builder.changes).length;
+  const leave = (go: () => void) => { if (!dirty || window.confirm("Há alterações não salvas neste agente. Sair mesmo assim?")) go(); };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" /> Agentes</button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => leave(onBack)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" /> Agentes</button>
+            {meta.agents.length > 0 && (
+              <Select value={saved?.id ?? ""} onValueChange={(id) => id !== saved?.id && leave(() => onOpen(id))}>
+                <SelectTrigger aria-label="Trocar de agente" className="h-8 w-56 text-xs"><SelectValue placeholder="Novo agente (não salvo)" /></SelectTrigger>
+                <SelectContent>{meta.agents.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
+              </Select>
+            )}
+            <Button size="sm" variant="outline" className="h-8" onClick={() => leave(onAdd)}><Plus className="h-3.5 w-3.5" /> Adicionar agente</Button>
+          </div>
           <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight">
             {draft.name || "Novo agente"}
             <span className={cn("h-2 w-2 rounded-full", draft.is_active ? "bg-emerald-500" : "bg-muted-foreground/40")} />
