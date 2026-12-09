@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Bot, Kanban, LayoutDashboard, LayoutTemplate, Loader2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CrmBoard } from "./CrmBoard";
+import { CrmTabErrorBoundary } from "./CrmTabErrorBoundary";
 
 const CrmDashboard = lazy(() => import("./CrmDashboard"));
 const CrmProposalTemplates = lazy(() => import("./CrmProposalTemplates"));
@@ -40,11 +41,13 @@ export function CrmHome() {
           </button>
         ))}
       </div>
-      {tab === "funil" ? <CrmBoard /> : (
-        <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}>
-          {tab === "dashboard" ? <CrmDashboard /> : tab === "templates" ? <CrmProposalTemplates /> : tab === "vendedores" ? <CrmSellers /> : <CrmAgents />}
-        </Suspense>
-      )}
+      <CrmTabErrorBoundary key={tab} label={TABS.find((t) => t.id === tab)?.label ?? "esta área"}>
+        {tab === "funil" ? <CrmBoard /> : (
+          <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}>
+            {tab === "dashboard" ? <CrmDashboard /> : tab === "templates" ? <CrmProposalTemplates /> : tab === "vendedores" ? <CrmSellers /> : <CrmAgents />}
+          </Suspense>
+        )}
+      </CrmTabErrorBoundary>
     </div>
   );
 }

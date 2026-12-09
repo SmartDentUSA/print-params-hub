@@ -63,3 +63,4 @@
 - [x] Equipe: seletor "Habilitar CRM" no card de cada membro (mesmo campo da aba Vendedores do CRM).
 
 - [x] CRM Dashboard: conversão e receita fechada separadas em Equipamentos/Insumos, mantendo totais e Outros sem duplicar negócios mistos.
+- [x] CRM Vendedores: link direto abre a área correta, resposta antiga da equipe é normalizada e falhas ficam isoladas por aba; 3 testes de regras e teste de navegação/recuperação aprovados. Conferência com login real indisponível no Supabase externo.

@@ -77,7 +77,7 @@ export default function AdminViewSecure() {
   const [userRole, setUserRole] = useState<'admin' | 'author' | 'user' | 'distribuidor' | null>(null);
   const [isSupport, setIsSupport] = useState(false);
   const navigate = useNavigate();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('models');
@@ -240,6 +240,11 @@ export default function AdminViewSecure() {
 
     return () => subscription.unsubscribe();
   }, [loadUserAccess]);
+
+  // Links diretos das abas do CRM também precisam abrir a seção correspondente no painel.
+  useEffect(() => {
+    if (searchParams.has("crm_tab")) setActiveSection("so-crm");
+  }, [searchParams]);
 
   // Botão "Abrir a tela" do Copilot: abre a mesma seção do menu lateral.
   useEffect(() => {

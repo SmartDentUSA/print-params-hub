@@ -4,7 +4,8 @@ import { AlertTriangle, Copy, Kanban, LayoutDashboard, Loader2 } from "lucide-re
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { crmCall, type CrmSellerAccess } from "@/lib/crm/api";
+import { crmCall } from "@/lib/crm/api";
+import { normalizeSellerAccess } from "@/lib/crm/sellers";
 
 const ROLE_LABEL: Record<string, string> = { vendedor: "Vendedor", distribuicao: "Distribuição", marketing: "Marketing", cs: "CS", suporte: "Suporte", operacao: "Operação" };
 
@@ -12,7 +13,10 @@ const ROLE_LABEL: Record<string, string> = { vendedor: "Vendedor", distribuicao:
 export function CrmSellers() {
   const qc = useQueryClient();
   const [, setParams] = useSearchParams();
-  const q = useQuery({ queryKey: ["crm-sellers"], queryFn: () => crmCall<{ sellers: CrmSellerAccess[] }>("seller_list") });
+  const q = useQuery({
+    queryKey: ["crm-sellers"],
+    queryFn: async () => ({ sellers: normalizeSellerAccess(await crmCall("seller_list")) }),
+  });
   const toggle = useMutation({
     mutationFn: (v: { id: string; enabled: boolean }) => crmCall<{ seller: { name: string; enabled: boolean } }>("seller_set", { team_member_id: v.id, enabled: v.enabled }),
     onSuccess: ({ seller }) => { toast.success(seller.enabled ? `${seller.name} agora usa o CRM` : `${seller.name} não entra mais no CRM`); qc.invalidateQueries({ queryKey: ["crm-sellers"] }); },
