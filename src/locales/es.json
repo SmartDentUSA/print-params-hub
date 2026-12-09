@@ -53,6 +53,7 @@
     "optimized_for": "Parámetros optimizados para {{brand}} {{model}}",
     "normal_layers": "CAPAS NORMALES",
     "bottom_layers": "CAPAS INFERIORES",
+    "movement": "MOVIMIENTO",
     "wait_before_cure": "Espera antes del curado",
     "wait_after_cure": "Espera después del curado",
     "wait_before_cure_base": "Espera antes del curado base",

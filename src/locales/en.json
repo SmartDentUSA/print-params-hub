@@ -53,6 +53,7 @@
     "optimized_for": "Parameters optimized for {{brand}} {{model}}",
     "normal_layers": "NORMAL LAYERS",
     "bottom_layers": "BOTTOM LAYERS",
+    "movement": "MOVEMENT",
     "wait_before_cure": "Wait before cure",
     "wait_after_cure": "Wait after cure",
     "wait_before_cure_base": "Wait before base cure",

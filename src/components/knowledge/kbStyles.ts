@@ -344,10 +344,21 @@ export const kbStyles = `
 .kb-rcard-badges { display: flex; gap: 4px; flex-wrap: wrap; }
 .kb-cert-badge { padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; }
 
-.kb-rparams {
-  padding: 14px 16px;
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px;
+.kb-rparams { padding: 4px 16px 12px; }
+.kb-pgroup { padding-top: 10px; }
+.kb-pgroup + .kb-pgroup {
+  margin-top: 10px;
+  border-top: 1px solid hsl(var(--border));
 }
+.kb-pgroup-title {
+  margin-bottom: 8px;
+  font-size: 9px; font-weight: 700; line-height: 1.3;
+  letter-spacing: 0.6px;
+}
+.kb-pgrid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px;
+}
+@media (max-width: 420px) { .kb-pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kb-pitem-l {
   font-size: 9px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.6px; color: #9AA0A6;

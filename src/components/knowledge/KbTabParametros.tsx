@@ -17,6 +17,12 @@ interface ParamRow {
   layer_height: number | null;
   lift_speed: number | null;
   retract_speed: number | null;
+  wait_time_before_cure: number | null;
+  wait_time_after_cure: number | null;
+  wait_time_after_lift: number | null;
+  light_intensity: number | null;
+  xy_adjustment_x_pct: number | null;
+  xy_adjustment_y_pct: number | null;
   anti_aliasing: boolean | null;
   notes: string | null;
   resin?: { image_url: string | null; fda_510k: string | null; anvisa_registration: string | null; slug: string | null } | null;
@@ -116,7 +122,7 @@ export default function KbTabParametros() {
     (async () => {
       const { data: ps } = await supabase
         .from('parameter_sets')
-        .select('id,resin_name,cure_time,bottom_cure_time,bottom_layers,layer_height,lift_speed,retract_speed,anti_aliasing,notes')
+        .select('id,resin_name,cure_time,bottom_cure_time,bottom_layers,layer_height,lift_speed,retract_speed,wait_time_before_cure,wait_time_after_cure,wait_time_after_lift,light_intensity,xy_adjustment_x_pct,xy_adjustment_y_pct,anti_aliasing,notes')
         .eq('brand_slug', brand.slug)
         .eq('model_slug', model.slug)
         .eq('active', true)
@@ -282,12 +288,35 @@ function ResinCard({ p, index, t, onOpenSheet }: { p: ParamRow; index: number; t
         </div>
       </div>
       <div className="kb-rparams">
-        <ParamItem label={t('kb.parametros.exposure')} value={p.cure_time} unit="s" decimals={2} />
-        <ParamItem label={t('kb.parametros.bottom')} value={p.bottom_cure_time} unit="s" decimals={2} />
-        <ParamItem label={t('kb.parametros.layers')} value={p.bottom_layers} unit="un" />
-        <ParamItem label={t('kb.parametros.thickness')} value={p.layer_height} unit="mm" decimals={3} />
-        <ParamItem label={t('kb.parametros.lift_speed')} value={p.lift_speed} unit="mm/s" decimals={2} />
-        <ParamItem label={t('kb.parametros.retract_speed')} value={p.retract_speed} unit="mm/s" decimals={2} />
+        <section className="kb-pgroup" aria-label={t('parameters.normal_layers')}>
+          <h3 className="kb-pgroup-title">{t('parameters.normal_layers')}</h3>
+          <div className="kb-pgrid">
+            <ParamItem label={t('parameters.layer_height')} value={p.layer_height} unit="mm" decimals={3} />
+            <ParamItem label={t('parameters.cure_time')} value={p.cure_time} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.wait_before_cure')} value={p.wait_time_before_cure} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.wait_after_cure')} value={p.wait_time_after_cure} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.light_intensity')} value={p.light_intensity} unit="%" />
+            <ParamItem label={t('parameters.x_adjustment')} value={p.xy_adjustment_x_pct} unit="%" />
+            <ParamItem label={t('parameters.y_adjustment')} value={p.xy_adjustment_y_pct} unit="%" />
+          </div>
+        </section>
+        <section className="kb-pgroup" aria-label={t('parameters.bottom_layers')}>
+          <h3 className="kb-pgroup-title">{t('parameters.bottom_layers')}</h3>
+          <div className="kb-pgrid">
+            <ParamItem label={t('parameters.adhesion_time')} value={p.bottom_cure_time} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.transition_layers')} value={p.bottom_layers} unit="un" />
+            <ParamItem label={t('parameters.wait_before_cure_base')} value={p.wait_time_before_cure} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.wait_after_cure_base')} value={p.wait_time_after_cure} unit="s" decimals={2} />
+            <ParamItem label={t('parameters.wait_after_lift')} value={p.wait_time_after_lift} unit="s" decimals={2} />
+          </div>
+        </section>
+        <section className="kb-pgroup" aria-label={t('parameters.movement')}>
+          <h3 className="kb-pgroup-title">{t('parameters.movement')}</h3>
+          <div className="kb-pgrid">
+            <ParamItem label={t('kb.parametros.lift_speed')} value={p.lift_speed} unit="mm/s" decimals={2} />
+            <ParamItem label={t('kb.parametros.retract_speed')} value={p.retract_speed} unit="mm/s" decimals={2} />
+          </div>
+        </section>
       </div>
       <div className="kb-rfoot">
         {p.anti_aliasing && (
