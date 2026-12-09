@@ -340,7 +340,7 @@ function ResinCard({ p, index, t, onOpenSheet }: { p: ParamRow; index: number; t
 }
 
 function ParamItem({ label, value, unit, decimals = 0 }: { label: string; value: number | string | null; unit: string; decimals?: number }) {
-  const shown = formatParameterValue(value, decimals);
+  const shown = formatParameterValue(value);
   return (
     <div className="kb-pitem">
       <div className="kb-pitem-l">{label}</div>

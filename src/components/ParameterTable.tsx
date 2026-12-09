@@ -34,9 +34,8 @@ export function ParameterTable({ parameterSet, processingInstructions, infoCardU
   const { toast } = useToast();
   const { t } = useLanguage();
 
-  const formatValue = (value: number | undefined | null, type?: string): string => {
-    const decimals = type === 'height' ? 3 : type === 'percentage' ? 1 : type === 'integer' ? 0 : 2;
-    return formatParameterValue(value, decimals);
+  const formatValue = (value: number | undefined | null, _type?: string): string => {
+    return formatParameterValue(value);
   };
 
   const normalLayersParams = [
