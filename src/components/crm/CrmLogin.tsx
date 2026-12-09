@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import bg from "@/assets/crm/crm-login-bg.png.asset.json";
 import logo from "@/assets/smartdent-logo-light.png.asset.json";
-import { localPhoneDigits } from "@/lib/phoneInput";
+import { PhoneInputWithDDI } from "@/components/PhoneInputWithDDI";
+import { restoredCrmPhone, validCrmPhone } from "@/lib/crm/loginPhone";
 import { phoneLogin } from "@/lib/teamLogin";
 import { newPasswordError } from "@/lib/teamPassword";
 import { resolveAssetUrl } from "@/utils/assetUrl";
@@ -11,20 +12,15 @@ export const CRM_PHONE_KEY = "crm_login_phone";
 export const CRM_SESSION_ONLY_KEY = "crm_session_only";
 export const CRM_SESSION_ALIVE_KEY = "crm_session_alive";
 
-function formatPhone(v: string) {
-  const d = localPhoneDigits(v);
-  if (d.length <= 2) return d;
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
-}
 const stored = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 const FIELD = "h-12 w-full rounded-full border border-white/10 bg-white/10 px-6 text-[15px] text-white placeholder:text-white/70 outline-none transition focus:border-[#FF7A1A] focus:bg-white/15 focus:ring-2 focus:ring-[#FF7A1A]/30";
 
 /** Entrada do CRM para a equipe: celular + senha, sobre vidro. A senha inicial precisa ser trocada no primeiro acesso. */
 export function CrmLogin({ onAdminLogin }: { onAdminLogin?: () => void }) {
-  const [phone, setPhone] = useState(() => formatPhone(stored(CRM_PHONE_KEY) ?? ""));
+  const [initialPhone] = useState(() => restoredCrmPhone(stored(CRM_PHONE_KEY), stored("crm_login_country")));
+  const [phone, setPhone] = useState(initialPhone.phone);
+  const [countryCode, setCountryCode] = useState(initialPhone.countryCode);
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(() => stored(CRM_SESSION_ONLY_KEY) !== "1");
   const [step, setStep] = useState<"login" | "change">("login");
@@ -44,8 +40,8 @@ export function CrmLogin({ onAdminLogin }: { onAdminLogin?: () => void }) {
     setBusy(true);
     try {
       try {
-        if (remember) { localStorage.setItem(CRM_PHONE_KEY, localPhoneDigits(phone)); localStorage.removeItem(CRM_SESSION_ONLY_KEY); }
-        else { localStorage.removeItem(CRM_PHONE_KEY); localStorage.setItem(CRM_SESSION_ONLY_KEY, "1"); }
+        if (remember) { localStorage.setItem(CRM_PHONE_KEY, phone); localStorage.setItem("crm_login_country", countryCode); localStorage.removeItem(CRM_SESSION_ONLY_KEY); }
+        else { localStorage.removeItem(CRM_PHONE_KEY); localStorage.removeItem("crm_login_country"); localStorage.setItem(CRM_SESSION_ONLY_KEY, "1"); }
         sessionStorage.setItem(CRM_SESSION_ALIVE_KEY, "1");
       } catch { /* armazenamento indisponível: segue sem lembrar */ }
       const r = await phoneLogin({ phone, password, newPassword: step === "change" ? next : undefined, teamOnly: true });
@@ -56,7 +52,7 @@ export function CrmLogin({ onAdminLogin }: { onAdminLogin?: () => void }) {
     } finally { setBusy(false); }
   };
 
-  const ready = localPhoneDigits(phone).length >= 10 && password.length > 0 && (step === "login" || (next.length > 0 && confirm.length > 0));
+  const ready = validCrmPhone(phone, countryCode) && password.length > 0 && (step === "login" || (next.length > 0 && confirm.length > 0));
 
   return (
     <main
@@ -79,7 +75,7 @@ export function CrmLogin({ onAdminLogin }: { onAdminLogin?: () => void }) {
         <form onSubmit={submit} className="space-y-3.5">
           {step === "login" ? (
             <>
-              <input aria-label="Celular" className={FIELD} placeholder="Celular" inputMode="numeric" autoComplete="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} required />
+              <PhoneInputWithDDI value={phone} onChange={setPhone} onCountryChange={setCountryCode} initialCountryCode={initialPhone.countryCode} placeholder="Celular" inputClassName={`${FIELD} px-4`} countryClassName="h-12 rounded-full" required />
               <input aria-label="Senha" className={FIELD} placeholder="Senha" type="password" autoComplete="current-password" maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} required />
               <div className="flex items-center justify-between gap-2 whitespace-nowrap px-1 pt-1 text-xs text-white sm:text-[13px]">
                 <label className="flex cursor-pointer items-center gap-2">

@@ -44,11 +44,15 @@ interface PhoneInputWithDDIProps {
   onChange: (value: string) => void;
   placeholder?: string;
   required?: boolean;
+  initialCountryCode?: string;
+  inputClassName?: string;
+  countryClassName?: string;
+  onCountryChange?: (code: string) => void;
 }
 
-export function PhoneInputWithDDI({ value, onChange, placeholder, required }: PhoneInputWithDDIProps) {
+export function PhoneInputWithDDI({ value, onChange, placeholder, required, initialCountryCode = "55", inputClassName, countryClassName, onCountryChange }: PhoneInputWithDDIProps) {
   const [open, setOpen] = useState(false);
-  const [selectedCode, setSelectedCode] = useState("55");
+  const [selectedCode, setSelectedCode] = useState(initialCountryCode);
 
   const selected = useMemo(() => COUNTRIES.find(c => c.code === selectedCode) || COUNTRIES[0], [selectedCode]);
 
@@ -66,6 +70,7 @@ export function PhoneInputWithDDI({ value, onChange, placeholder, required }: Ph
 
   const handleCountrySelect = (code: string) => {
     setSelectedCode(code);
+    onCountryChange?.(code);
     setOpen(false);
     // Re-emit value with new DDI
     if (phoneNumber) onChange(code + phoneNumber);
@@ -79,7 +84,9 @@ export function PhoneInputWithDDI({ value, onChange, placeholder, required }: Ph
             type="button"
             variant="outline"
             role="combobox"
-            className="w-[110px] shrink-0 justify-between px-2 font-normal"
+            aria-label="País do celular"
+            aria-expanded={open}
+            className={cn("w-[110px] shrink-0 justify-between px-2 font-normal", countryClassName)}
           >
             <span className="text-base mr-1">{selected.flag}</span>
             <span className="text-sm">+{selected.code}</span>
@@ -95,7 +102,7 @@ export function PhoneInputWithDDI({ value, onChange, placeholder, required }: Ph
                 {COUNTRIES.map((country) => (
                   <CommandItem
                     key={country.code + country.name}
-                    value={country.name}
+                    value={`${country.name} +${country.code}`}
                     onSelect={() => handleCountrySelect(country.code)}
                   >
                     <span className="text-base mr-2">{country.flag}</span>
@@ -111,11 +118,14 @@ export function PhoneInputWithDDI({ value, onChange, placeholder, required }: Ph
       </Popover>
       <Input
         type="tel"
+        aria-label="Celular"
+        autoComplete="tel-national"
+        inputMode="tel"
         placeholder={placeholder || "(11) 99999-9999"}
         value={phoneNumber}
         onChange={(e) => handlePhoneChange(e.target.value)}
         required={required}
-        className="flex-1"
+        className={cn("min-w-0 flex-1", inputClassName)}
       />
     </div>
   );
