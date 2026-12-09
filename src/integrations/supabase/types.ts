@@ -151,6 +151,31 @@ export type Database = {
         }
         Relationships: []
       }
+      _bkp_kol_removido_20261209: {
+        Row: {
+          id: string | null
+          is_kol: boolean | null
+          prof_kol_commissions: Json | null
+          prof_kol_coupons: Json | null
+          prof_kol_form_ids: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string | null
+          is_kol?: boolean | null
+          prof_kol_commissions?: Json | null
+          prof_kol_coupons?: Json | null
+          prof_kol_form_ids?: Json | null
+        }
+        Update: {
+          id?: string | null
+          is_kol?: boolean | null
+          prof_kol_commissions?: Json | null
+          prof_kol_coupons?: Json | null
+          prof_kol_form_ids?: Json | null
+        }
+        Relationships: []
+      }
       _bkp_post_targets_20261112: {
         Row: {
           _bkp_at: string | null
