@@ -48,6 +48,22 @@ export type Database = {
         }
         Relationships: []
       }
+      _bkp_empresa_endereco_20261209: {
+        Row: {
+          empresa_endereco: Json | null
+          id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          empresa_endereco?: Json | null
+          id?: string | null
+        }
+        Update: {
+          empresa_endereco?: Json | null
+          id?: string | null
+        }
+        Relationships: []
+      }
       _bkp_inst_config_20261112: {
         Row: {
           _bkp_at: string | null
@@ -42331,6 +42347,7 @@ export type Database = {
           wa_click_count: number
         }[]
       }
+      fn_normalize_addr: { Args: { j: Json }; Returns: Json }
       fn_normalize_phone: { Args: { _raw: string }; Returns: string }
       fn_normalize_printer_brand: {
         Args: { p_raw: string }
