@@ -5048,6 +5048,97 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_proposals: {
+        Row: {
+          contract_entity: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          deal_id: string
+          file_id: string | null
+          freight_type: string | null
+          id: string
+          installments: number | null
+          items: NonNullable<Json>
+          lead_id: string | null
+          notes: string | null
+          number: string | null
+          party: NonNullable<Json>
+          payment_method: string | null
+          price_table_id: string | null
+          price_table_name: string | null
+          seq: number
+          status: string
+          totals: NonNullable<Json>
+          updated_at: string
+          valid_until: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          contract_entity: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id: string
+          file_id?: string | null
+          freight_type?: string | null
+          id?: string
+          installments?: number | null
+          items?: NonNullable<Json>
+          lead_id?: string | null
+          notes?: string | null
+          number?: never
+          party?: NonNullable<Json>
+          payment_method?: string | null
+          price_table_id?: string | null
+          price_table_name?: string | null
+          seq?: never
+          status?: string
+          totals?: NonNullable<Json>
+          updated_at?: string
+          valid_until?: string | null
+        }
+        Update: {
+          contract_entity?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          deal_id?: string
+          file_id?: string | null
+          freight_type?: string | null
+          id?: string
+          installments?: number | null
+          items?: NonNullable<Json>
+          lead_id?: string | null
+          notes?: string | null
+          number?: never
+          party?: NonNullable<Json>
+          payment_method?: string | null
+          price_table_id?: string | null
+          price_table_name?: string | null
+          seq?: never
+          status?: string
+          totals?: NonNullable<Json>
+          updated_at?: string
+          valid_until?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_proposals_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_proposals_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "crm_deal_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_timeline_unresolved: {
         Row: {
           attempts: number
@@ -6312,6 +6403,7 @@ export type Database = {
           closed_at: string | null
           company_id: string | null
           created_at: string | null
+          crm_contract_entity: string | null
           currency: string | null
           custom_fields: Json | null
           deal_hash: string | null
@@ -6366,6 +6458,7 @@ export type Database = {
           closed_at?: string | null
           company_id?: string | null
           created_at?: string | null
+          crm_contract_entity?: string | null
           currency?: string | null
           custom_fields?: Json | null
           deal_hash?: string | null
@@ -6419,6 +6512,7 @@ export type Database = {
           closed_at?: string | null
           company_id?: string | null
           created_at?: string | null
+          crm_contract_entity?: string | null
           currency?: string | null
           custom_fields?: Json | null
           deal_hash?: string | null

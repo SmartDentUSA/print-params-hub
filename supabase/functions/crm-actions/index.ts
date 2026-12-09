@@ -9,8 +9,10 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { addDealNote, moveDealToStage, piperunGet, piperunPost, piperunPut, updateDealOwner } from "../_shared/piperun-field-map.ts";
 import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
+import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
+import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, piperunLocalDateTime, safeFileName, type Actor,
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor,
 } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -67,7 +69,7 @@ async function resolveCtx(req: Request): Promise<Ctx | null> {
 }
 
 const DEAL_COLS =
-  "id, piperun_deal_id, lead_id, person_id, company_id, pipeline_id, pipeline_name, stage_id, stage_name, status, value, value_ps, value_mrr, product, owner_id, owner_name, origin_name, piperun_origin_name, loss_reason, loss_comment, deal_title, piperun_created_at, created_at, closed_at, last_contact_at, last_stage_updated_at, piperun_updated_at, tags, temperature";
+  "id, piperun_deal_id, lead_id, person_id, company_id, pipeline_id, pipeline_name, stage_id, stage_name, status, value, value_ps, value_mrr, product, owner_id, owner_name, origin_name, piperun_origin_name, loss_reason, loss_comment, deal_title, piperun_created_at, created_at, closed_at, last_contact_at, last_stage_updated_at, piperun_updated_at, tags, temperature, billing_entity, crm_contract_entity";
 
 async function loadDeal(ctx: Ctx, dealId: string) {
   const { data: deal } = await sb.from("deals").select(DEAL_COLS).eq("id", dealId).maybeSingle();
@@ -128,6 +130,17 @@ const requirePiperun = (deal: any) => {
 class HttpError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
 
 // ── Entradas ──
+// Campos do cadastro de profissionais (os mesmos do Portal Profissional) + dados da pessoa jurídica para contrato.
+const CONTACT_TEXT: Record<string, number> = {
+  prof_cro: 60, area_atuacao: 120, especialidade: 200, prof_mini_cv: 4000,
+  prof_wa_ddi: 6, prof_wa_number: 30, prof_course_wa_ddi: 6, prof_course_wa_number: 30,
+  instagram: 200, prof_tiktok: 200, prof_youtube: 300, prof_site: 300,
+  prof_cep: 20, prof_city: 120, prof_state: 60, pessoa_cpf: 20,
+  empresa_cnpj: 24, empresa_razao_social: 300, empresa_nome: 300, empresa_cidade: 120, empresa_uf: 60, empresa_ie: 40, empresa_email_nf: 200, empresa_telefone: 40,
+};
+const CONTACT_JSON = ["pessoa_endereco", "empresa_endereco", "prof_qualifications", "prof_university_roles"];
+const CONTACT_KEYS = [...Object.keys(CONTACT_TEXT), ...CONTACT_JSON, "prof_photo_url"];
+
 const uuid = z.string().uuid();
 const BoardIn = z.object({
   pipeline_id: z.number().int().optional(), owner: z.string().max(64).optional().nullable(),
@@ -149,6 +162,31 @@ const SendIn = z.object({ deal_id: uuid, message: z.string().trim().min(1).max(4
 const UploadIn = z.object({ deal_id: uuid, file_name: z.string().trim().min(1).max(200), mime_type: z.string().max(120).optional().nullable(), size_bytes: z.number().int().min(1).max(MAX_FILE_BYTES) });
 const FileIn = z.object({ file_id: uuid });
 const OwnerIn = z.object({ deal_id: uuid, team_member_id: uuid });
+const optText = (max: number) => z.string().max(max).nullable().optional();
+const AddrIn = z.object({ street: optText(300), number: optText(60), complement: optText(120), district: optText(120), postal_code: optText(20) }).strict().nullable().optional();
+const ContactIn = z.object({
+  deal_id: uuid,
+  fields: z.object({
+    ...Object.fromEntries(Object.entries(CONTACT_TEXT).map(([k, max]) => [k, optText(max)])),
+    pessoa_endereco: AddrIn, empresa_endereco: AddrIn,
+    prof_qualifications: z.record(z.array(z.record(z.unknown())).max(40)).nullable().optional(),
+    prof_university_roles: z.array(z.record(z.unknown())).max(40).nullable().optional(),
+  }).strict(),
+});
+const EntityIn = z.object({ deal_id: uuid, entity: z.enum(["pf", "pj"]) });
+const ProposalIn = z.object({
+  deal_id: uuid, contract_entity: z.enum(["pf", "pj"]),
+  items: z.array(z.object({
+    name: z.string().trim().min(1).max(300), sku: optText(80), group: optText(200),
+    quantity: z.number().positive().max(100000), unit_price: z.number().min(0).max(1e8), list_price: z.number().min(0).max(1e8).nullable().optional(),
+  })).min(1).max(200),
+  freight_value: z.number().min(0).max(1e7).optional(), freight_type: optText(60), payment_method: optText(120),
+  installments: z.number().int().min(1).max(60).nullable().optional(),
+  valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: optText(3000),
+  price_table_id: uuid.nullable().optional(), price_table_name: optText(200),
+});
+const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
+const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const r = schema.safeParse(data ?? {});
@@ -191,15 +229,16 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   };
 }
 
-const LEAD_COLS =
+const LEAD_BASE_COLS =
   "id, nome, email, telefone_normalized, telefone_raw, area_atuacao, especialidade, produto_interesse, produto_interesse_auto, pais_origem, tem_scanner, tem_impressora, cidade, uf, origem_campanha, origem_primeiro_contato, form_name, source, lead_status, temperatura_lead, empresa_nome, empresa_cnpj, empresa_cidade, empresa_uf, pessoa_cargo, id_cliente_smart, codigo_contrato, informacao_desejada, whatsapp_lid, whatsapp_opt_out, data_primeiro_contato, created_at, updated_at";
+const LEAD_COLS = [...new Set([...LEAD_BASE_COLS.split(", "), ...CONTACT_KEYS])].join(", ");
 
 async function actionDeal(ctx: Ctx, raw: unknown) {
   const { deal_id } = parse(DealIn, raw);
   const deal = await loadDeal(ctx, deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
   const leadId = await canonicalLeadId(deal.lead_id);
-  const [lead, person, company, activities, notes, files, events, stageInfo, stage] = await Promise.all([
+  const [lead, person, company, activities, notes, files, events, stageInfo, stage, proposals] = await Promise.all([
     leadId ? sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle().then((r) => r.data) : null,
     deal.person_id ? sb.from("people").select("id, nome, email, telefone_normalized, cargo").eq("id", deal.person_id).maybeSingle().then((r) => r.data) : null,
     deal.company_id ? sb.from("companies").select("id, nome, razao_social, cnpj, cidade, uf, segmento, website").eq("id", deal.company_id).maybeSingle().then((r) => r.data) : null,
@@ -212,9 +251,13 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
       : [],
     stagesOf(deal.pipeline_id),
     currentStage(deal),
+    sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => r.data ?? []),
   ]);
+  const entity = defaultContractEntity(deal.crm_contract_entity, deal.billing_entity);
   return {
-    deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null },
+    deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null, contract_entity: entity },
+    contract: { pf: contractParty("pf", lead as any), pj: contractParty("pj", lead as any) },
+    proposals,
     lead, person, company, activities, notes, files, events,
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
     can_edit_owner: ctx.actor.isAdmin,
@@ -511,11 +554,202 @@ async function actionOwner(ctx: Ctx, raw: unknown) {
   return { ok: true };
 }
 
+// ── Contato (cadastro de profissionais) e dados para contrato ──
+const blank = (v: unknown) => { const s = typeof v === "string" ? v.trim() : v; return s === "" || s === undefined ? null : s; };
+const onlyDigits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+
+const addr5 = (v: unknown) => {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  return Object.fromEntries(["street", "number", "complement", "district", "postal_code"].map((x) => [x, blank(o[x]) ?? null]));
+};
+const emptyJson = (v: unknown) => v == null || (Array.isArray(v) ? v.length === 0 : typeof v === "object" && Object.values(v as object).every((x) => !Array.isArray(x) || x.length === 0));
+
+async function actionSaveContact(ctx: Ctx, raw: unknown) {
+  const input = parse(ContactIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const leadId = await canonicalLeadId(deal.lead_id);
+  if (!leadId) throw new HttpError("Este negócio não está ligado a um lead.", 409);
+  const fields: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input.fields)) fields[k] = blank(v);
+  if ("pessoa_cpf" in fields && fields.pessoa_cpf) {
+    const d = onlyDigits(fields.pessoa_cpf);
+    if (d.length !== 11) throw new HttpError("CPF inválido: informe os 11 dígitos.", 400);
+    fields.pessoa_cpf = d;
+  }
+  if ("empresa_cnpj" in fields && fields.empresa_cnpj) {
+    const d = onlyDigits(fields.empresa_cnpj);
+    if (d.length !== 14) throw new HttpError("CNPJ inválido: informe os 14 dígitos.", 400);
+    fields.empresa_cnpj = d;
+  }
+  if (fields.empresa_email_nf && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(fields.empresa_email_nf))) throw new HttpError("E-mail para nota fiscal inválido.", 400);
+  const cols = Object.keys(fields);
+  if (!cols.length) return { ok: true, changed: 0 };
+  const { data: before } = await sb.from("lia_attendances").select(cols.join(", ")).eq("id", leadId).is("merged_into", null).maybeSingle();
+  if (!before) throw new HttpError("Lead não encontrado.", 404);
+  const changed: Record<string, unknown> = {};
+  for (const k of cols) {
+    let next = fields[k];
+    let old = (before as any)[k] ?? null;
+    if (k === "pessoa_endereco" || k === "empresa_endereco") {
+      // Endereço: compara e grava só as cinco chaves do cadastro; o que não mudou não é regravado.
+      next = addr5(next); old = addr5(old);
+    } else if (k === "prof_qualifications" || k === "prof_university_roles") {
+      if (emptyJson(next)) next = null;
+      if (emptyJson(old)) old = null;
+    }
+    if (JSON.stringify(old) !== JSON.stringify(next ?? null)) changed[k] = next ?? null;
+  }
+  const keys = Object.keys(changed);
+  if (!keys.length) return { ok: true, changed: 0 };
+  const { error } = await sb.from("lia_attendances").update({ ...changed, prof_updated_at: new Date().toISOString() }).eq("id", leadId).is("merged_into", null);
+  if (error) { console.error("[crm-actions] save_contact", error.message); throw new HttpError("Não foi possível salvar os dados do contato.", 500); }
+  await logTimeline(deal, "crm_contact_updated", `${leadId}:${Date.now()}`, { fields: keys }, ctx);
+  // PipeRun: só preenche o que estiver vazio em Pessoa/Organização já existentes; falha não desfaz o salvamento.
+  let crm = { person_fields: [] as string[], company_fields: [] as string[], skipped: true };
+  try { crm = await syncProfessionalToCrm(sb, leadId, changed); } catch (e) { console.warn("[crm-actions] contato → PipeRun", e); }
+  return { ok: true, changed: keys.length, piperun: crm };
+}
+
+async function actionContractEntity(ctx: Ctx, raw: unknown) {
+  const input = parse(EntityIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  if (deal.crm_contract_entity === input.entity) return { ok: true, unchanged: true };
+  const { error } = await sb.from("deals").update({ crm_contract_entity: input.entity }).eq("id", deal.id);
+  if (error) throw new HttpError("Não foi possível salvar a escolha.", 500);
+  await logTimeline(deal, "crm_contract_entity_set", `${deal.id}:${input.entity}:${Date.now()}`, { entity: input.entity }, ctx);
+  return { ok: true };
+}
+
+// ── Proposta ──
+async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
+  const { deal_id } = parse(DealIn, raw);
+  if (!(await loadDeal(ctx, deal_id))) throw new HttpError("Negócio não encontrado.", 404);
+  // Mesma regra da "Tabela vigente" da Agenda; sem tabela vigente, vale o preço de tabela da Loja Oficial.
+  const { data: rows } = await sb.from("promotional_tables")
+    .select("id, name, status, commercial_active, valid_from, valid_until, updated_at, price_table_mode, price_table_distributor_id")
+    .eq("commercial_active", true).eq("status", "active");
+  const t = (pickCommercialTables((rows ?? []) as any[], Date.now()).current?.row ?? null) as any;
+  const own = !!t && (t.price_table_mode === "exclusive" || t.price_table_mode === "clone");
+  let list: any = null;
+  if (own) {
+    list = (await sb.from("dealer_price_lists").select("id, currency").eq("promotional_table_id", t.id).maybeSingle()).data;
+  } else {
+    let distId: string | null = t?.price_table_distributor_id ?? null;
+    if (!distId) distId = (await sb.from("distributors").select("id").ilike("nome_fantasia", "%Loja Oficial%").limit(1).maybeSingle()).data?.id ?? null;
+    if (distId) {
+      list = (await sb.from("dealer_price_lists").select("id, currency").eq("distributor_id", distId).is("promotional_table_id", null)
+        .order("version", { ascending: false }).limit(1).maybeSingle()).data;
+    }
+  }
+  const products: Array<Record<string, unknown>> = [];
+  if (t) {
+    const { data: secs } = await sb.from("promotional_table_sections").select("id, title, sort_order").eq("promotional_table_id", t.id).order("sort_order");
+    const ids = (secs ?? []).map((s: any) => s.id);
+    const { data: combo } = ids.length
+      ? await sb.from("promotional_table_items").select("id, section_id, name, sku, quantity, market_unit_price, promotional_unit_price, sort_order").in("section_id", ids).order("sort_order")
+      : { data: [] as any[] };
+    for (const s of secs ?? []) {
+      for (const i of (combo ?? []).filter((x: any) => x.section_id === (s as any).id)) {
+        const unit = Number(i.promotional_unit_price) || 0;
+        if (unit <= 0) continue;
+        products.push({ key: `combo:${i.id}`, name: i.name, sku: i.sku ?? null, category: (s as any).title, group: (s as any).title,
+          list_price: Number(i.market_unit_price) || unit, unit_price: unit, default_qty: Number(i.quantity) || 1 });
+      }
+    }
+  }
+  if (list) {
+    const { data: items } = await sb.from("dealer_price_items")
+      .select("id, name, sku, category, price_base, price_dealer, is_active, sort_order").eq("price_list_id", list.id).order("category").order("name").limit(1000);
+    for (const i of items ?? []) {
+      const base = Number(i.price_base) || 0;
+      const unit = own ? (Number(i.price_dealer) || base) : base;
+      if (i.is_active === false || unit <= 0) continue;
+      products.push({ key: i.id, name: i.name, sku: i.sku ?? null, category: i.category ?? "Outros", group: null, list_price: Math.max(base, unit), unit_price: unit, default_qty: 1 });
+    }
+  }
+  return {
+    table: t ? { id: t.id, name: t.name, valid_until: t.valid_until } : null,
+    source: t ? `Tabela vigente: ${t.name}` : "Preço de tabela (Loja Oficial)",
+    currency: list?.currency ?? "BRL", products,
+  };
+}
+
+const brl = (n: unknown) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(n) || 0);
+
+async function actionProposalSave(ctx: Ctx, raw: unknown) {
+  const input = parse(ProposalIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  if (deal.status !== "aberta") throw new HttpError("Só negócios em aberto recebem proposta.", 409);
+  const leadId = await canonicalLeadId(deal.lead_id);
+  if (!leadId) throw new HttpError("Este negócio não está ligado a um lead.", 409);
+  const { data: lead } = await sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle();
+  const party = contractParty(input.contract_entity, lead as any);
+  if (!party.name) throw new HttpError(`Preencha "${party.missing[0]}" em Informações do Contato antes de gerar a proposta.`, 409);
+  const totals = proposalTotals(input.items as any, input.freight_value ?? 0);
+  const { items, ...sums } = totals;
+  const { data: proposal, error } = await sb.from("crm_proposals").insert({
+    deal_id: deal.id, lead_id: leadId, contract_entity: input.contract_entity, party, items, totals: sums,
+    payment_method: blank(input.payment_method), installments: input.installments ?? null, freight_type: blank(input.freight_type),
+    valid_until: input.valid_until ?? null, notes: blank(input.notes),
+    price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
+    created_by: ctx.userId, created_by_name: ctx.displayName,
+  }).select("*").single();
+  if (error || !proposal) { console.error("[crm-actions] proposal_save", error?.message); throw new HttpError("Não foi possível salvar a proposta.", 500); }
+  if (deal.crm_contract_entity !== input.contract_entity) await sb.from("deals").update({ crm_contract_entity: input.contract_entity }).eq("id", deal.id);
+  const pid = piperunDealId(deal);
+  if (pid && PIPERUN_KEY) {
+    const lines = items.map((i) => `${esc(i.quantity)} × ${esc(i.name)} — ${esc(brl(i.unit_price))} = ${esc(brl(i.total))}`).join("<br>");
+    await addDealNote(PIPERUN_KEY, pid,
+      `<b>Proposta ${esc(proposal.number)}</b> gerada por ${esc(ctx.displayName)} (CRM Smart Dent)<br>` +
+      `Cliente: ${esc(party.name)} (${input.contract_entity === "pj" ? "pessoa jurídica" : "pessoa física"})<br>${lines}<br>` +
+      (sums.freight ? `Frete: ${esc(brl(sums.freight))}<br>` : "") + `<b>Total: ${esc(brl(sums.total))}</b>` +
+      (proposal.payment_method ? `<br>Pagamento: ${esc(proposal.payment_method)}${proposal.installments ? ` em ${proposal.installments}x` : ""}` : "") +
+      (proposal.valid_until ? `<br>Validade: ${esc(String(proposal.valid_until).split("-").reverse().join("/"))}` : "")).catch((e) => console.warn("[crm-actions] nota da proposta", e));
+  }
+  await logTimeline(deal, "crm_proposal_created", proposal.id, { number: proposal.number, total: sums.total, items: items.length, entity: input.contract_entity }, ctx);
+  return {
+    ok: true, proposal,
+    seller: { name: ctx.tm?.nome_completo ?? ctx.displayName, email: ctx.tm?.email ?? null, phone: ctx.tm?.whatsapp_number ?? null },
+  };
+}
+
+async function loadProposal(ctx: Ctx, proposalId: string) {
+  const { data: p } = await sb.from("crm_proposals").select("*").eq("id", proposalId).maybeSingle();
+  if (!p) return null;
+  const deal = await loadDeal(ctx, p.deal_id);
+  return deal ? { proposal: p as any, deal } : null;
+}
+
+async function actionProposalAttach(ctx: Ctx, raw: unknown) {
+  const input = parse(ProposalAttachIn, raw);
+  const hit = await loadProposal(ctx, input.proposal_id);
+  if (!hit) throw new HttpError("Proposta não encontrada.", 404);
+  const { data: f } = await sb.from("crm_deal_files").select("id, deal_id").eq("id", input.file_id).maybeSingle();
+  if (!f || f.deal_id !== hit.deal.id) throw new HttpError("Arquivo não pertence a este negócio.", 400);
+  await sb.from("crm_proposals").update({ file_id: f.id }).eq("id", hit.proposal.id);
+  return { ok: true };
+}
+
+async function actionProposalStatus(ctx: Ctx, raw: unknown) {
+  const input = parse(ProposalStatusIn, raw);
+  const hit = await loadProposal(ctx, input.proposal_id);
+  if (!hit) throw new HttpError("Proposta não encontrada.", 404);
+  if (hit.proposal.status === "assinada") throw new HttpError("Proposta assinada não pode ser alterada.", 409);
+  await sb.from("crm_proposals").update({ status: input.status }).eq("id", hit.proposal.id);
+  await logTimeline(hit.deal, "crm_proposal_status", `${hit.proposal.id}:${input.status}:${Date.now()}`, { number: hit.proposal.number, status: input.status }, ctx);
+  return { ok: true };
+}
+
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
+  save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
+  proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
 };
 
 Deno.serve(async (req) => {

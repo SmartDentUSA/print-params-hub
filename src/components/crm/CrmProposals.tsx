@@ -1,0 +1,286 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ExternalLink, FileText, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
+  type CrmProduct, type CrmProposal, type CrmProposalCatalog, type CrmSeller, type ProposalStatus,
+} from "@/lib/crm/api";
+import { formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
+import { buildProposalPdf, proposalFileName } from "@/lib/crm/proposalPdf";
+import { cn } from "@/lib/utils";
+import { useCrmRefresh } from "./CrmQuickDialogs";
+
+type Line = { key: string; name: string; sku: string | null; group: string | null; quantity: number; unit_price: number; list_price: number };
+const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+const FREIGHT_TYPES = ["CIF (por conta da Smart Dent)", "FOB (por conta do cliente)"];
+
+/** Gera o PDF, guarda em Arquivos do negócio e liga à proposta. */
+async function attachPdf(dealId: string, proposal: CrmProposal, seller?: CrmSeller | null): Promise<Blob> {
+  const blob = await buildProposalPdf(proposal, seller);
+  const r = await crmCall<{ file: CrmFile; upload: { path: string; token: string } }>("file_upload", {
+    deal_id: dealId, file_name: proposalFileName(proposal), mime_type: "application/pdf", size_bytes: blob.size,
+  });
+  const { error } = await supabase.storage.from(CRM_FILES_BUCKET).uploadToSignedUrl(r.upload.path, r.upload.token, blob, { contentType: "application/pdf" });
+  if (error) { await crmCall("file_delete", { file_id: r.file.id }).catch(() => null); throw new Error("O envio do PDF falhou."); }
+  await crmCall("proposal_attach", { proposal_id: proposal.id, file_id: r.file.id });
+  return blob;
+}
+const openBlob = (blob: Blob) => { const url = URL.createObjectURL(blob); window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
+
+export function ProposalDialog({ d, open, onClose }: { d: CrmDealDetail; open: boolean; onClose: () => void }) {
+  const refresh = useCrmRefresh();
+  const dealId = d.deal.id;
+  const catalog = useQuery({ queryKey: ["crm-proposal-catalog", dealId], enabled: open, staleTime: 5 * 60_000, queryFn: () => crmCall<CrmProposalCatalog>("proposal_catalog", { deal_id: dealId }) });
+  const [entity, setEntity] = useState<ContractEntity>(d.deal.contract_entity);
+  const [search, setSearch] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [freight, setFreight] = useState("");
+  const [freightType, setFreightType] = useState("");
+  const [payment, setPayment] = useState("");
+  const [installments, setInstallments] = useState("");
+  const [validUntil, setValidUntil] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+  const [custom, setCustom] = useState({ name: "", price: "" });
+  const party = d.contract[entity];
+  const validity = validUntil ?? catalog.data?.table?.valid_until ?? "";
+
+  const found = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const all = catalog.data?.products ?? [];
+    return (q ? all.filter((p) => `${p.name} ${p.sku ?? ""} ${p.category}`.toLowerCase().includes(q)) : all).slice(0, 80);
+  }, [catalog.data, search]);
+
+  const add = (p: CrmProduct) => setLines((ls) => ls.some((l) => l.key === p.key)
+    ? ls.map((l) => (l.key === p.key ? { ...l, quantity: l.quantity + 1 } : l))
+    : [...ls, { key: p.key, name: p.name, sku: p.sku, group: p.group, quantity: p.default_qty || 1, unit_price: p.unit_price, list_price: p.list_price }]);
+  const patch = (key: string, v: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...v } : l)));
+  const addCustom = () => {
+    const price = Number(custom.price.replace(",", "."));
+    if (!custom.name.trim() || !(price >= 0) || custom.price === "") { toast.error("Informe o nome e o preço do item."); return; }
+    setLines((ls) => [...ls, { key: `avulso:${crypto.randomUUID()}`, name: custom.name.trim(), sku: null, group: null, quantity: 1, unit_price: price, list_price: price }]);
+    setCustom({ name: "", price: "" });
+  };
+
+  const freightValue = money(Number(freight.replace(",", ".")) || 0);
+  const subtotal = money(lines.reduce((a, l) => a + l.quantity * money(l.unit_price), 0));
+  const listTotal = money(lines.reduce((a, l) => a + l.quantity * Math.max(l.list_price, l.unit_price), 0));
+  const total = money(subtotal + freightValue);
+
+  const create = useMutation({
+    mutationFn: async () => {
+      const r = await crmCall<{ proposal: CrmProposal; seller: CrmSeller }>("proposal_save", {
+        deal_id: dealId, contract_entity: entity,
+        items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: l.list_price })),
+        freight_value: freightValue, freight_type: freightType || null, payment_method: payment || null,
+        installments: installments ? Number(installments) : null, valid_until: validity || null, notes: notes || null,
+        price_table_id: catalog.data?.table?.id ?? null, price_table_name: catalog.data?.source ?? null,
+      });
+      try { openBlob(await attachPdf(dealId, r.proposal, r.seller)); return { ...r, pdf: true }; }
+      catch { return { ...r, pdf: false }; }
+    },
+    onSuccess: (r) => {
+      if (r.pdf) toast.success(`Proposta ${r.proposal.number} gerada e guardada em Arquivos`);
+      else toast.warning(`Proposta ${r.proposal.number} salva, mas o PDF não foi gerado. Gere de novo na aba Propostas.`);
+      refresh(dealId); setLines([]); onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const invalid = lines.length === 0 || lines.some((l) => !(l.quantity > 0) || !(l.unit_price >= 0)) || !party.name;
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
+      <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-5 py-4">
+          <DialogTitle>Gerar proposta</DialogTitle>
+          <DialogDescription>{catalog.data?.source ?? "Carregando preços…"}</DialogDescription>
+        </DialogHeader>
+        <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto md:grid-cols-[320px_1fr] md:overflow-hidden">
+          <div className="flex min-h-0 flex-col border-b p-4 md:border-b-0 md:border-r">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input aria-label="Buscar produto" className="pl-8" placeholder="Buscar produto ou SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <div className="mt-3 max-h-64 min-h-0 flex-1 overflow-y-auto md:max-h-none">
+              {catalog.isLoading && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
+              {catalog.isError && <p className="p-3 text-sm text-destructive">{(catalog.error as Error).message}</p>}
+              {catalog.data && found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
+              <ul className="space-y-1">
+                {found.map((p) => (
+                  <li key={p.key}>
+                    <button type="button" onClick={() => add(p)} aria-label={`Adicionar ${p.name}`}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm">{p.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{[p.category, p.sku ? `SKU ${p.sku}` : null].filter(Boolean).join(" · ")}</span>
+                      </span>
+                      <span className="shrink-0 text-right text-xs">
+                        {p.list_price > p.unit_price && <span className="block text-muted-foreground line-through">{formatBRL(p.list_price)}</span>}
+                        <span className="block font-medium">{formatBRL(p.unit_price)}</span>
+                      </span>
+                      <Plus className="h-4 w-4 shrink-0 text-primary" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="mt-3 border-t pt-3">
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Item fora da tabela</p>
+              <div className="flex gap-2">
+                <Input aria-label="Nome do item avulso" placeholder="Nome" value={custom.name} onChange={(e) => setCustom((c) => ({ ...c, name: e.target.value }))} />
+                <Input aria-label="Preço do item avulso" className="w-24" inputMode="decimal" placeholder="R$" value={custom.price} onChange={(e) => setCustom((c) => ({ ...c, price: e.target.value }))} />
+                <Button type="button" size="icon" variant="outline" aria-label="Adicionar item avulso" onClick={addCustom}><Plus className="h-4 w-4" /></Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="min-h-0 space-y-4 p-4 md:overflow-y-auto">
+            <div className="rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Dados para o contrato</p>
+                <RadioGroup value={entity} onValueChange={(v) => setEntity(v as ContractEntity)} className="flex gap-2" aria-label="Dados para o contrato">
+                  {(["pf", "pj"] as const).map((v) => (
+                    <Label key={v} htmlFor={`crm-prop-entity-${v}`} className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm", entity === v && "border-primary bg-primary/5")}>
+                      <RadioGroupItem id={`crm-prop-entity-${v}`} value={v} /> {ENTITY_LABEL[v]}
+                    </Label>
+                  ))}
+                </RadioGroup>
+              </div>
+              <p className="mt-2 text-sm">{party.name ?? "Sem nome cadastrado"}{party.document ? ` · ${formatDocument(party.document)}` : ""}</p>
+              {party.missing.length > 0 && (
+                <p className="mt-1 flex items-center gap-1.5 text-xs text-destructive"><AlertTriangle className="h-3.5 w-3.5" /> Falta em Informações do Contato: {party.missing.join(", ")}.</p>
+              )}
+            </div>
+
+            {lines.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Escolha os produtos na lista para montar a proposta.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-xs text-muted-foreground">
+                    <tr><th className="px-3 py-2 text-left font-medium">Produto</th><th className="px-2 py-2 font-medium">Qtd</th><th className="px-2 py-2 font-medium">Preço unitário</th><th className="px-3 py-2 text-right font-medium">Total</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l) => (
+                      <tr key={l.key} className="border-t">
+                        <td className="px-3 py-2">
+                          <p className="leading-tight">{l.name}</p>
+                          {l.list_price > l.unit_price && <p className="text-xs text-muted-foreground">Tabela {formatBRL(l.list_price)}</p>}
+                        </td>
+                        <td className="px-2 py-2"><Input aria-label={`Quantidade de ${l.name}`} className="h-8 w-16 text-center" type="number" min={1} step={1} value={l.quantity} onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} /></td>
+                        <td className="px-2 py-2"><Input aria-label={`Preço unitário de ${l.name}`} className="h-8 w-28 text-right" type="number" min={0} step={0.01} value={l.unit_price} onChange={(e) => patch(l.key, { unit_price: Number(e.target.value) })} /></td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right font-medium">{formatBRL(l.quantity * money(l.unit_price))}</td>
+                        <td className="pr-2"><button type="button" aria-label={`Remover ${l.name}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 className="h-3.5 w-3.5" /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label htmlFor="crm-prop-payment">Forma de pagamento</Label><Input id="crm-prop-payment" value={payment} onChange={(e) => setPayment(e.target.value)} /></div>
+              <div><Label htmlFor="crm-prop-installments">Parcelas</Label><Input id="crm-prop-installments" type="number" min={1} max={60} value={installments} onChange={(e) => setInstallments(e.target.value)} /></div>
+              <div>
+                <Label htmlFor="crm-prop-freight-type">Frete</Label>
+                <Select value={freightType || undefined} onValueChange={setFreightType}>
+                  <SelectTrigger id="crm-prop-freight-type"><SelectValue placeholder="Não informado" /></SelectTrigger>
+                  <SelectContent>{FREIGHT_TYPES.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div><Label htmlFor="crm-prop-freight">Valor do frete (R$)</Label><Input id="crm-prop-freight" inputMode="decimal" value={freight} onChange={(e) => setFreight(e.target.value)} /></div>
+              <div><Label htmlFor="crm-prop-valid">Validade da proposta</Label><Input id="crm-prop-valid" type="date" value={validity} onChange={(e) => setValidUntil(e.target.value)} /></div>
+              <div className="sm:col-span-2"><Label htmlFor="crm-prop-notes">Observações</Label><Textarea id="crm-prop-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+            </div>
+          </div>
+        </div>
+        <DialogFooter className="items-center border-t px-5 py-3 sm:justify-between">
+          <div className="text-sm">
+            {listTotal > subtotal && <span className="mr-3 text-muted-foreground">Desconto {formatBRL(listTotal - subtotal)}</span>}
+            {freightValue > 0 && <span className="mr-3 text-muted-foreground">Frete {formatBRL(freightValue)}</span>}
+            <span className="font-semibold">Total {formatBRL(total)}</span>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={create.isPending} onClick={onClose}>Cancelar</Button>
+            <Button disabled={invalid || create.isPending} onClick={() => create.mutate()}>
+              {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Gerar proposta
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void }) {
+  const refresh = useCrmRefresh();
+  const dealId = d.deal.id;
+  const isOpen = d.deal.status === "aberta";
+  const openPdf = useMutation({
+    mutationFn: async (p: CrmProposal) => {
+      if (p.file_id && d.files.some((f) => f.id === p.file_id)) {
+        const r = await crmCall<{ url: string }>("file_url", { file_id: p.file_id });
+        window.open(r.url, "_blank", "noopener");
+        return false;
+      }
+      openBlob(await attachPdf(dealId, p));
+      return true;
+    },
+    onSuccess: (created) => { if (created) refresh(dealId); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const setStatus = useMutation({
+    mutationFn: (v: { id: string; status: ProposalStatus }) => crmCall("proposal_status", { proposal_id: v.id, status: v.status }),
+    onSuccess: () => refresh(dealId), onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (d.proposals.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-16 text-center">
+        <div className="rounded-xl bg-muted p-3"><FileText className="h-5 w-5 text-muted-foreground" /></div>
+        <p className="font-medium">Nenhuma proposta gerada</p>
+        <p className="max-w-xs text-sm text-muted-foreground">Monte a proposta com os produtos e as condições; o PDF fica guardado em Arquivos.</p>
+        {isOpen && <Button className="mt-2" onClick={onNew}><Plus className="h-4 w-4" /> Gerar proposta</Button>}
+      </div>
+    );
+  }
+  return (
+    <>
+      {isOpen && <div className="mb-3 flex justify-end"><Button onClick={onNew}><Plus className="h-4 w-4" /> Gerar proposta</Button></div>}
+      <ul className="space-y-2">
+        {d.proposals.map((p) => (
+          <li key={p.id} className="rounded-lg border bg-card p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">Proposta {p.number} · {formatBRL(p.totals.total)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {[p.party.name, ENTITY_LABEL[p.contract_entity], p.created_by_name, formatDateTime(p.created_at), p.valid_until ? `válida até ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              {p.status === "assinada" ? (
+                <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">{PROPOSAL_STATUS_LABEL.assinada}</span>
+              ) : (
+                <Select value={p.status} disabled={setStatus.isPending} onValueChange={(v) => setStatus.mutate({ id: p.id, status: v as ProposalStatus })}>
+                  <SelectTrigger aria-label={`Situação da proposta ${p.number}`} className="h-8 w-[170px] text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>{(["emitida", "enviada", "cancelada"] as const).map((s) => <SelectItem key={s} value={s}>{PROPOSAL_STATUS_LABEL[s]}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+              <Button size="sm" variant="outline" disabled={openPdf.isPending} onClick={() => openPdf.mutate(p)}>
+                {openPdf.isPending && openPdf.variables?.id === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />} Abrir PDF
+              </Button>
+            </div>
+            <p className="mt-2 truncate text-xs text-muted-foreground">{p.items.map((i) => `${i.quantity} × ${i.name}`).join(" · ")}</p>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

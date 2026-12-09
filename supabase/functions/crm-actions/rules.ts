@@ -45,3 +45,61 @@ export function safeFileName(name: string): string {
   const base = String(name ?? "arquivo").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
   return (base || "arquivo").slice(-120);
 }
+
+// ── Proposta e dados para contrato ──
+const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const text = (v: unknown) => { const s = String(v ?? "").trim(); return s || null; };
+const money = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
+
+export type ProposalLine = { name: string; sku?: string | null; group?: string | null; quantity: number; unit_price: number; list_price?: number | null };
+
+/** Linha = quantidade × preço unitário; desconto = diferença para o preço de tabela; total = itens + frete. */
+export function proposalTotals(lines: ProposalLine[], freight = 0) {
+  const items = lines.map((l) => {
+    const unit = money(l.unit_price);
+    const list = Math.max(money(l.list_price ?? unit), unit);
+    return { name: l.name, sku: l.sku ?? null, group: l.group ?? null, quantity: Number(l.quantity), list_price: list, unit_price: unit, total: money(Number(l.quantity) * unit) };
+  });
+  const subtotal = money(items.reduce((a, i) => a + i.total, 0));
+  const listTotal = money(items.reduce((a, i) => a + i.quantity * i.list_price, 0));
+  const fr = money(Math.max(0, Number(freight) || 0));
+  return { items, list_total: listTotal, discount: money(listTotal - subtotal), subtotal, freight: fr, total: money(subtotal + fr) };
+}
+
+export type ContractEntity = "pf" | "pj";
+
+/** Escolha do vendedor vence; sem escolha, segue o faturamento que veio do PipeRun (empresa → PJ), senão PF. */
+export function defaultContractEntity(chosen: unknown, billingEntity: unknown): ContractEntity {
+  if (chosen === "pf" || chosen === "pj") return chosen;
+  return billingEntity === "company" ? "pj" : "pf";
+}
+
+type Addr = { street?: unknown; number?: unknown; complement?: unknown; district?: unknown; postal_code?: unknown };
+const addrOf = (v: unknown): Addr => (v && typeof v === "object" && !Array.isArray(v) ? v as Addr : {});
+
+/** Dados que entram na proposta/contrato conforme o tipo escolhido; `missing` lista o que falta preencher. */
+export function contractParty(entity: ContractEntity, lead: Record<string, unknown> | null) {
+  const l = lead ?? {};
+  const pj = entity === "pj";
+  const a = addrOf(pj ? l.empresa_endereco : l.pessoa_endereco);
+  const name = pj ? text(l.empresa_razao_social) ?? text(l.empresa_nome) : text(l.nome);
+  const doc = digits(pj ? l.empresa_cnpj : l.pessoa_cpf);
+  const document = doc.length === (pj ? 14 : 11) ? doc : null;
+  const missing: string[] = [];
+  if (!name) missing.push(pj ? "Razão social" : "Nome completo");
+  if (!document) missing.push(pj ? "CNPJ" : "CPF");
+  return {
+    entity, name, document, missing,
+    trade_name: pj ? text(l.empresa_nome) : null,
+    state_registration: pj ? text(l.empresa_ie) : null,
+    contact_name: text(l.nome),
+    email: (pj ? text(l.empresa_email_nf) : null) ?? text(l.email),
+    phone: text(l.telefone_normalized) ?? (pj ? text(l.empresa_telefone) : null),
+    address: {
+      street: text(a.street), number: text(a.number), complement: text(a.complement), district: text(a.district),
+      postal_code: text(a.postal_code) ?? (pj ? null : text(l.prof_cep)),
+      city: pj ? text(l.empresa_cidade) : text(l.prof_city) ?? text(l.cidade),
+      state: pj ? text(l.empresa_uf) : text(l.prof_state) ?? text(l.uf),
+    },
+  };
+}

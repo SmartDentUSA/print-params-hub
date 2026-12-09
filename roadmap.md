@@ -39,3 +39,5 @@
 - [ ] CRM Fase 3: proposta com assinatura eletrônica; importar notas antigas do PipeRun; campos personalizados por pessoa/organização/negócio.
 - [ ] CRM limpeza: desligar rotinas dos funis extintos, ignorar Distribuidor de Leads e descartar Tulip-Teste.
 - [ ] Segurança (aguarda decisão): a função que entrega a ficha completa do lead (smart-ops-leads-api) responde sem login; a ficha não pode ser alterada sem pedido, então ficou como está.
+- [x] CRM: Informações do Contato com os campos do cadastro de profissionais (editáveis), seletor pessoa física/jurídica para contrato e "Gerar proposta" (preços da tabela vigente ou Loja Oficial, PDF em Arquivos, resumo em nota no PipeRun). Conferido com dados de exemplo; falta login real.
+- [ ] CRM proposta: assinatura eletrônica (IP, data, hora, hash), envio ao cliente por link e proposta registrada também como proposta no PipeRun (hoje vai só a nota); valor do negócio não é alterado pela proposta.

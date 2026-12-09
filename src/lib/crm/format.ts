@@ -30,3 +30,14 @@ export function localInputToIso(value: string): string | null {
 export function isOverdue(iso: string | null | undefined): boolean {
   return !!iso && new Date(iso).getTime() < Date.now();
 }
+
+/** CPF (11) ou CNPJ (14) com pontuação; outros tamanhos voltam como vieram. */
+export function formatDocument(doc: string | null | undefined): string {
+  const d = String(doc ?? "").replace(/\D+/g, "");
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  return String(doc ?? "");
+}
+
+/** Data sem horário ("AAAA-MM-DD") → "DD/MM/AAAA", sem mudar de dia por fuso. */
+export const formatDay = (day: string | null | undefined) => (day ? String(day).slice(0, 10).split("-").reverse().join("/") : "—");

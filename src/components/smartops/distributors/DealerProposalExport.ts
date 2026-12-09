@@ -23,7 +23,7 @@ function fileBase(distributor: Distributor | undefined, list: DealerPriceList | 
 // used to abort the whole PDF silently. Validate the payload and degrade
 // gracefully instead of failing.
 let bgDataUrlCache: string | null | undefined;
-async function loadProposalBg(): Promise<string | null> {
+export async function loadProposalBg(): Promise<string | null> {
   if (bgDataUrlCache !== undefined) return bgDataUrlCache;
   try {
     const res = await fetch(proposalBgUrl);

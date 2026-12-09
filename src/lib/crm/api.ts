@@ -58,12 +58,33 @@ export type CrmDealDetail = {
     stage_name: string | null; crm_stage_id: string | null; status: string; value: number | null; product: string | null;
     owner_id: number | null; owner_name: string | null; origin_name: string | null; piperun_origin_name: string | null;
     deal_title: string | null; piperun_created_at: string | null; created_at: string | null; closed_at: string | null;
-    loss_reason: string | null; loss_comment: string | null;
+    loss_reason: string | null; loss_comment: string | null; contract_entity: ContractEntity;
   };
+  contract: Record<ContractEntity, CrmParty>; proposals: CrmProposal[];
   lead: Record<string, any> | null; person: Record<string, any> | null; company: Record<string, any> | null;
   activities: CrmActivity[]; notes: CrmNote[]; files: CrmFile[]; events: CrmEvent[];
   pipeline: CrmPipeline | null; stages: CrmStage[]; can_edit_owner: boolean;
 };
+
+export type ContractEntity = "pf" | "pj";
+export const ENTITY_LABEL: Record<ContractEntity, string> = { pf: "Pessoa física", pj: "Pessoa jurídica" };
+export type CrmParty = {
+  entity: ContractEntity; name: string | null; document: string | null; missing: string[];
+  trade_name: string | null; state_registration: string | null; contact_name: string | null; email: string | null; phone: string | null;
+  address: { street: string | null; number: string | null; complement: string | null; district: string | null; postal_code: string | null; city: string | null; state: string | null };
+};
+export type CrmProposalItem = { name: string; sku: string | null; group: string | null; quantity: number; list_price: number; unit_price: number; total: number };
+export type ProposalStatus = "emitida" | "enviada" | "assinada" | "cancelada";
+export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", assinada: "Assinada", cancelada: "Cancelada" };
+export type CrmProposal = {
+  id: string; number: string; status: ProposalStatus; contract_entity: ContractEntity; party: CrmParty; items: CrmProposalItem[];
+  totals: { list_total: number; discount: number; subtotal: number; freight: number; total: number };
+  payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;
+  price_table_name: string | null; file_id: string | null; created_by_name: string | null; created_at: string;
+};
+export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number };
+export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; currency: string; products: CrmProduct[] };
+export type CrmSeller = { name: string; email: string | null; phone: string | null };
 
 export type CrmMessage = {
   id: string; created_at: string; message_text: string | null; media_url: string | null; media_type: string | null;

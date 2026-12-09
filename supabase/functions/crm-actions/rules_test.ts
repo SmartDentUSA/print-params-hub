@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { canAccessDeal, closeBlock, ownsDeal, piperunLocalDateTime, safeFileName } from "./rules.ts";
+import { canAccessDeal, closeBlock, contractParty, defaultContractEntity, ownsDeal, piperunLocalDateTime, proposalTotals, safeFileName } from "./rules.ts";
 
 const seller = { isAdmin: false, ownerId: 51616, name: "Janaína Santos" };
 
@@ -40,4 +40,31 @@ Deno.test("data da atividade vai ao PipeRun no horário de São Paulo", () => {
 
 Deno.test("nome de arquivo fica seguro para o armazenamento", () => {
   assertEquals(safeFileName("Proposta João (v2).pdf"), "Proposta_Joao_v2_.pdf");
+});
+
+Deno.test("proposta: linha = quantidade × unitário, desconto sobre o preço de tabela e total com frete", () => {
+  const t = proposalTotals([{ name: "Resina", quantity: 2, unit_price: 100, list_price: 120 }, { name: "Kit", quantity: 1, unit_price: 50 }], 30);
+  assertEquals(t.items[0].total, 200);
+  assertEquals(t.subtotal, 250);
+  assertEquals(t.discount, 40);
+  assertEquals(t.total, 280);
+});
+
+Deno.test("contrato: pessoa física usa nome e CPF; pessoa jurídica usa razão social e CNPJ", () => {
+  const lead = { nome: "Ana Lima", pessoa_cpf: "123.456.789-01", empresa_razao_social: "Clínica Lima LTDA", empresa_nome: "Clínica Lima", empresa_cnpj: "12.345.678/0001-90", prof_city: "São Carlos", empresa_cidade: "Araraquara" };
+  const pf = contractParty("pf", lead);
+  assertEquals([pf.name, pf.document, pf.address.city, pf.missing.length], ["Ana Lima", "12345678901", "São Carlos", 0]);
+  const pj = contractParty("pj", lead);
+  assertEquals([pj.name, pj.document, pj.address.city, pj.missing.length], ["Clínica Lima LTDA", "12345678000190", "Araraquara", 0]);
+});
+
+Deno.test("contrato: documento incompleto aparece como pendência do tipo escolhido", () => {
+  assertEquals(contractParty("pj", { nome: "Ana", pessoa_cpf: "12345678901" }).missing, ["Razão social", "CNPJ"]);
+  assertEquals(contractParty("pf", { nome: "Ana", pessoa_cpf: "123" }).missing, ["CPF"]);
+});
+
+Deno.test("contrato: escolha do vendedor vence; sem escolha segue o faturamento do negócio", () => {
+  assertEquals(defaultContractEntity("pf", "company"), "pf");
+  assertEquals(defaultContractEntity(null, "company"), "pj");
+  assertEquals(defaultContractEntity(null, null), "pf");
 });

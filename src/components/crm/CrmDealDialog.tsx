@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Filter, Loader2, Mail,
-  MessageCircle, Paperclip, PenLine, Phone, Plus, Trash2, Video, X,
+  FileText, MessageCircle, Paperclip, PenLine, Phone, Plus, Trash2, Video, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, type CrmActivity, type CrmDealDetail, type CrmEvent, type CrmFile, type CrmNote,
+  ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, PROPOSAL_STATUS_LABEL, type CrmActivity, type CrmDealDetail, type CrmEvent, type CrmFile, type CrmNote, type ProposalStatus,
 } from "@/lib/crm/api";
 import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
+import { CrmContactTab } from "./CrmContactTab";
+import { ProposalDialog, ProposalsTab } from "./CrmProposals";
 import { ActivityDialog, CloseDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
 import "@/styles/intelligence-dark.css";
 import "@/styles/crm.css";
@@ -55,6 +57,10 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
       crm_meeting_scheduled: { title: "Reunião agendada", detail: [d.title, d.start_at ? formatDateTime(d.start_at) : null].filter(Boolean).join(" · ") },
       crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
       crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
+      crm_proposal_created: { title: `Proposta ${d.number ?? ""} gerada`, detail: d.total != null ? formatBRL(d.total) : null },
+      crm_proposal_status: { title: `Proposta ${d.number ?? ""}: ${PROPOSAL_STATUS_LABEL[d.status as ProposalStatus] ?? d.status}` },
+      crm_contact_updated: { title: "Dados do contato atualizados" },
+      crm_contract_entity_set: { title: `Contrato com dados de ${d.entity === "pj" ? "pessoa jurídica" : "pessoa física"}` },
     };
     const m = map[e.event_type] ?? { title: e.event_type };
     return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: "Manual" };
@@ -73,6 +79,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [meetingFor, setMeetingFor] = useState<DealRef | null>(null);
+  const [proposing, setProposing] = useState(false);
   const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -207,6 +214,9 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                   )}
                   <Button variant="outline" className="w-full justify-start" onClick={() => setMeetingFor(ref)}><CalendarDays className="h-4 w-4" /> Agendar reunião</Button>
                   {isOpen && (
+                    <Button variant="outline" className="w-full justify-start" onClick={() => setProposing(true)}><FileText className="h-4 w-4" /> Gerar proposta</Button>
+                  )}
+                  {isOpen && (
                     <div className="grid grid-cols-2 gap-2">
                       <Button variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
                         onClick={() => setClosing({ deal: ref, outcome: "won" })}>Ganho</Button>
@@ -241,7 +251,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
               <Tabs value={tab} onValueChange={setTab} className="flex min-w-0 flex-1 flex-col">
                 <div className="flex items-center justify-between gap-2 border-b px-4">
                   <TabsList className="h-12 flex-1 justify-start gap-1 overflow-x-auto bg-transparent p-0">
-                    {[["historico", "Histórico"], ["atividades", "Atividades"], ["agendamentos", "Agendamentos"], ["arquivos", "Arquivos"], ["contato", "Informações do Contato"], ["negocio", "Informações do Negócio"]].map(([v, l]) => (
+                    {[["historico", "Histórico"], ["atividades", "Atividades"], ["agendamentos", "Agendamentos"], ["propostas", `Propostas${d.proposals.length ? ` (${d.proposals.length})` : ""}`], ["arquivos", "Arquivos"], ["contato", "Informações do Contato"], ["negocio", "Informações do Negócio"]].map(([v, l]) => (
                       <TabsTrigger key={v} value={v} className="rounded-md px-3 text-sm text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">{l}</TabsTrigger>
                     ))}
                   </TabsList>
@@ -366,45 +376,12 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                     )}
                   </TabsContent>
 
-                  <TabsContent value="contato" className="mt-0 space-y-4">
-                    <div className="rounded-xl border p-4">
-                      <h3 className="mb-1 text-sm font-semibold">Perfil</h3>
-                      <div className="grid gap-x-8 sm:grid-cols-2">
-                        <div>
-                          <Field label="Nome" value={nome} />
-                          <Field label="Empresa" value={d.company?.nome ?? d.lead?.empresa_nome} />
-                          <Field label="E-mail" value={email} copy={email} />
-                          <Field label="Telefone" value={phone} copy={phone} />
-                          <Field label="Cargo" value={d.lead?.pessoa_cargo ?? d.person?.cargo} />
-                          <Field label="Cidade / UF" value={[d.lead?.cidade ?? d.company?.cidade, d.lead?.uf ?? d.company?.uf].filter(Boolean).join(" / ")} />
-                        </div>
-                        <div>
-                          <Field label="Etapa do funil" value={stage?.display_name ?? d.deal.stage_name} />
-                          <Field label="Origem (primeiro contato)" value={d.lead?.origem_primeiro_contato} />
-                          <Field label="Origem da conversão" value={d.lead?.origem_campanha ?? d.lead?.form_name} />
-                          <Field label="CNPJ" value={d.company?.cnpj ?? d.lead?.empresa_cnpj} />
-                          <Field label="Criado em" value={formatDate(d.lead?.created_at)} />
-                          <Field label="Atualizado em" value={formatDate(d.lead?.updated_at)} />
-                        </div>
-                      </div>
-                    </div>
-                    <div className="rounded-xl border p-4">
-                      <h3 className="mb-1 text-sm font-semibold">Campos adicionais</h3>
-                      <div className="grid gap-x-8 sm:grid-cols-2">
-                        <div>
-                          <Field label="Área de atuação" value={d.lead?.area_atuacao} />
-                          <Field label="Especialidade" value={d.lead?.especialidade} />
-                          <Field label="Produto de interesse" value={d.lead?.produto_interesse ?? d.lead?.produto_interesse_auto} />
-                          <Field label="País de origem" value={d.lead?.pais_origem} />
-                        </div>
-                        <div>
-                          <Field label="Tem scanner" value={d.lead?.tem_scanner} />
-                          <Field label="Tem impressora" value={d.lead?.tem_impressora} />
-                          <Field label="Informação desejada" value={d.lead?.informacao_desejada} />
-                          <Field label="Código do contrato" value={d.lead?.codigo_contrato} />
-                        </div>
-                      </div>
-                    </div>
+                  <TabsContent value="propostas" className="mt-0">
+                    <ProposalsTab d={d} onNew={() => setProposing(true)} />
+                  </TabsContent>
+
+                  <TabsContent value="contato" className="mt-0">
+                    <CrmContactTab key={`${d.deal.id}:${d.lead?.updated_at ?? ""}`} d={d} />
                   </TabsContent>
 
                   <TabsContent value="negocio" className="mt-0 space-y-6">
@@ -456,6 +433,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
       <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
       <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
       <MeetingDialog deal={meetingFor} onClose={() => setMeetingFor(null)} />
+      {d && <ProposalDialog key={d.deal.id} d={d} open={proposing} onClose={() => setProposing(false)} />}
       <CloseDealDialog deal={closing?.deal ?? null} outcome={closing?.outcome ?? "won"} onClose={() => setClosing(null)} />
     </>
   );
