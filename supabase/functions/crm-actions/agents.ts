@@ -27,6 +27,8 @@ export type AgentConfig = {
   is_active: boolean; is_default: boolean;
   /** team_members.id das instâncias de WhatsApp em que o agente é usado. */
   instance_ids?: string[];
+  /** Origem CRM: nome de origem gravado nos leads e negócios que este agente qualificar. */
+  conversion_origin?: string | null;
   settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string }[] };
@@ -71,7 +73,7 @@ const emptyTool = (): AgentTool => ({ enabled: false, triggers: [], examples: []
 export function defaultAgent(): AgentConfig {
   return {
     name: "", assistant_name: "", personality: "", welcome_message: "", company_name: "Smart Dent", company_description: "", instructions: "",
-    is_active: false, is_default: false, instance_ids: [],
+    is_active: false, is_default: false, instance_ids: [], conversion_origin: "",
     settings: { temperature: 0.7, debounce_seconds: 20, wait_cadence: true, segment_limit: 350, segment_min: 20, history_max: 30, hours: defaultSchedule(false) },
     tools: {
       update_status: emptyTool(), add_tag: emptyTool(), remove_tag: emptyTool(), update_contact: emptyTool(),

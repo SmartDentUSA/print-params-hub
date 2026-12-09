@@ -12,12 +12,12 @@ import { crmCall, DASHBOARD_PERIODS, type CrmDashboardResponse, type DashboardPe
 import { conversionRate, deltaPct, formatBRL, formatDay } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
 
-const int = (n: number) => Number(n ?? 0).toLocaleString("pt-BR");
-const pct = (n: number) => `${n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+export const int = (n: number) => Number(n ?? 0).toLocaleString("pt-BR");
+export const pct = (n: number) => `${n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const compactBRL = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /** Variação contra o período anterior; `goodWhenUp=false` para indicadores em que cair é bom (perdas). */
-function Delta({ current, previous, goodWhenUp = true }: { current: number; previous: number; goodWhenUp?: boolean }) {
+export function Delta({ current, previous, goodWhenUp = true }: { current: number; previous: number; goodWhenUp?: boolean }) {
   const d = deltaPct(current, previous);
   if (d == null) return <span className="text-xs text-muted-foreground">sem base de comparação</span>;
   const good = d === 0 ? null : (d > 0) === goodWhenUp;
@@ -29,7 +29,7 @@ function Delta({ current, previous, goodWhenUp = true }: { current: number; prev
   );
 }
 
-function Kpi({ label, value, hint, icon: Icon, children }: { label: string; value: string; hint?: string; icon: LucideIcon; children?: ReactNode }) {
+export function Kpi({ label, value, hint, icon: Icon, children }: { label: string; value: string; hint?: string; icon: LucideIcon; children?: ReactNode }) {
   return (
     <section aria-label={label} className="rounded-xl border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
@@ -42,7 +42,7 @@ function Kpi({ label, value, hint, icon: Icon, children }: { label: string; valu
   );
 }
 
-function Panel({ eyebrow, title, children, className }: { eyebrow: string; title?: string; children: ReactNode; className?: string }) {
+export function Panel({ eyebrow, title, children, className }: { eyebrow: string; title?: string; children: ReactNode; className?: string }) {
   return (
     <section aria-label={title ?? eyebrow} className={cn("rounded-xl border bg-card p-4", className)}>
       <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">{eyebrow}</p>
@@ -52,7 +52,7 @@ function Panel({ eyebrow, title, children, className }: { eyebrow: string; title
   );
 }
 
-function RankRow({ index, label, right, sub, share }: { index: number; label: string; right: string; sub?: string; share: number }) {
+export function RankRow({ index, label, right, sub, share }: { index: number; label: string; right: string; sub?: string; share: number }) {
   return (
     <li className="space-y-1">
       <div className="flex items-baseline gap-2 text-sm">
@@ -65,7 +65,7 @@ function RankRow({ index, label, right, sub, share }: { index: number; label: st
     </li>
   );
 }
-function Tile({ label, value, icon: Icon, tone }: { label: string; value: string; icon: LucideIcon; tone?: string }) {
+export function Tile({ label, value, icon: Icon, tone }: { label: string; value: string; icon: LucideIcon; tone?: string }) {
   return (
     <div className="rounded-lg border bg-muted/30 p-3">
       <dt className="flex items-start gap-1.5 text-xs leading-tight text-muted-foreground"><Icon className={cn("mt-px h-3.5 w-3.5 shrink-0", tone)} />{label}</dt>
@@ -74,7 +74,7 @@ function Tile({ label, value, icon: Icon, tone }: { label: string; value: string
   );
 }
 const STAGE_GRID = "grid grid-cols-[minmax(0,1fr)_3rem_7.5rem] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_3.5rem_8rem_6rem]";
-const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
 const SERIES = { revenue: "Receita", won: "Ganhos", created: "Criados" } as const;
 type SeriesKey = keyof typeof SERIES;

@@ -27,6 +27,8 @@ export type AgentDraft = {
   is_active: boolean; is_default: boolean;
   /** Instâncias de WhatsApp (membros da equipe) em que o agente é usado. */
   instance_ids: string[];
+  /** Origem CRM: identifica no CRM os leads qualificados por este agente. */
+  conversion_origin: string;
   settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: AgentFollowupStep[] };
@@ -56,6 +58,7 @@ export function toDraft(saved: Partial<AgentDraft> | null, defaults: AgentDraft)
     company_name: text(saved.company_name), company_description: text(saved.company_description), instructions: text(saved.instructions),
     is_active: !!saved.is_active, is_default: !!saved.is_default,
     instance_ids: Array.isArray(saved.instance_ids) ? saved.instance_ids : [],
+    conversion_origin: text(saved.conversion_origin),
     settings: { ...d.settings, ...(saved.settings ?? {}), hours: { ...d.settings.hours, ...(saved.settings?.hours ?? {}) } },
     tools,
     followup: { ...d.followup, ...(saved.followup ?? {}), schedule: { ...d.followup.schedule, ...(saved.followup?.schedule ?? {}) } },
@@ -88,3 +91,33 @@ export const applyChanges = (a: AgentDraft, changes: BuilderChanges): AgentDraft
 
 /** Marca ou desmarca uma instância no agente. */
 export const toggleInstance = (ids: string[], id: string, on: boolean): string[] => (on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));
+
+/** Resposta do Dashboard Agentes (`agent_dashboard`). Contagens por tipo de acontecimento em `totals`/`previous`. */
+export type AgentEventKind = "opened" | "lead_created" | "handoff" | "human_reply" | "meeting_scheduled" | "link_ecommerce" | "link_knowledge" | "coupon_sent" | "resolved_ai" | "resolved_human" | "reopened";
+export type AgentRank = { label: string; count: number };
+export type AgentDashboard = {
+  totals: Partial<Record<AgentEventKind, number>>; previous: Partial<Record<AgentEventKind, number>>;
+  outside_hours: number; first_human_seconds: number | null; resolution_seconds: number | null; queue_count: number;
+  waiting: { conversation_id: string; name: string | null; reason: string | null; since: string }[];
+  reasons: AgentRank[]; channels: AgentRank[]; people: AgentRank[];
+  origins: { label: string; leads: number; handoffs: number; meetings: number }[];
+  heatmap: { dow: number; hour: number; count: number }[];
+  series: { bucket: string; opened: number; resolved: number; reopened: number }[];
+};
+export type AgentDashboardResponse = {
+  agents: { id: string; name: string; conversion_origin: string | null; is_active: boolean }[];
+  agent_id: string | null; period: string; range: { from: string; to: string; bucket: "day" | "week" | "month" }; dashboard: AgentDashboard;
+};
+/** Duração média em texto curto; sem dados quando não há o que medir. */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "Sem dados";
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+/** Parte dos atendimentos resolvidos que a IA encerrou sem passar por pessoa; null sem resolvidos. */
+export function aiResolvedShare(t: Partial<Record<AgentEventKind, number>>): number | null {
+  const ai = Number(t.resolved_ai ?? 0), total = ai + Number(t.resolved_human ?? 0);
+  return total ? (ai / total) * 100 : null;
+}

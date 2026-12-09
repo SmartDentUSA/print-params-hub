@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { CrmBoard } from "./CrmBoard";
 import { CrmTabErrorBoundary } from "./CrmTabErrorBoundary";
 
-const CrmDashboard = lazy(() => import("./CrmDashboard"));
+const CrmDashboard = lazy(() => import("./CrmDashboardHome"));
 const CrmProposalTemplates = lazy(() => import("./CrmProposalTemplates"));
 const CrmAgents = lazy(() => import("./CrmAgents"));
 const CrmSellers = lazy(() => import("./CrmSellers"));
@@ -26,7 +26,7 @@ export function CrmHome() {
   const select = (id: string) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (id === "funil") n.delete("crm_tab"); else n.set("crm_tab", id);
-    n.delete("crm_deal"); n.delete("crm_agent"); n.delete("crm_agent_tab");
+    n.delete("crm_deal"); n.delete("crm_dash"); n.delete("crm_agent"); n.delete("crm_agent_tab");
     return n;
   }, { replace: true });
 

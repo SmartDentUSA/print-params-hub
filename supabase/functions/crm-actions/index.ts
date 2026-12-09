@@ -245,6 +245,7 @@ const AgentIn = z.object({
   personality: optText(2000), welcome_message: optText(2000), company_name: optText(200), company_description: optText(2000), instructions: optText(20000),
   is_active: z.boolean(), is_default: z.boolean(),
   instance_ids: z.array(uuid).max(50).default([]),
+  conversion_origin: optText(200),
   settings: z.object({
     temperature: z.number().min(0).max(1), debounce_seconds: z.number().int().min(0).max(60), wait_cadence: z.boolean(),
     segment_limit: z.number().int().min(50).max(2000), segment_min: z.number().int().min(0).max(500), history_max: z.number().int().min(1).max(200),
@@ -953,7 +954,7 @@ const TEST_VARS = { leadName: "Dr. Teste", leadCompany: "Clínica Teste", leadRo
 const agentRow = (a: AgentConfig) => ({
   name: a.name, assistant_name: a.assistant_name, personality: blank(a.personality), welcome_message: blank(a.welcome_message),
   company_name: blank(a.company_name), company_description: blank(a.company_description), instructions: blank(a.instructions),
-  is_active: a.is_active, is_default: a.is_default, instance_ids: [...new Set(a.instance_ids ?? [])], settings: a.settings, tools: a.tools, followup: a.followup,
+  is_active: a.is_active, is_default: a.is_default, instance_ids: [...new Set(a.instance_ids ?? [])], conversion_origin: blank(a.conversion_origin), settings: a.settings, tools: a.tools, followup: a.followup,
 });
 const INSTANCE_COLS = "id, nome_completo, ativo, messaging_provider, evolution_instance_name, evolution_phone, evolution_enabled, evolution_status, evo_go_status";
 async function instanceRows(): Promise<InstanceRow[]> {
@@ -1023,6 +1024,23 @@ async function actionAgentSave(ctx: Ctx, raw: unknown) {
   if (res.error) { console.error("[crm-actions] agent_save", res.error.message); throw new HttpError("Não foi possível salvar o agente.", 500); }
   if (!res.data) throw new HttpError("Agente não encontrado.", 404);
   return { agent: res.data };
+}
+const AgentDashIn = z.object({ period: z.enum(DASHBOARD_PERIODS).optional(), agent_id: uuid.optional().nullable() });
+/** Dashboard Agentes: soma os acontecimentos registrados em `crm_agent_events` (só administrador). */
+async function actionAgentDashboard(ctx: Ctx, raw: unknown) {
+  requireAdmin(ctx, "veem o dashboard dos agentes");
+  const input = parse(AgentDashIn, raw);
+  const period = input.period ?? "month";
+  const range = dashboardRange(period);
+  const [agents, dash] = await Promise.all([
+    sb.from("crm_agents").select("id, name, conversion_origin, is_active").order("name"),
+    sb.rpc("fn_crm_agent_dashboard", { p_agent: input.agent_id ?? null, p_from: range.from, p_to: range.to, p_prev_from: range.prevFrom, p_bucket: range.bucket }),
+  ]);
+  if (agents.error || dash.error) {
+    console.error("[crm-actions] agent_dashboard", agents.error?.message ?? dash.error?.message);
+    throw new HttpError("Não foi possível carregar o dashboard dos agentes.", 500);
+  }
+  return { agents: agents.data ?? [], agent_id: input.agent_id ?? null, period, range, dashboard: dash.data };
 }
 async function actionAgentDelete(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
@@ -1146,7 +1164,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
-  agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,
+  agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,
 };
 
 Deno.serve(async (req) => {

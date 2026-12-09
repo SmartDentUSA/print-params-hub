@@ -64,3 +64,5 @@
 
 - [x] CRM Dashboard: conversão e receita fechada separadas em Equipamentos/Insumos, mantendo totais e Outros sem duplicar negócios mistos.
 - [x] CRM Vendedores: link direto abre a área correta, resposta antiga da equipe é normalizada e falhas ficam isoladas por aba; 3 testes de regras e teste de navegação/recuperação aprovados. Conferência com login real indisponível no Supabase externo.
+- [ ] CRM Agentes: campo Origem CRM por agente e subaba Dashboard Agentes (em andamento).
+- [ ] CRM Agentes: ler imagens e transcrever áudios dos leads e gravar a conversa na timeline do lead — usuário autorizou (09/12) ligar o atendimento nas instâncias selecionadas no agente.

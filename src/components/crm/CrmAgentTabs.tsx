@@ -163,6 +163,9 @@ export function SettingsTab({ draft, set, meta }: TabProps) {
   return (
     <div className="space-y-3">
       <InstancesCard draft={draft} set={set} meta={meta} />
+      <Card title="Origem de conversão" hint="Identifica no CRM os leads que este agente qualificar (enviados ao CRM ou com reunião agendada para o vendedor) e os links e cupons que ele enviar. Aparece no Dashboard Agentes.">
+        <Input aria-label="Origem CRM" maxLength={200} placeholder="Nome da origem no CRM" value={draft.conversion_origin} onChange={(e) => set({ conversion_origin: e.target.value })} />
+      </Card>
       <Card title="Comportamento do modelo" hint="Ajusta como o agente formula respostas." icon={Sparkles}>
         <div className="divide-y">
           <Range label="Temperatura" hint="Controla a aleatoriedade das respostas. Valores mais altos (ex: 0.8) tornam a saída mais aleatória, enquanto valores mais baixos (ex: 0.2) a tornam mais determinística. Fica salva; o chat de teste ainda não a aplica."

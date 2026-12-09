@@ -4766,11 +4766,75 @@ export type Database = {
           },
         ]
       }
+      crm_agent_events: {
+        Row: {
+          agent_id: string | null
+          contact_name: string | null
+          conversation_id: string
+          created_at: string
+          deal_id: string | null
+          id: string
+          instance_id: string | null
+          kind: string
+          lead_id: string | null
+          member_name: string | null
+          meta: NonNullable<Json>
+          origin: string | null
+          outside_hours: boolean
+          reason: string | null
+          url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          contact_name?: string | null
+          conversation_id: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          instance_id?: string | null
+          kind: string
+          lead_id?: string | null
+          member_name?: string | null
+          meta?: NonNullable<Json>
+          origin?: string | null
+          outside_hours?: boolean
+          reason?: string | null
+          url?: string | null
+        }
+        Update: {
+          agent_id?: string | null
+          contact_name?: string | null
+          conversation_id?: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          instance_id?: string | null
+          kind?: string
+          lead_id?: string | null
+          member_name?: string | null
+          meta?: NonNullable<Json>
+          origin?: string | null
+          outside_hours?: boolean
+          reason?: string | null
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_agent_events_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "crm_agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_agents: {
         Row: {
           assistant_name: string
           company_description: string | null
           company_name: string | null
+          conversion_origin: string | null
           created_at: string
           created_by: string | null
           created_by_name: string | null
@@ -4792,6 +4856,7 @@ export type Database = {
           assistant_name: string
           company_description?: string | null
           company_name?: string | null
+          conversion_origin?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -4812,6 +4877,7 @@ export type Database = {
           assistant_name?: string
           company_description?: string | null
           company_name?: string | null
+          conversion_origin?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -41247,6 +41313,16 @@ export type Database = {
       fn_create_form_standard_flow: {
         Args: { p_kind: string; p_name: string }
         Returns: string
+      }
+      fn_crm_agent_dashboard: {
+        Args: {
+          p_agent: string
+          p_bucket?: string
+          p_from: string
+          p_prev_from: string
+          p_to: string
+        }
+        Returns: Json
       }
       fn_crm_board: {
         Args: {
