@@ -102,7 +102,7 @@ export function CrmAgentDashboard() {
 
       {!hasData && (
         <p role="status" className="rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Ainda não há atendimentos registrados neste período. Nesta fase os agentes são apenas configurados e testados; os indicadores começam a contar quando o atendimento de leads for ligado.
+          Ainda não há atendimentos registrados neste período. Os indicadores contam os atendimentos de agentes ativos nas instâncias selecionadas.
         </p>
       )}
 

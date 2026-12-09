@@ -64,5 +64,7 @@
 
 - [x] CRM Dashboard: conversão e receita fechada separadas em Equipamentos/Insumos, mantendo totais e Outros sem duplicar negócios mistos.
 - [x] CRM Vendedores: link direto abre a área correta, resposta antiga da equipe é normalizada e falhas ficam isoladas por aba; 3 testes de regras e teste de navegação/recuperação aprovados. Conferência com login real indisponível no Supabase externo.
-- [ ] CRM Agentes: campo Origem CRM por agente e subaba Dashboard Agentes (em andamento).
-- [ ] CRM Agentes: ler imagens e transcrever áudios dos leads e gravar a conversa na timeline do lead — usuário autorizou (09/12) ligar o atendimento nas instâncias selecionadas no agente.
+- [x] CRM Agentes: campo Origem CRM por agente e subaba Dashboard Agentes.
+- [x] CRM Agentes: atendimento ligado (crm-agent-reply): lê imagens, transcreve áudios, guarda a conversa e grava na timeline quando o lead é identificado.
+- [ ] CRM Agentes: identificar o lead dos contatos que chegam com identificador oculto do WhatsApp (hoje 34 de 35 contatos sem lead) — depende de o usuário decidir como (agente pedir telefone/e-mail e criar lead com a Origem CRM).
+- [ ] CRM Agentes: passar lead ao time com negócio no CRM, agendar reunião, cupons, ferramentas de status/tags e follow-up — aguardando pedido do usuário.

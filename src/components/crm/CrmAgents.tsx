@@ -32,7 +32,7 @@ const TABS = [
 type TabId = typeof TABS[number]["id"];
 const IMPROVE = "Melhore e organize as instruções atuais, sem mudar o sentido e sem inventar informações. Altere somente o campo instructions.";
 
-/** Agentes do CRM (só administrador). Nesta fase o agente é configurado e testado aqui; ainda não responde leads no WhatsApp. */
+/** Agentes do CRM (só administrador). O agente ativo atende os contatos das instâncias selecionadas (função `crm-agent-reply`). */
 export function CrmAgents() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -148,7 +148,7 @@ function AddAgentDialog({ open, meta, onClose, onCreate }: { open: boolean; meta
 
 const PhaseNote = () => (
   <p role="note" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Nesta fase o agente é configurado e testado aqui. Ele ainda não responde leads no WhatsApp: ferramentas, horários e follow-up ficam salvos, mas nada é enviado.
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Agente ativo responde sozinho os contatos das instâncias selecionadas: lê imagens, transcreve áudios e respeita o horário de atendimento. Quando uma pessoa responde pelo celular, a IA para naquele contato por 12 horas. Ferramentas (exceto parar a IA) e follow-up ainda ficam só salvos.
   </p>
 );
 
