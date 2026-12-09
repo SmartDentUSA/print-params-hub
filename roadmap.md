@@ -68,3 +68,5 @@
 - [x] CRM Agentes: atendimento ligado (crm-agent-reply): lê imagens, transcreve áudios, guarda a conversa e grava na timeline quando o lead é identificado.
 - [ ] CRM Agentes: identificar o lead dos contatos que chegam com identificador oculto do WhatsApp (hoje 34 de 35 contatos sem lead) — depende de o usuário decidir como (agente pedir telefone/e-mail e criar lead com a Origem CRM).
 - [ ] CRM Agentes: passar lead ao time com negócio no CRM, agendar reunião, cupons, ferramentas de status/tags e follow-up — aguardando pedido do usuário.
+- [x] Reuniões do Meet: análise ampliada (decisões, desafios, conhece a Smart Dent, contato com digital, comportamento, tarefas, mapa mental), transcrição inteira com falantes e busca, tarefas criadas no negócio e relatório na aba Agendamentos; reuniões marcadas no CRM entram na mesma análise. Organizador segue oraculosmartdent (decisão do usuário).
+- [ ] Reuniões do Meet: refazer os 13 relatórios antigos com a análise ampliada — depende de o usuário pedir (gera tarefas em negócios reais).
