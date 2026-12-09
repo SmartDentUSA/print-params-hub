@@ -41,3 +41,6 @@
 - [ ] Segurança (aguarda decisão): a função que entrega a ficha completa do lead (smart-ops-leads-api) responde sem login; a ficha não pode ser alterada sem pedido, então ficou como está.
 - [x] CRM: Informações do Contato com os campos do cadastro de profissionais (editáveis), seletor pessoa física/jurídica para contrato e "Gerar proposta" (preços da tabela vigente ou Loja Oficial, PDF em Arquivos, resumo em nota no PipeRun). Conferido com dados de exemplo; falta login real.
 - [ ] CRM proposta: assinatura eletrônica (IP, data, hora, hash), envio ao cliente por link e proposta registrada também como proposta no PipeRun (hoje vai só a nota); valor do negócio não é alterado pela proposta.
+- [x] CRM: funis KOLs, KOL expansão, Outra oportunidade e Distribuição cadastrados com as etapas do PipeRun; espelho de negócios abertos corrigido (excluídos no PipeRun saem do quadro) com conferência diária de Vendas e Distribuição.
+- [ ] CRM: funis de KOL e Outra oportunidade foram copiados uma vez; a atualização automática aguarda decisão do usuário. Alexandre (código 92511 no PipeRun) está sem código na Equipe, então os negócios dele só aparecem para administradores.
+
