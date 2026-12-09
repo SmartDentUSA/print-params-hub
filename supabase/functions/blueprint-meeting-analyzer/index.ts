@@ -7,7 +7,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { addDealNote } from "../_shared/piperun-field-map.ts";
-import { DOC_MIME, MEET_NOTES_FOLDER_ID, buildReportNote, dueState, pickNotesDocs, type Analysis, type DriveDoc } from "./rules.ts";
+import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
+import type {} from "../_shared/ai-gateway/models.d.ts";
+import { DOC_MIME, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, pickNotesDocs, sellerTasks, taskDueAt, type Analysis, type DriveDoc } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -18,7 +20,6 @@ const CAL_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const DRIVE_KEYS = [Deno.env.get("GOOGLE_DRIVE_API_KEY_1"), Deno.env.get("GOOGLE_DRIVE_API_KEY")].filter((k): k is string => !!k);
 const DRIVE_KEY = DRIVE_KEYS[0] ?? "";
 const GW = "https://connector-gateway.lovable.dev";
-const MAX_TEXT = 60000;
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -71,9 +72,13 @@ const S = { type: "string" } as const;
 const SA = { type: "array", items: S } as const;
 const SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["resumo", "dores", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "avaliacao_vendedor"],
+  required: ["resumo", "decisoes", "dores", "desafios", "objecoes", "proximos_passos", "produtos_citados", "temperatura", "perfil_comercial", "conhece_smartdent", "experiencia_digital", "comportamento_lead", "avaliacao_vendedor", "tarefas_sugeridas", "mapa_mental"],
   properties: {
-    resumo: S, dores: SA, objecoes: SA, produtos_citados: SA,
+    resumo: S, decisoes: SA, dores: SA, desafios: SA, objecoes: SA, produtos_citados: SA, comportamento_lead: S,
+    conhece_smartdent: { type: "object", additionalProperties: false, required: ["nivel", "evidencia"], properties: { nivel: { type: "string", enum: ["ja_e_cliente", "conhece", "nao_conhece", "nao_identificado"] }, evidencia: S } },
+    experiencia_digital: { type: "object", additionalProperties: false, required: ["nivel", "evidencia"], properties: { nivel: { type: "string", enum: ["ja_usa", "teve_contato", "sem_contato", "nao_identificado"] }, evidencia: S } },
+    tarefas_sugeridas: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "responsavel", "prazo_dias"], properties: { titulo: S, responsavel: { type: "string", enum: ["vendedor", "lead"] }, prazo_dias: { type: "number" } } } },
+    mapa_mental: { type: "object", additionalProperties: false, required: ["tema", "ramos"], properties: { tema: S, ramos: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "itens"], properties: { titulo: S, itens: SA } } } } },
     proximos_passos: { type: "array", items: { type: "object", additionalProperties: false, required: ["responsavel", "acao"], properties: { responsavel: S, acao: S } } },
     temperatura: { type: "string", enum: ["quente", "morno", "frio"] },
     perfil_comercial: { type: "object", additionalProperties: false, required: ["estilo_decisao", "prioridades", "sensibilidade_preco", "nivel_tecnico", "sinais_compra", "riscos"], properties: { estilo_decisao: S, prioridades: SA, sensibilidade_preco: S, nivel_tecnico: S, sinais_compra: SA, riscos: SA } },
@@ -88,29 +93,54 @@ Regras:
 - Use SOMENTE o que está no texto. Não invente fatos, valores, prazos nem nomes. Se algo não aparece, diga "não identificado".
 - Perfil comercial = comportamento observável na reunião (como decide, o que prioriza, sensibilidade a preço, domínio técnico). NÃO faça diagnóstico psicológico, de saúde ou de traços de personalidade sensíveis.
 - Não cite preços ou valores comerciais no resumo nem no perfil.
+- decisoes: o que ficou decidido ou combinado na reunião (vazio se nada foi decidido).
+- desafios: dificuldades atuais do lead no consultório/laboratório citadas por ele (ex.: perda de pacientes, dependência de laboratório, retrabalho, prazo, custo). Só o que ele disse.
+- conhece_smartdent: se o lead já é cliente, já conhecia a Smart Dent ou não conhecia; evidencia = trecho ou fato da reunião que mostra isso ("não identificado" se não aparece).
+- experiencia_digital: se o lead já usa odontologia digital (scanner, impressora 3D, CAD), só teve contato ou não teve; evidencia do texto.
+- comportamento_lead: como o lead se comportou na reunião (participação, perguntas, abertura, hesitações), só o observável.
+- tarefas_sugeridas: tarefas pós-reunião concretas, cada uma com responsavel (vendedor ou lead). prazo_dias = dias após a reunião SOMENTE quando um prazo foi combinado no texto; caso contrário 0.
+- mapa_mental: tema central da reunião e de 4 a 7 ramos (ex.: Perfil do lead, Desafios, Interesse, Objeções, Decisões, Próximos passos), cada ramo com itens curtos de até 8 palavras.
 - Avalie a condução do vendedor (descoberta de necessidades, clareza técnica, tratamento de objeções, fechamento com próximo passo) com nota 0–10.
 - Português do Brasil, objetivo.
 
 TEXTO DA REUNIÃO:
 ${text}`;
-  const r = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Lovable-API-Key": LOVABLE_API_KEY, "X-Lovable-AIG-SDK": "fetch" },
-    body: JSON.stringify({
-      model: "openai/gpt-6-astra", store: false, reasoning: { effort: "low" },
-      input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
-      text: { format: { type: "json_schema", name: "meeting_analysis", strict: true, schema: SCHEMA } },
-    }),
+  const stream = await streamResponse({
+    model: "openai/gpt-6-astra", reasoning: { effort: "low" },
+    input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
+    text: { format: { type: "json_schema", name: "meeting_analysis", strict: true, schema: SCHEMA } },
   });
-  const body = await r.text();
-  if (!r.ok) throw new Error(`ai_${r.status}: ${body.slice(0, 300)}`);
-  const j = JSON.parse(body);
-  const out = j.output_text ?? (j.output ?? []).flatMap((o: any) => o.content ?? []).find((c: any) => c.type === "output_text")?.text;
-  if (!out) throw new Error("ai_empty_output");
+  let out = "";
+  for await (const event of stream) {
+    if (event.type === "response.output_text.delta") out += event.delta;
+    else if (event.type === "response.refusal.delta") throw new Error("ai_refusal");
+  }
+  if (!out.trim()) throw new Error("ai_empty_output");
   return JSON.parse(out) as Analysis;
 }
 
-async function processRow(sb: Sb, row: { id: string; lead_id: string; event_data: any }, force = false) {
+type StateRow = { id: string; lead_id: string; event_data: any; source_channel?: string | null; entity_type?: string | null; entity_id?: string | null };
+
+/** Tarefas do vendedor sugeridas pela análise viram atividades em aberto no negócio do CRM. */
+async function createTasks(sb: Sb, st: any, analysis: Analysis): Promise<number> {
+  const tasks = sellerTasks(analysis);
+  if (!tasks.length) return 0;
+  let crmDealId: string | null = st.crm_deal_uuid ?? null;
+  let leadId: string | null = null;
+  if (!crmDealId && st.deal_id) {
+    const { data } = await sb.from("deals").select("id, lead_id").eq("piperun_deal_id", String(st.deal_id)).limit(1).maybeSingle();
+    crmDealId = (data as any)?.id ?? null; leadId = (data as any)?.lead_id ?? null;
+  }
+  if (!crmDealId) return 0;
+  const { error } = await sb.from("crm_activities").insert(tasks.map((t) => ({
+    deal_id: crmDealId, lead_id: leadId, kind: "tarefa", title: t.titulo, due_at: taskDueAt(st.scheduled_end ?? st.scheduled_start, t.prazo_dias),
+    assigned_team_member_id: st.seller_team_member_id ?? null, assigned_name: st.seller_name ?? null, created_by_name: TASK_AUTHOR,
+  })));
+  if (error) throw new Error(`tasks: ${error.message}`);
+  return tasks.length;
+}
+
+async function processRow(sb: Sb, row: StateRow, force = false) {
   const st = row.event_data ?? {};
   const a = st.analysis ?? {};
   if (a.status === "done" && !force) return { status: "done", reused: true };
@@ -149,17 +179,29 @@ async function processRow(sb: Sb, row: { id: string; lead_id: string; event_data
   // Timeline (uma por negócio).
   const { error: insErr } = await sb.from("lead_activity_log").insert({
     lead_id: row.lead_id, event_type: "reuniao_analisada", event_timestamp: now,
-    entity_type: "piperun_deal", entity_id: String(st.deal_id), entity_name: "Relatório da Apresentação",
-    source_channel: "blueprint", dedupe_hash: `meetanalysis:${st.deal_id}`,
-    event_data: { deal_id: st.deal_id, seller_name: st.seller_name, seller_team_member_id: st.seller_team_member_id, meet_url: st.meet_url, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name, found_via: doc.via, analysis, notes_text: text, fonte: "blueprint-meeting-analyzer", dedupe_key: `meetanalysis:${st.deal_id}` },
+    entity_type: row.entity_type ?? "piperun_deal", entity_id: row.entity_id ?? String(st.deal_id), entity_name: st.crm_activity_id ? "Relatório da reunião" : "Relatório da Apresentação",
+    source_channel: row.source_channel ?? "blueprint", dedupe_hash: analysisDedupe(st),
+    event_data: { deal_id: st.deal_id ?? null, crm_deal_uuid: st.crm_deal_uuid ?? null, crm_activity_id: st.crm_activity_id ?? null, title: st.title ?? null, scheduled_start: st.scheduled_start ?? null, seller_name: st.seller_name, seller_team_member_id: st.seller_team_member_id, meet_url: st.meet_url, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name, found_via: doc.via, analysis, notes_text: text, fonte: "blueprint-meeting-analyzer", dedupe_key: `meetanalysis:${st.deal_id}` },
   });
   if (insErr && insErr.code !== "23505") throw new Error(`timeline: ${insErr.message}`);
-  let noteOk = !!a.note_posted;
+  // Análise refeita a pedido: o relatório já existente recebe a versão nova (a data do registro não muda).
+  if (insErr && force) {
+    const { data: old } = await sb.from("lead_activity_log").select("id, event_data").eq("lead_id", row.lead_id).eq("event_type", "reuniao_analisada").eq("dedupe_hash", analysisDedupe(st)).maybeSingle();
+    if (old) await sb.from("lead_activity_log").update({ event_data: { ...((old as any).event_data ?? {}), analysis, notes_text: text, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name } } as never).eq("id", (old as any).id);
+  }
+  // Tarefas no negócio (uma vez por reunião, mesmo quando a análise é refeita).
+  let tasksCreated: number = a.tasks_created ?? -1;
+  if (tasksCreated < 0) {
+    tasksCreated = await createTasks(sb, st, analysis);
+    await save({ tasks_created: tasksCreated });
+  }
+  // Negócio que só existe no CRM (sem número do PipeRun) não tem nota a enviar.
+  let noteOk = !!a.note_posted || !Number(st.deal_id);
   if (!noteOk && PIPERUN_API_KEY) {
     const n = await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), buildReportNote(analysis, docUrl, st.meet_url ?? null));
     noteOk = n.success;
   }
-  await save({ status: noteOk ? "done" : "failed", doc_id: doc.id, doc_url: docUrl, note_posted: noteOk, temperatura: analysis.temperatura, nota_conducao: analysis.avaliacao_vendedor?.nota_conducao ?? null, last_error: noteOk ? null : "note_failed" });
+  await save({ tasks_created: tasksCreated, status: noteOk ? "done" : "failed", doc_id: doc.id, doc_url: docUrl, note_posted: noteOk, temperatura: analysis.temperatura, nota_conducao: analysis.avaliacao_vendedor?.nota_conducao ?? null, last_error: noteOk ? null : "note_failed" });
   return { status: noteOk ? "done" : "failed", doc: doc.name, via: doc.via };
 }
 
@@ -175,10 +217,10 @@ Deno.serve(async (req) => {
   if (wantsTarget && !authed) return json({ error: "unauthorized" }, 401);
   if (!LOVABLE_API_KEY || !CAL_KEY || !DRIVE_KEYS.length) return json({ error: "connectors_not_configured" }, 500);
 
-  let q = sb.from("lead_activity_log").select("id, lead_id, event_data")
-    .eq("event_type", "reuniao_agendada").eq("source_channel", "blueprint").eq("event_data->>status", "created");
+  let q = sb.from("lead_activity_log").select("id, lead_id, event_data, source_channel, entity_type, entity_id")
+    .eq("event_type", "reuniao_agendada").in("source_channel", [...MEETING_CHANNELS]).eq("event_data->>status", "created");
   const dealId = Number(body?.deal_id);
-  if (Number.isInteger(dealId) && dealId > 0) q = q.eq("entity_id", String(dealId));
+  if (Number.isInteger(dealId) && dealId > 0) q = q.eq("event_data->>deal_id", String(dealId));
   else q = q.gte("event_timestamp", new Date(Date.now() - 4 * 86400000).toISOString()).lte("event_timestamp", new Date().toISOString());
   const { data, error } = await q.order("event_timestamp", { ascending: true }).limit(15);
   if (error) return json({ error: error.message }, 500);

@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -358,8 +358,10 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     sb.from("crm_notes").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).limit(200).then((r) => r.data ?? []),
     sb.from("crm_deal_files").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => r.data ?? []),
     leadId
-      ? sb.from("lead_activity_log").select("id, event_type, event_timestamp, event_data").eq("lead_id", leadId).eq("source_channel", "crm_nativo")
-        .eq("entity_id", String(deal.piperun_deal_id ?? deal.id)).order("event_timestamp", { ascending: false }).limit(100).then((r) => r.data ?? [])
+      ? sb.from("lead_activity_log").select("id, event_type, event_timestamp, event_data").eq("lead_id", leadId).in("source_channel", ["crm_nativo", "blueprint"])
+        .eq("entity_id", String(deal.piperun_deal_id ?? deal.id)).order("event_timestamp", { ascending: false }).limit(100)
+        // A transcrição inteira só viaja quando o relatório é aberto (meeting_report).
+        .then((r) => (r.data ?? []).map((e: any) => e.event_type === "reuniao_analisada" && e.event_data ? { ...e, event_data: { ...e.event_data, notes_text: undefined } } : e))
       : [],
     stagesOf(deal.pipeline_id),
     currentStage(deal),
@@ -525,7 +527,7 @@ async function actionActivityDelete(ctx: Ctx, raw: unknown) {
   return { ok: true };
 }
 
-async function createMeet(summary: string, description: string, startIso: string, endIso: string): Promise<string | null> {
+async function createMeet(summary: string, description: string, startIso: string, endIso: string, attendees: string[] = []): Promise<{ url: string; eventId: string } | null> {
   if (!LOVABLE_API_KEY || !GOOGLE_CALENDAR_API_KEY) return null;
   try {
     const r = await fetch(`${CAL}/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none`, {
@@ -535,6 +537,8 @@ async function createMeet(summary: string, description: string, startIso: string
         summary, description,
         start: { dateTime: startIso, timeZone: "America/Sao_Paulo" },
         end: { dateTime: endIso, timeZone: "America/Sao_Paulo" },
+        // O vendedor entra como convidado da agenda (sem e-mail de convite) para não precisar pedir entrada na sala.
+        attendees: attendees.map((email) => ({ email })),
         conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
         extendedProperties: { private: { source: "crm-actions" } },
       }),
@@ -542,7 +546,8 @@ async function createMeet(summary: string, description: string, startIso: string
     const ev = await r.json().catch(() => null);
     if (!r.ok) { console.warn("[crm-actions] calendar", r.status, JSON.stringify(ev).slice(0, 300)); return null; }
     const ep = ev?.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video");
-    return ep?.uri ?? ev?.hangoutLink ?? null;
+    const url = ep?.uri ?? ev?.hangoutLink ?? null;
+    return url && ev?.id ? { url: String(url), eventId: String(ev.id) } : null;
   } catch (e) { console.warn("[crm-actions] calendar error", e); return null; }
 }
 
@@ -553,7 +558,11 @@ async function actionMeeting(ctx: Ctx, raw: unknown) {
   const duration = input.duration_min ?? 45;
   const start = new Date(input.start_at);
   const end = new Date(start.getTime() + duration * 60_000);
-  const meetUrl = await createMeet(input.title, `Reunião agendada no CRM Smart Dent por ${ctx.displayName}.`, start.toISOString(), end.toISOString());
+  // Título único na agenda: a análise pós-reunião localiza as anotações pelo nome do evento.
+  const calendarTitle = meetingCalendarTitle(input.title, deal.deal_title, crypto.randomUUID());
+  const sellerEmail = ctx.tm?.email && /@/.test(ctx.tm.email) ? [ctx.tm.email] : [];
+  const meet = await createMeet(calendarTitle, `Reunião agendada no CRM Smart Dent por ${ctx.displayName}.`, start.toISOString(), end.toISOString(), sellerEmail);
+  const meetUrl = meet?.url ?? null;
   const piperunActivityId = await createPiperunActivity(deal, `Reunião: ${input.title}`, start.toISOString(), duration, meetUrl ? `Google Meet: ${meetUrl}` : "");
   const pid = piperunDealId(deal);
   if (pid && PIPERUN_KEY && meetUrl) {
@@ -565,8 +574,41 @@ async function actionMeeting(ctx: Ctx, raw: unknown) {
     created_by: ctx.userId, created_by_name: ctx.displayName, piperun_activity_id: piperunActivityId,
   }).select("*").single();
   if (error) throw new HttpError("Não foi possível salvar a reunião.", 500);
-  await logTimeline(deal, "crm_meeting_scheduled", activity.id, { title: input.title, start_at: start.toISOString(), meeting_url: meetUrl }, ctx);
+  // Uma linha por reunião na timeline: é também o estado que a análise pós-reunião acompanha (data do evento = início da reunião).
+  const leadId = await canonicalLeadId(deal.lead_id);
+  if (leadId) {
+    const { error: tlErr } = await sb.from("lead_activity_log").insert({
+      lead_id: leadId, event_type: "reuniao_agendada", event_timestamp: start.toISOString(),
+      entity_type: "deal", entity_id: String(deal.piperun_deal_id ?? deal.id), entity_name: input.title,
+      source_channel: "crm_nativo", dedupe_hash: `meet:crm:${activity.id}`,
+      event_data: {
+        status: meet ? "created" : "no_meet", title: input.title, start_at: start.toISOString(), meeting_url: meetUrl, meet_url: meetUrl,
+        calendar_event_id: meet?.eventId ?? null, calendar_title: calendarTitle, scheduled_start: start.toISOString(), scheduled_end: end.toISOString(),
+        deal_id: piperunDealId(deal), crm_deal_uuid: deal.id, crm_activity_id: activity.id,
+        seller_name: ctx.tm?.nome_completo ?? ctx.displayName, seller_team_member_id: ctx.tm?.id ?? null, by: ctx.displayName, fonte: "crm-actions",
+      },
+    });
+    if (tlErr) console.warn("[crm-actions] timeline reuniao_agendada", tlErr.message);
+  }
   return { ok: true, activity, meeting_url: meetUrl };
+}
+
+const ReportIn = z.object({ deal_id: uuid, event_id: uuid });
+/** Relatório completo de uma reunião do negócio (análise + transcrição inteira). */
+async function actionMeetingReport(ctx: Ctx, raw: unknown) {
+  const input = parse(ReportIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const { data: row } = await sb.from("lead_activity_log").select("id, event_timestamp, event_data")
+    .eq("id", input.event_id).eq("event_type", "reuniao_analisada").eq("entity_id", String(deal.piperun_deal_id ?? deal.id)).maybeSingle();
+  if (!row) throw new HttpError("Relatório da reunião não encontrado.", 404);
+  const d = (row.event_data ?? {}) as Record<string, any>;
+  return {
+    report: {
+      id: row.id, at: row.event_timestamp, title: d.title ?? null, scheduled_start: d.scheduled_start ?? null, seller_name: d.seller_name ?? null,
+      meet_url: d.meet_url ?? null, doc_url: d.doc_url ?? null, analysis: d.analysis ?? {}, transcript: typeof d.notes_text === "string" ? d.notes_text : "",
+    },
+  };
 }
 
 async function leadIdsOf(deal: any): Promise<string[]> {
@@ -1168,7 +1210,7 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
-  schedule_meeting: actionMeeting, conversation: actionConversation, send_message: actionSend,
+  schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,

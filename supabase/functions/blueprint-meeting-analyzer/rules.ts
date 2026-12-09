@@ -62,6 +62,52 @@ export interface Analysis {
   temperatura: "quente" | "morno" | "frio";
   perfil_comercial: { estilo_decisao: string; prioridades: string[]; sensibilidade_preco: string; nivel_tecnico: string; sinais_compra: string[]; riscos: string[] };
   avaliacao_vendedor: { nota_conducao: number; pontos_fortes: string[]; melhorias: string[]; resumo: string };
+  // Campos da análise ampliada (ausentes nos relatórios antigos).
+  decisoes?: string[];
+  desafios?: string[];
+  conhece_smartdent?: { nivel: "ja_e_cliente" | "conhece" | "nao_conhece" | "nao_identificado"; evidencia: string };
+  experiencia_digital?: { nivel: "ja_usa" | "teve_contato" | "sem_contato" | "nao_identificado"; evidencia: string };
+  comportamento_lead?: string;
+  tarefas_sugeridas?: SuggestedTask[];
+  mapa_mental?: { tema: string; ramos: Array<{ titulo: string; itens: string[] }> };
+}
+
+export interface SuggestedTask { titulo: string; responsavel: "vendedor" | "lead"; prazo_dias: number }
+
+/** Texto máximo lido da reunião: cabe uma apresentação longa inteira, com a transcrição. */
+export const MAX_TEXT = 200_000;
+export const MAX_TASKS = 8;
+export const TASK_AUTHOR = "Análise da reunião";
+export const MEETING_CHANNELS = ["blueprint", "crm_nativo"] as const;
+
+export const KNOWS_LABEL: Record<string, string> = { ja_e_cliente: "já é cliente", conhece: "já conhece", nao_conhece: "não conhece", nao_identificado: "não identificado" };
+export const DIGITAL_LABEL: Record<string, string> = { ja_usa: "já usa", teve_contato: "já teve contato", sem_contato: "sem contato", nao_identificado: "não identificado" };
+
+/** Tarefas que viram atividade no negócio: só as do vendedor, sem repetição, no máximo MAX_TASKS. */
+export function sellerTasks(a: Pick<Analysis, "tarefas_sugeridas">): SuggestedTask[] {
+  const seen = new Set<string>();
+  const out: SuggestedTask[] = [];
+  for (const t of a.tarefas_sugeridas ?? []) {
+    const titulo = String(t?.titulo ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const key = norm(titulo);
+    if (!titulo || t.responsavel !== "vendedor" || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ titulo, responsavel: "vendedor", prazo_dias: Number.isFinite(t.prazo_dias) ? Math.max(0, Math.round(t.prazo_dias)) : 0 });
+    if (out.length >= MAX_TASKS) break;
+  }
+  return out;
+}
+
+/** Prazo da tarefa: só existe quando a reunião combinou um prazo; nunca é inventado. */
+export function taskDueAt(meetingEndIso: string | null | undefined, prazoDias: number): string | null {
+  const end = new Date(meetingEndIso ?? "").getTime();
+  if (!Number.isFinite(end) || !(prazoDias > 0) || prazoDias > 365) return null;
+  return new Date(end + prazoDias * 86_400_000).toISOString();
+}
+
+/** Uma análise por reunião: negócios do PipeRun têm uma reunião de apresentação; no CRM cada agendamento é uma. */
+export function analysisDedupe(st: { deal_id?: unknown; crm_activity_id?: unknown }): string {
+  return st.crm_activity_id ? `meetanalysis:crm:${st.crm_activity_id}` : `meetanalysis:${st.deal_id}`;
 }
 
 const list = (t: string, xs: string[] | undefined) => (xs?.length ? [`${t}`, ...xs.map((x) => `• ${x}`), ""] : []);
@@ -71,7 +117,9 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   const L: string[] = ["🧠 Relatório da Apresentação · Blueprint Intelligence", ""];
   if (meetUrl) L.push(`🎥 Reunião: ${meetUrl}`);
   L.push(`📄 Anotações/transcrição: ${docUrl}`, "", "📝 Resumo", a.resumo, "");
+  L.push(...list("✅ Decisões", a.decisoes));
   L.push(...list("😣 Principais dores", a.dores));
+  L.push(...list("🧩 Desafios hoje", a.desafios));
   L.push(...list("🚧 Objeções", a.objecoes));
   if (a.proximos_passos?.length) {
     L.push("➡️ Próximos passos", ...a.proximos_passos.map((p) => `• [${p.responsavel}] ${p.acao}`), "");
@@ -83,9 +131,14 @@ export function buildReportNote(a: Analysis, docUrl: string, meetUrl: string | n
   if (p.prioridades?.length) L.push(`• Prioridades: ${p.prioridades.join("; ")}`);
   if (p.sinais_compra?.length) L.push(`• Sinais de compra: ${p.sinais_compra.join("; ")}`);
   if (p.riscos?.length) L.push(`• Riscos: ${p.riscos.join("; ")}`);
+  if (a.conhece_smartdent) L.push(`• Smart Dent: ${KNOWS_LABEL[a.conhece_smartdent.nivel] ?? a.conhece_smartdent.nivel}${a.conhece_smartdent.evidencia ? ` — ${a.conhece_smartdent.evidencia}` : ""}`);
+  if (a.experiencia_digital) L.push(`• Odontologia digital: ${DIGITAL_LABEL[a.experiencia_digital.nivel] ?? a.experiencia_digital.nivel}${a.experiencia_digital.evidencia ? ` — ${a.experiencia_digital.evidencia}` : ""}`);
+  if (a.comportamento_lead) L.push(`• Comportamento na reunião: ${a.comportamento_lead}`);
   const v = a.avaliacao_vendedor;
   L.push("", `🎯 Condução do vendedor: ${v.nota_conducao}/10`, v.resumo);
   if (v.pontos_fortes?.length) L.push(`• Pontos fortes: ${v.pontos_fortes.join("; ")}`);
   if (v.melhorias?.length) L.push(`• A melhorar: ${v.melhorias.join("; ")}`);
+  const tasks = sellerTasks(a);
+  if (tasks.length) L.push("", "🗒️ Tarefas criadas no negócio", ...tasks.map((t) => `• ${t.titulo}${t.prazo_dias > 0 ? ` (em ${t.prazo_dias} dia${t.prazo_dias > 1 ? "s" : ""})` : ""}`));
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

@@ -1,6 +1,7 @@
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { ChevronDown } from "lucide-react";
+import { DIGITAL_LABEL, KNOWS_LABEL } from "@/lib/crm/meetingReport";
 
 // Apresentação dos eventos do Blueprint (reunião agendada / analisada) na linha do tempo do lead.
 // Somente leitura do event_data gravado pelas Edge Functions blueprint-meeting-*.
@@ -71,9 +72,12 @@ export function MeetingTimelineDetails({ eventType, data }: { eventType: string;
         </CollapsibleTrigger>
         <CollapsibleContent className="mt-1 space-y-1.5">
           {a.resumo && <div><div className="font-medium text-foreground">Resumo</div>{a.resumo}</div>}
+          <List title="Decisões da reunião" items={a.decisoes} />
           <List title="Principais dores" items={a.dores} />
+          <List title="Desafios hoje" items={a.desafios} />
           <List title="Objeções" items={a.objecoes} />
           <List title="Próximos passos" items={(a.proximos_passos ?? []).map((p: Data) => `[${p.responsavel}] ${p.acao}`)} />
+          <List title="Tarefas pós-reunião" items={(a.tarefas_sugeridas ?? []).map((t: Data) => `[${t.responsavel === "vendedor" ? "Vendedor" : "Lead"}] ${t.titulo}`)} />
           <List title="Produtos citados" items={a.produtos_citados} />
           {a.perfil_comercial && (
             <div>
@@ -84,6 +88,9 @@ export function MeetingTimelineDetails({ eventType, data }: { eventType: string;
               {a.perfil_comercial.prioridades?.length > 0 && <div>Prioridades: {a.perfil_comercial.prioridades.join("; ")}</div>}
               {a.perfil_comercial.sinais_compra?.length > 0 && <div>Sinais de compra: {a.perfil_comercial.sinais_compra.join("; ")}</div>}
               {a.perfil_comercial.riscos?.length > 0 && <div>Riscos: {a.perfil_comercial.riscos.join("; ")}</div>}
+              {a.conhece_smartdent && <div>Smart Dent: {KNOWS_LABEL[a.conhece_smartdent.nivel] ?? a.conhece_smartdent.nivel}{a.conhece_smartdent.evidencia ? ` — ${a.conhece_smartdent.evidencia}` : ""}</div>}
+              {a.experiencia_digital && <div>Odontologia digital: {DIGITAL_LABEL[a.experiencia_digital.nivel] ?? a.experiencia_digital.nivel}{a.experiencia_digital.evidencia ? ` — ${a.experiencia_digital.evidencia}` : ""}</div>}
+              {a.comportamento_lead && <div>Comportamento na reunião: {a.comportamento_lead}</div>}
             </div>
           )}
           {a.avaliacao_vendedor && (

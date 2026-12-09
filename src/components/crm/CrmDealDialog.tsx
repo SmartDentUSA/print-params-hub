@@ -17,6 +17,7 @@ import {
 import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
+import { MeetingReports } from "./CrmMeetingReport";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
 import { ActivityDialog, CloseDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
 import "@/styles/intelligence-dark.css";
@@ -55,6 +56,8 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
       crm_activity_created: { title: d.done ? `${kind} registrada` : `${kind} agendada`, detail: d.title },
       crm_activity_done: { title: `${kind} concluída`, detail: d.title },
       crm_meeting_scheduled: { title: "Reunião agendada", detail: [d.title, d.start_at ? formatDateTime(d.start_at) : null].filter(Boolean).join(" · ") },
+      reuniao_agendada: { title: "Reunião agendada", detail: [d.title, (d.scheduled_start ?? d.start_at) ? formatDateTime(d.scheduled_start ?? d.start_at) : null].filter(Boolean).join(" · ") },
+      reuniao_analisada: { title: "Reunião analisada — relatório em Agendamentos", detail: d.analysis?.resumo ?? null },
       crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
       crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
       crm_proposal_created: { title: `Proposta ${d.number ?? ""} gerada`, detail: d.total != null ? formatBRL(d.total) : null },
@@ -63,7 +66,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[]): FeedItem[] {
       crm_contract_entity_set: { title: `Contrato com dados de ${d.entity === "pj" ? "pessoa jurídica" : "pessoa física"}` },
     };
     const m = map[e.event_type] ?? { title: e.event_type };
-    return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: "Manual" };
+    return { id: e.id, at: e.event_timestamp, title: m.title, detail: m.detail, by: d.by ?? null, tag: e.event_type.startsWith("reuniao_") ? "Reunião" : "Manual" };
   });
   const fromNotes = notes.map<FeedItem>((n) => ({ id: `n-${n.id}`, at: n.created_at, title: "Nota adicionada", detail: n.body, by: n.created_by_name, tag: "Nota" }));
   return [...fromEvents, ...fromNotes].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
@@ -336,6 +339,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                         <ul className="space-y-2">{meetings.map(activityRow)}</ul>
                       </>
                     )}
+                    <MeetingReports dealId={d.deal.id} events={d.events} />
                   </TabsContent>
 
                   <TabsContent value="arquivos" className="mt-0">

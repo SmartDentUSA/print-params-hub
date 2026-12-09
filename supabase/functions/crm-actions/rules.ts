@@ -194,3 +194,9 @@ export function splitSellers(rows: SellerRow[], activeNames: string[]) {
   }
   return { active: kept, inactive };
 }
+
+/** Título do evento na agenda: único por reunião, para as anotações do Google serem atribuídas à reunião certa. */
+export function meetingCalendarTitle(title: string, dealTitle: string | null | undefined, uniqueId: string): string {
+  const code = uniqueId.replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase();
+  return [title.trim(), (dealTitle ?? "").trim(), `CRM ${code}`].filter(Boolean).join(" · ").slice(0, 300);
+}
