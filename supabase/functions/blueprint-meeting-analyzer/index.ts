@@ -4,7 +4,7 @@
 // gera o relatório (dores, objeções, próximos passos, perfil comercial, condução do
 // vendedor), posta a nota no PipeRun e registra `reuniao_analisada` na timeline.
 // Estado: a mesma linha `reuniao_agendada` (dedupe meet:<deal>) guarda `analysis`.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
@@ -24,7 +24,7 @@ const GW = "https://connector-gateway.lovable.dev";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-type Sb = ReturnType<typeof createClient>;
+type Sb = SupabaseClient<any, "public", any>;
 
 async function authorize(req: Request, sb: Sb): Promise<boolean> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -182,7 +182,7 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     return { status: "waiting_notes", summary };
   }
   const docUrl = `https://docs.google.com/document/d/${doc.id}/edit`;
-  const { data: lead } = await sb.from("lia_attendances").select("nome, produto_interesse, produto_interesse_auto").eq("id", row.lead_id).maybeSingle();
+  const { data: lead } = await sb.from("lia_attendances").select("nome, produto_interesse, produto_interesse_auto").eq("id", row.lead_id).is("merged_into", null).maybeSingle();
   // A conta que abre a sala fala pelo vendedor responsável: a transcrição guardada e a análise usam o nome dele.
   if (st.seller_name) text = relabelSpeakers(text, String(st.seller_name));
   const leadName = String((lead as any)?.nome ?? "").trim() || "Cliente";

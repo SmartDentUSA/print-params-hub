@@ -72,3 +72,9 @@
 - [ ] Reuniões do Meet: refazer os 13 relatórios antigos com a análise ampliada — depende de o usuário pedir (gera tarefas em negócios reais).
 - [x] CRM Agentes: Construtor monta o agente inteiro a partir do pedido (perfil, instruções, configurações, horários, ferramentas, follow-up, cupons/links/grupos e fluxos "se A, faça B"); aba Fluxos; o atendimento segue os fluxos e, no "time comercial", cria o lead pela regra dos simuladores de WhatsApp e envia vendedor e grupo.
 - [ ] CRM Agentes: ferramentas de status/tags e follow-up ainda só salvos; passo "time comercial" não foi testado com contato real (envia mensagens e cria negócio) — aguarda um teste do usuário com um agente ativo.
+
+## Briefing e panorama de reuniões
+- [x] Levantamento compartilhado de histórico, formulários, propostas, compras, cursos, reuniões anteriores, origens e vendedores.
+- [x] Briefing pré-reunião com argumentos, objeções e referências da região, na timeline e em Agendamentos.
+- [x] Panorama do cliente após Tarefas no relatório pós-reunião.
+- [ ] Disparo automático por agendamento e validação dos relatórios gravados.

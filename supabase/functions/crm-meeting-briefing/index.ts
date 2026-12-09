@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
   if (error) return json({ error: "query_failed" }, 500);
   const counts: Record<string, number> = { done: 0, failed: 0, skipped: 0 };
   let worked = 0;
-  for (const r of ((data ?? []) as unknown as Row[]).filter((r) => eligible(r.event_data ?? {}))) {
+  for (const r of ((data ?? []) as unknown as Row[]).filter((r) => eligible(r.event_data ?? {}) || r.event_data?.briefing_requested === true)) {
     if (worked >= PER_RUN) break;
     let res = "failed";
     try { res = await processRow(sb, r); } catch (e) { console.error("[meeting-briefing] row", r.id, String(e)); }
