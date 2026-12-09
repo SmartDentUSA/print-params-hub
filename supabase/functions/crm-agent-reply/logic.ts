@@ -1,0 +1,69 @@
+/** Regras puras do atendimento dos agentes do CRM no WhatsApp (sem banco nem rede). */
+import type { AgentSchedule } from "../_shared/crm-agents.ts";
+
+/** Depois da última resposta de uma pessoa, a IA fica calada por este tempo naquele contato. */
+export const HUMAN_PAUSE_HOURS = 12;
+/** Sem mensagens do contato por este tempo, a próxima abre um novo atendimento. */
+export const NEW_ATTENDANCE_HOURS = 24;
+export const MAX_DEBOUNCE_SECONDS = 45;
+
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Dentro do horário de atendimento? Horário desligado = sempre dentro. Dias: 0 = segunda … 6 = domingo. */
+export function withinSchedule(s: AgentSchedule | null | undefined, now: Date): boolean {
+  if (!s?.enabled) return true;
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: s.timezone || "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const idx = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(get("weekday"));
+  const day = s.days?.[idx];
+  if (!day?.enabled) return false;
+  const hm = `${get("hour")}:${get("minute")}`;
+  return hm >= day.from && hm < day.to;
+}
+
+/** O contato escreveu uma das palavras que param a IA (palavra ou expressão inteira, sem acento). */
+export function stopKeywordHit(text: string | null | undefined, keywords: string[] | null | undefined): string | null {
+  const t = ` ${norm(String(text ?? "")).replace(/[^a-z0-9]+/g, " ").trim()} `;
+  for (const k of keywords ?? []) {
+    const key = norm(k).replace(/[^a-z0-9]+/g, " ").trim();
+    if (key && t.includes(` ${key} `)) return k;
+  }
+  return null;
+}
+
+/** A IA deve ficar calada porque uma pessoa respondeu há pouco? */
+export function humanPauseActive(humanLastAt: string | null | undefined, now: Date, hours = HUMAN_PAUSE_HOURS): boolean {
+  if (!humanLastAt) return false;
+  return now.getTime() - new Date(humanLastAt).getTime() < hours * 3600_000;
+}
+
+/** A mensagem abre um novo atendimento? (primeira do contato ou depois de um dia de silêncio) */
+export function opensNewAttendance(lastInboundAt: string | null | undefined, now: Date, hours = NEW_ATTENDANCE_HOURS): boolean {
+  if (!lastInboundAt) return true;
+  return now.getTime() - new Date(lastInboundAt).getTime() >= hours * 3600_000;
+}
+
+export type SentLinks = { ecommerce: string[]; knowledge: string[] };
+/** Links que o agente enviou: compra (loja oficial) e base de conhecimento. */
+export function classifyLinks(text: string): SentLinks {
+  const out: SentLinks = { ecommerce: [], knowledge: [] };
+  for (const raw of text.match(/https?:\/\/[^\s<>()]+/gi) ?? []) {
+    const url = raw.replace(/[.,;:!?]+$/, "");
+    let host = "", path = "";
+    try { const u = new URL(url); host = u.hostname.toLowerCase(); path = u.pathname.toLowerCase(); } catch { continue; }
+    if (!host.endsWith("smartdent.com.br")) continue;
+    if (host === "loja.smartdent.com.br") out.ecommerce.push(url);
+    else if (path.includes("/base-conhecimento") || path.includes("/knowledge-base") || path.includes("/base-conocimiento")) out.knowledge.push(url);
+  }
+  return out;
+}
+
+/** Texto que entra na conversa para a IA a partir do que o contato mandou. */
+export function inboundContent(kind: string | null | undefined, text: string | null | undefined, mediaText: string | null | undefined): string {
+  const t = String(text ?? "").trim(), m = String(mediaText ?? "").trim();
+  if (kind === "audio") return m ? `[Áudio transcrito] ${m}` : "[O contato enviou um áudio que não foi possível transcrever]";
+  if (kind === "image") return [m ? `[Imagem enviada] ${m}` : "[O contato enviou uma imagem que não foi possível ler]", t].filter(Boolean).join("\n");
+  if (kind === "video") return ["[O contato enviou um vídeo, que você não consegue ver]", t].filter(Boolean).join("\n");
+  if (kind === "document") return ["[O contato enviou um documento, que você não consegue abrir]", t].filter(Boolean).join("\n");
+  return t;
+}

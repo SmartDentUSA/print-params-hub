@@ -21,7 +21,7 @@ const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "./agents.ts";
+import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;

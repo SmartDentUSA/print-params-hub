@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { agentSystemPrompt, defaultAgent, fillVariables, greeting, segmentReply, toolsPrompt } from "./agents.ts";
+import { agentSystemPrompt, defaultAgent, fillVariables, greeting, segmentReply, toolsPrompt } from "../_shared/crm-agents.ts";
 
 Deno.test("saudação segue o horário de São Paulo", () => {
   assertEquals(greeting(new Date("2026-12-09T12:00:00Z")), "Bom dia"); // 09h
@@ -40,7 +40,7 @@ Deno.test("só ferramentas ligadas entram no prompt, e o teste não as recebe", 
 });
 
 Deno.test("instâncias: só ativas e conectadas entram; uma instância pertence a um agente", async () => {
-  const { agentInstances, instanceConflicts, instanceConnected } = await import("./agents.ts");
+  const { agentInstances, instanceConflicts, instanceConnected } = await import("../_shared/crm-agents.ts");
   const base = { nome_completo: "Ana", ativo: true, messaging_provider: "evolution", evolution_instance_name: "ana", evolution_phone: "5516", evolution_enabled: true, evolution_status: "connected", evo_go_status: "unknown" };
   const rows = [
     { ...base, id: "a" },

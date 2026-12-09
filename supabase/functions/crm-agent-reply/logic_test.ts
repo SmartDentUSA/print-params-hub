@@ -1,0 +1,45 @@
+import { assertEquals } from "jsr:@std/assert@1";
+import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
+
+const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
+const week = { enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(false), day(false)] };
+
+Deno.test("horário de atendimento segue o fuso e os dias configurados", () => {
+  assertEquals(withinSchedule(week, new Date("2026-12-09T15:00:00Z")), true); // quarta 12:00 em SP
+  assertEquals(withinSchedule(week, new Date("2026-12-09T23:30:00Z")), false); // quarta 20:30
+  assertEquals(withinSchedule(week, new Date("2026-12-12T15:00:00Z")), false); // sábado desligado
+  assertEquals(withinSchedule({ ...week, enabled: false }, new Date("2026-12-12T03:00:00Z")), true);
+});
+
+Deno.test("palavra de parada vale só como palavra inteira, sem acento", () => {
+  assertEquals(stopKeywordHit("Quero falar com um ATENDENTE, por favor", ["atendente"]), "atendente");
+  assertEquals(stopKeywordHit("preciso de atenção", ["atendente"]), null);
+  assertEquals(stopKeywordHit("quero falar com humano", ["falar com humano"]), "falar com humano");
+  assertEquals(stopKeywordHit("oi", []), null);
+});
+
+Deno.test("resposta humana cala a IA por 12 horas", () => {
+  const now = new Date("2026-12-09T15:00:00Z");
+  assertEquals(humanPauseActive("2026-12-09T10:00:00Z", now), true);
+  assertEquals(humanPauseActive("2026-12-09T02:59:00Z", now), false);
+  assertEquals(humanPauseActive(null, now), false);
+});
+
+Deno.test("novo atendimento abre na primeira mensagem ou após 24 horas de silêncio", () => {
+  const now = new Date("2026-12-09T15:00:00Z");
+  assertEquals(opensNewAttendance(null, now), true);
+  assertEquals(opensNewAttendance("2026-12-09T14:00:00Z", now), false);
+  assertEquals(opensNewAttendance("2026-12-08T14:00:00Z", now), true);
+});
+
+Deno.test("links enviados: loja é compra, base de conhecimento é conteúdo, o resto não conta", () => {
+  const r = classifyLinks("Compre em https://loja.smartdent.com.br/resina-x. Leia https://www.smartdent.com.br/base-conhecimento/a/guia, e veja https://exemplo.com/x");
+  assertEquals(r.ecommerce, ["https://loja.smartdent.com.br/resina-x"]);
+  assertEquals(r.knowledge, ["https://www.smartdent.com.br/base-conhecimento/a/guia"]);
+});
+
+Deno.test("áudio e imagem entram na conversa como texto lido", () => {
+  assertEquals(inboundContent("audio", null, "quero um orçamento"), "[Áudio transcrito] quero um orçamento");
+  assertEquals(inboundContent("image", "olha isso", "foto de um scanner"), "[Imagem enviada] foto de um scanner\nolha isso");
+  assertEquals(inboundContent("text", " oi ", null), "oi");
+});

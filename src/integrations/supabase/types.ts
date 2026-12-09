@@ -4766,6 +4766,66 @@ export type Database = {
           },
         ]
       }
+      crm_agent_conversations: {
+        Row: {
+          agent_id: string | null
+          contact_name: string | null
+          created_at: string
+          cycle: number
+          human_last_at: string | null
+          id: string
+          instance_id: string
+          last_agent_at: string | null
+          last_inbound_at: string | null
+          lead_id: string | null
+          opened_at: string
+          remote_jid: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          cycle?: number
+          human_last_at?: string | null
+          id?: string
+          instance_id: string
+          last_agent_at?: string | null
+          last_inbound_at?: string | null
+          lead_id?: string | null
+          opened_at?: string
+          remote_jid: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          cycle?: number
+          human_last_at?: string | null
+          id?: string
+          instance_id?: string
+          last_agent_at?: string | null
+          last_inbound_at?: string | null
+          lead_id?: string | null
+          opened_at?: string
+          remote_jid?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_agent_conversations_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "crm_agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_agent_events: {
         Row: {
           agent_id: string | null
@@ -4828,6 +4888,85 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      crm_agent_messages: {
+        Row: {
+          content: string
+          conversation_id: string
+          created_at: string
+          id: string
+          inbox_id: string | null
+          media_type: string | null
+          role: string
+        }
+        ComputedFields: never
+        Insert: {
+          content: string
+          conversation_id: string
+          created_at?: string
+          id?: string
+          inbox_id?: string | null
+          media_type?: string | null
+          role: string
+        }
+        Update: {
+          content?: string
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          inbox_id?: string | null
+          media_type?: string | null
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_agent_messages_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "crm_agent_conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_agent_runs: {
+        Row: {
+          conversation_id: string | null
+          created_at: string
+          dry_run: boolean
+          finished_at: string | null
+          id: string
+          inbox_id: string
+          media_text: string | null
+          reason: string | null
+          reply: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id?: string | null
+          created_at?: string
+          dry_run?: boolean
+          finished_at?: string | null
+          id?: string
+          inbox_id: string
+          media_text?: string | null
+          reason?: string | null
+          reply?: string | null
+          status?: string
+        }
+        Update: {
+          conversation_id?: string | null
+          created_at?: string
+          dry_run?: boolean
+          finished_at?: string | null
+          id?: string
+          inbox_id?: string
+          media_text?: string | null
+          reason?: string | null
+          reply?: string | null
+          status?: string
+        }
+        Relationships: []
       }
       crm_agents: {
         Row: {

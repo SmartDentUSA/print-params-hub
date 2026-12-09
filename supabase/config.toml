@@ -763,3 +763,6 @@ verify_jwt = false
 
 [functions.landing-page-translate]
 verify_jwt = true
+
+[functions.crm-agent-reply]
+verify_jwt = false
