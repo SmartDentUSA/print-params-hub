@@ -46,4 +46,5 @@
 
 - [x] CRM: nos funis de KOL e Outra oportunidade, etapa, ganho/perdido e responsável gravam primeiro no CRM do sistema e depois vão ao PipeRun (falha de envio não desfaz, avisa na tela); negócios criados pelos formulários/Agenda de KOL passam a aparecer no CRM logo após a criação. Sem cópia diária do PipeRun.
 - [ ] CRM KOL: criação do negócio ainda nasce no PipeRun e é copiada em seguida; reenvio automático ao PipeRun do que falhou não existe.
-- [ ] CRM: acrescentar ao seletor CS Onboarding (83896), Funil Estagnados (72938, ~30 mil negócios: limite por etapa e busca) e E-commerce (102702); Distribuidor de Leads e Tulip-Teste ficam fora.
+- [x] CRM: CS Onboarding, Funil Estagnados e E-commerce cadastrados no seletor com as etapas do PipeRun (Distribuidor de Leads e Tulip-Teste fora).
+- [ ] CRM: CS Onboarding com 1.449 negócios abertos aqui e já fechados/movidos no PipeRun (aguarda decisão); Estagnados tem 30.338 aqui e 56.907 no PipeRun (cópia em lotes não feita) e o quadro completo leva ~7 s para administradores; 125 negócios de CS e 260 de Estagnados estão em etapas antigas sem coluna.
