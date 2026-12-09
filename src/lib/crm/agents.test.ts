@@ -58,3 +58,20 @@ test("Origem CRM do agente salvo abre no rascunho", () => {
   assert.equal(toDraft({ conversion_origin: "Agente SDR" }, defaults()).conversion_origin, "Agente SDR");
   assert.equal(toDraft({}, defaults()).conversion_origin, "");
 });
+
+test("mudanças do Construtor: configurações preservam fluxos; fluxos entram dentro das configurações", async () => {
+  const { applyChanges } = await import("./agents.ts");
+  const base = {
+    name: "", assistant_name: "", personality: "", welcome_message: "", company_name: "", company_description: "", instructions: "", is_active: false, is_default: false, instance_ids: [], conversion_origin: "",
+    settings: { temperature: 0.7, debounce_seconds: 20, wait_cadence: true, segment_limit: 350, segment_min: 20, history_max: 30, hours: { enabled: false, timezone: "America/Sao_Paulo", days: [] } },
+    tools: {}, followup: { enabled: false, statuses: [], mark_no_result: true, schedule: { enabled: true, timezone: "America/Sao_Paulo", days: [] }, steps: [] },
+  } as unknown as AgentDraft;
+  const flow = { id: "resinas", name: "Resinas", trigger: { intent: "x", examples: [] }, qualification_fields: [], steps: [{ id: "fim", type: "end" as const }] };
+  const withFlow = applyChanges(base, { playbooks: [flow], name: "SDR" });
+  assert.deepEqual(withFlow.settings.playbooks, [flow]);
+  assert.equal(withFlow.name, "SDR");
+  const tuned = applyChanges(withFlow, { settings: { temperature: 0.4 } });
+  assert.equal(tuned.settings.temperature, 0.4);
+  assert.deepEqual(tuned.settings.playbooks, [flow]);
+  assert.equal(tuned.settings.segment_limit, 350);
+});

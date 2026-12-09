@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Bot, Info, Loader2, MessageSquare, Plus, Repeat, Save, SlidersHorizontal, Sparkles, Trash2, User, Wrench, BookOpen } from "lucide-react";
+import { ArrowLeft, Bot, GitBranch, Info, Loader2, MessageSquare, Plus, Repeat, Save, SlidersHorizontal, Sparkles, Trash2, User, Wrench, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FollowupTab, InstancesCard, ProfileTab, SettingsTab, ToolsTab, TrainingTab } from "./CrmAgentTabs";
+import { FlowsTab } from "./CrmAgentFlows";
 
 /** Dados pedidos ao adicionar um agente: nomes e instâncias; o resto começa nos padrões, uma configuração nova por agente. */
 type AgentSeed = Pick<AgentDraft, "name" | "assistant_name" | "instance_ids">;
@@ -28,6 +29,7 @@ const TABS = [
   { id: "configuracoes", label: "Configurações", icon: SlidersHorizontal },
   { id: "ferramentas", label: "Ferramentas", icon: Wrench },
   { id: "followup", label: "Follow-up", icon: Repeat },
+  { id: "fluxos", label: "Fluxos", icon: GitBranch },
 ] as const;
 type TabId = typeof TABS[number]["id"];
 const IMPROVE = "Melhore e organize as instruções atuais, sem mudar o sentido e sem inventar informações. Altere somente o campo instructions.";
@@ -148,7 +150,7 @@ function AddAgentDialog({ open, meta, onClose, onCreate }: { open: boolean; meta
 
 const PhaseNote = () => (
   <p role="note" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Agente ativo responde sozinho os contatos das instâncias selecionadas: lê imagens, transcreve áudios e respeita o horário de atendimento. Quando uma pessoa responde pelo celular, a IA para naquele contato por 12 horas. Ferramentas (exceto parar a IA) e follow-up ainda ficam só salvos.
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Agente ativo responde sozinho os contatos das instâncias selecionadas: lê imagens, transcreve áudios e respeita o horário de atendimento. Quando uma pessoa responde pelo celular, a IA para naquele contato por 12 horas. Os fluxos são seguidos na conversa: o agente envia link da loja, cupom e grupo, e ao passar para o time comercial cria o lead pela mesma regra dos simuladores de WhatsApp. Ferramentas de status e tags e o follow-up ainda ficam só salvos.
   </p>
 );
 
@@ -249,6 +251,7 @@ function AgentEditor({ meta, saved, seed, onBack, onSaved, onOpen, onAdd }: { me
           {tab === "configuracoes" && <SettingsTab {...props} />}
           {tab === "ferramentas" && <ToolsTab {...props} />}
           {tab === "followup" && <FollowupTab {...props} />}
+          {tab === "fluxos" && <FlowsTab {...props} />}
         </div>
         {tab === "construtor" ? (
           <aside className="flex h-[36rem] flex-col rounded-xl border bg-card xl:sticky xl:top-4">
@@ -258,7 +261,7 @@ function AgentEditor({ meta, saved, seed, onBack, onSaved, onOpen, onAdd }: { me
                   className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-medium", side === id ? "border-primary text-foreground" : "border-transparent text-muted-foreground")}>{label}</button>
               ))}
             </div>
-            {side === "mudancas" ? <AgentChangesPanel changes={builder.changes} onApply={apply} onDiscard={discard} /> : <AgentTestChat bare draft={draft} />}
+            {side === "mudancas" ? <AgentChangesPanel changes={builder.changes} previews={builder.previews} onApply={apply} onDiscard={discard} /> : <AgentTestChat bare draft={draft} />}
           </aside>
         ) : showTest ? (
           <aside className="flex h-[36rem] flex-col xl:sticky xl:top-4"><AgentTestChat draft={draft} onClose={() => setShowTest(false)} /></aside>

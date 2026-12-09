@@ -1,4 +1,5 @@
 // Regras puras dos agentes do CRM (sem rede nem banco): padrões, variáveis, prompt e divisão de respostas.
+import { playbooksPrompt, type AgentPlaybook, type AgentResources } from "./crm-agent-playbooks.ts";
 export const AGENT_TOOL_KEYS = ["update_status", "add_tag", "remove_tag", "update_contact", "stop_ai"] as const;
 export type AgentToolKey = typeof AGENT_TOOL_KEYS[number];
 export const AGENT_TOOL_LABELS: Record<AgentToolKey, string> = {
@@ -29,7 +30,7 @@ export type AgentConfig = {
   instance_ids?: string[];
   /** Origem CRM: nome de origem gravado nos leads e negócios que este agente qualificar. */
   conversion_origin?: string | null;
-  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
+  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string }[] };
 };
@@ -162,6 +163,9 @@ export function agentSystemPrompt(a: AgentConfig, vars: AgentVars, withTools: bo
   if (a.personality?.trim()) parts.push(`# Personalidade\n${a.personality.trim()}`);
   if (a.instructions?.trim()) parts.push(`# Instruções\n${fillVariables(a.instructions, v).trim()}`);
   if (a.welcome_message?.trim()) parts.push(`# Mensagem de boas-vindas (já enviada ao contato; não repita)\n${fillVariables(a.welcome_message, v).trim()}`);
+  const tz = vars.timeZone ?? "America/Sao_Paulo";
+  const flows = playbooksPrompt(a.settings?.playbooks, a.settings?.resources, new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(vars.now ?? new Date()));
+  if (flows) parts.push(`# Fluxos\nQuando a conversa cair em um destes casos, siga o fluxo em vez de improvisar.\n\n${flows}`);
   const tools = withTools ? toolsPrompt(a.tools) : "";
   if (tools) parts.push(`# Ferramentas\n${tools}`);
   parts.push([

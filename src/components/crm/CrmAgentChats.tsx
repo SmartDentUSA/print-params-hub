@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { crmCall } from "@/lib/crm/api";
-import { BUILDER_FIELD_LABELS, BUILDER_QUOTA, type AgentDraft, type BuilderChanges, type BuilderField } from "@/lib/crm/agents";
+import { BUILDER_FIELD_LABELS, BUILDER_QUOTA, type AgentDraft, type BuilderChanges, type BuilderField, type BuilderPreviews } from "@/lib/crm/agents";
 
 export type ChatMsg = { role: "user" | "assistant"; content: string };
 
@@ -68,17 +68,18 @@ export function AgentTestChat({ draft, onClose, bare }: { draft: AgentDraft; onC
 const SUGGESTIONS = [
   { label: "Se pedirem desconto", text: "Quando o contato pedir desconto, o agente deve " },
   { label: "Definir o tom de voz", text: "O tom de voz do agente deve ser " },
-  { label: "Horário de atendimento", text: "Fora do horário de atendimento o agente deve " },
+  { label: "Horário de atendimento", text: "O agente deve atender de segunda a " },
+  { label: "Criar um fluxo", text: "Quando o contato perguntar sobre , o agente deve perguntar se prefere o time comercial ou a loja. Se escolher o time, ; se escolher a loja, " },
 ];
 
-export type BuilderState = { messages: ChatMsg[]; used: number; changes: BuilderChanges };
-export const emptyBuilder = (): BuilderState => ({ messages: [], used: 0, changes: {} });
+export type BuilderState = { messages: ChatMsg[]; used: number; changes: BuilderChanges; previews: BuilderPreviews };
+export const emptyBuilder = (): BuilderState => ({ messages: [], used: 0, changes: {}, previews: {} });
 
 /** Pede ao Construtor uma mudança; o resultado entra em "Mudanças" para revisão, nunca direto no agente. */
 export function useBuilder(draft: AgentDraft, state: BuilderState, setState: (fn: (s: BuilderState) => BuilderState) => void) {
   const ask = useMutation({
-    mutationFn: (history: ChatMsg[]) => crmCall<{ reply: string; changes: BuilderChanges }>("agent_builder", { agent: draft, messages: history.slice(-40) }),
-    onSuccess: (out) => setState((s) => ({ ...s, messages: [...s.messages, { role: "assistant", content: out.reply }], changes: { ...s.changes, ...out.changes } })),
+    mutationFn: (history: ChatMsg[]) => crmCall<{ reply: string; changes: BuilderChanges; previews?: BuilderPreviews }>("agent_builder", { agent: draft, messages: history.slice(-40) }),
+    onSuccess: (out) => setState((s) => ({ ...s, messages: [...s.messages, { role: "assistant", content: out.reply }], changes: { ...s.changes, ...out.changes }, previews: { ...s.previews, ...(out.previews ?? {}) } })),
     onError: (e: Error) => toast.error(e.message),
   });
   const send = (text: string) => {
@@ -95,7 +96,7 @@ export function AgentBuilderChat({ state, send, busy }: { state: BuilderState; s
   return (
     <section aria-label="Construtor" className="flex min-h-[28rem] flex-1 flex-col rounded-xl border bg-card">
       <Bubbles messages={state.messages} busy={busy} empty={
-        <p className="max-w-md text-left text-foreground"><Sparkles className="mr-2 inline h-4 w-4 text-primary" />Oi! Me conta como esse agente precisa trabalhar. Por exemplo: como você quer que ele reaja quando o cliente pede desconto.</p>} />
+        <p className="max-w-md text-left text-foreground"><Sparkles className="mr-2 inline h-4 w-4 text-primary" />Oi! Me conta como esse agente precisa trabalhar. Pode ser uma frase ou o roteiro inteiro colado aqui: eu monto perfil, instruções, horários, ferramentas, follow-up e fluxos do tipo "se o contato escolher A, faça B".</p>} />
       <div className="flex flex-wrap gap-2 px-3 pb-2">
         {SUGGESTIONS.map((s) => (
           <button key={s.label} type="button" onClick={() => setSeed((v) => ({ text: s.text, n: v.n + 1 }))}
@@ -120,7 +121,7 @@ function SeededComposer({ initial, busy, disabled, onSend }: { initial: string; 
 }
 
 /** Mudanças propostas pelo Construtor, aplicadas uma a uma ou todas; só valem depois de "Salvar Alterações". */
-export function AgentChangesPanel({ changes, onApply, onDiscard }: { changes: BuilderChanges; onApply: (fields: BuilderField[]) => void; onDiscard: (field: BuilderField) => void }) {
+export function AgentChangesPanel({ changes, previews, onApply, onDiscard }: { changes: BuilderChanges; previews: BuilderPreviews; onApply: (fields: BuilderField[]) => void; onDiscard: (field: BuilderField) => void }) {
   const fields = Object.keys(changes) as BuilderField[];
   if (!fields.length) {
     return (
@@ -140,7 +141,7 @@ export function AgentChangesPanel({ changes, onApply, onDiscard }: { changes: Bu
               <Button size="sm" variant="ghost" onClick={() => onDiscard(f)}>Descartar</Button>
               <Button size="sm" onClick={() => onApply([f])}><Check className="h-3.5 w-3.5" /> Aplicar</Button>
             </div>
-            <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded bg-muted p-2 font-sans text-xs">{changes[f]}</pre>
+            <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded bg-muted p-2 font-sans text-xs">{previews[f] ?? (typeof changes[f] === "string" ? (changes[f] as string) : "Mudança pronta para aplicar.")}</pre>
           </li>
         ))}
       </ul>

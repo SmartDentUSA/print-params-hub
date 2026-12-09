@@ -21,7 +21,8 @@ const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "../_shared/crm-agents.ts";
+import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
+import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -239,6 +240,32 @@ const AgentToolIn = z.object({
   stop_mode: z.enum(["handoff", "pause"]).optional(),
   stop_keywords: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
 }).strict();
+const slugKey = z.string().trim().regex(/^[a-z0-9_]+$/, "use minúsculas, números e _").max(60);
+const AgentResourcesIn = z.object({
+  coupons: z.array(z.object({ key: slugKey, code: z.string().trim().max(40), valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), label: z.string().trim().max(120) }).strict()).max(10),
+  store_links: z.array(z.object({ key: slugKey, product_slug: z.string().trim().max(80), url: z.string().trim().max(500).refine((u) => u.startsWith(STORE_URL_PREFIX), "só link da loja oficial") }).strict()).max(50),
+  wa_groups: z.array(z.object({ key: slugKey, product_slug: z.string().trim().max(80), invite_link: z.string().trim().max(300).refine((u) => u.startsWith(GROUP_URL_PREFIX), "convite inválido").nullable() }).strict()).max(50),
+}).strict();
+const AgentPlaybooksIn = z.array(z.object({
+  id: slugKey, name: z.string().trim().min(1).max(120),
+  trigger: z.object({ intent: z.string().trim().min(1).max(400), examples: z.array(z.string().trim().min(1).max(200)).max(8) }).strict(),
+  qualification_fields: z.array(z.string().trim().min(1).max(60)).max(12),
+  steps: z.array(z.object({
+    id: slugKey, type: z.enum(["ask", "say", "action", "end"]), text: z.string().trim().max(1000).nullish(), expect: z.enum(["free", "choice"]).nullish(),
+    options: z.array(z.object({ value: z.string().trim().max(60), label: z.string().trim().min(1).max(120), next: slugKey }).strict()).max(6).nullish(),
+    action: z.enum(PLAYBOOK_ACTIONS).nullish(), resource: z.string().trim().max(60).nullish(), delay_seconds: z.number().min(0).max(60).nullish(), next: slugKey.nullish(),
+  }).strict()).min(1).max(20),
+}).strict()).max(10);
+const AgentSettingsBase = z.object({
+  temperature: z.number().min(0).max(1), debounce_seconds: z.number().int().min(0).max(60), wait_cadence: z.boolean(),
+  segment_limit: z.number().int().min(50).max(2000), segment_min: z.number().int().min(0).max(500), history_max: z.number().int().min(1).max(200),
+  hours: AgentScheduleIn,
+}).strict();
+const AgentToolsIn = z.object({ update_status: AgentToolIn, add_tag: AgentToolIn, remove_tag: AgentToolIn, update_contact: AgentToolIn, stop_ai: AgentToolIn }).strict();
+const AgentFollowupIn = z.object({
+  enabled: z.boolean(), statuses: z.array(z.enum(FOLLOWUP_STATUSES)).max(3), mark_no_result: z.boolean(), schedule: AgentScheduleIn,
+  steps: z.array(z.object({ wait_value: z.number().int().min(1).max(10000), wait_unit: z.enum(["minutes", "hours"]), prompt: z.string().trim().min(1).max(2000) }).strict()).max(3),
+}).strict();
 const AgentIn = z.object({
   id: uuid.optional().nullable(),
   name: z.string().trim().min(1).max(120), assistant_name: z.string().trim().min(1).max(120),
@@ -246,19 +273,15 @@ const AgentIn = z.object({
   is_active: z.boolean(), is_default: z.boolean(),
   instance_ids: z.array(uuid).max(50).default([]),
   conversion_origin: optText(200),
-  settings: z.object({
-    temperature: z.number().min(0).max(1), debounce_seconds: z.number().int().min(0).max(60), wait_cadence: z.boolean(),
-    segment_limit: z.number().int().min(50).max(2000), segment_min: z.number().int().min(0).max(500), history_max: z.number().int().min(1).max(200),
-    hours: AgentScheduleIn,
-  }).strict(),
-  tools: z.object({ update_status: AgentToolIn, add_tag: AgentToolIn, remove_tag: AgentToolIn, update_contact: AgentToolIn, stop_ai: AgentToolIn }).strict(),
-  followup: z.object({
-    enabled: z.boolean(), statuses: z.array(z.enum(FOLLOWUP_STATUSES)).max(3), mark_no_result: z.boolean(), schedule: AgentScheduleIn,
-    steps: z.array(z.object({ wait_value: z.number().int().min(1).max(10000), wait_unit: z.enum(["minutes", "hours"]), prompt: z.string().trim().min(1).max(2000) }).strict()).max(3),
-  }).strict(),
+  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional() }).strict(),
+  tools: AgentToolsIn,
+  followup: AgentFollowupIn,
 });
 const AgentIdIn = z.object({ id: uuid });
 const ChatMsgIn = z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) });
+// O Construtor aceita um documento inteiro colado (roteiro pronto do agente).
+const BuilderMsgIn = z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(40000) });
+const AgentBuilderIn = z.object({ agent: z.lazy(() => AgentDraftIn), messages: z.array(BuilderMsgIn).min(1).max(40) });
 // O rascunho da tela vai junto, para testar antes de salvar; nome pode estar vazio num agente novo.
 const AgentDraftIn = AgentIn.extend({ name: z.string().max(120), assistant_name: z.string().max(120) });
 const AgentChatIn = z.object({ agent: AgentDraftIn, messages: z.array(ChatMsgIn).min(1).max(40) });
@@ -1076,6 +1099,8 @@ async function actionAgentList(ctx: Ctx) {
 async function actionAgentSave(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
   const input = parse(AgentIn, raw);
+  const flowProblems = playbookProblems((input.settings.playbooks ?? []) as AgentPlaybook[], (input.settings.resources ?? emptyResources()) as AgentResources);
+  if (flowProblems.length) throw new HttpError(`Fluxos do agente: ${flowProblems.slice(0, 3).join(" ")}`, 400);
   const row = agentRow(input as AgentConfig);
   if (row.instance_ids.length) {
     const [rows, others] = await Promise.all([instanceRows(), sb.from("crm_agents").select("id, name, instance_ids").overlaps("instance_ids", row.instance_ids)]);
@@ -1154,50 +1179,99 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
       if (event.type === "response.output_text.delta") text += event.delta;
       else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou responder a esta mensagem.", 422);
     }
-    const segments = segmentReply(text, a.settings.segment_limit, a.settings.segment_min);
+    // No teste nada é criado nem enviado: a marca do fluxo vira um aviso do que o sistema faria.
+    const marked = parseTeamMarker(text);
+    const segments = segmentReply(marked.text, a.settings.segment_limit, a.settings.segment_min);
+    if (marked.hit?.kind === "team") segments.push("[Teste] Aqui o sistema criaria o lead no CRM e enviaria o contato do vendedor" + (marked.hit.group ? " e o link do grupo." : "."));
+    else if (marked.hit) segments.push("[Teste] Aqui a conversa passaria para uma pessoa da equipe.");
     if (!segments.length) throw new HttpError("A IA não devolveu resposta.", 502);
     return { segments };
   } catch (e) { aiFail(e); }
 }
-const BUILDER_FIELDS = ["assistant_name", "personality", "welcome_message", "instructions"] as const;
+const clampN = (v: unknown, min: number, max: number, int = true) => { const n = Number(v); if (!Number.isFinite(n)) return min; const c = Math.min(max, Math.max(min, n)); return int ? Math.round(c) : Math.round(c * 100) / 100; };
+// deno-lint-ignore no-explicit-any
+function builderSchedule(raw: any, current: unknown): unknown {
+  const tz = AGENT_TIMEZONES.includes(raw?.timezone) ? raw.timezone : "America/Sao_Paulo";
+  const preset = scheduleFromPreset(String(raw?.preset ?? ""), !!raw?.enabled, tz);
+  if (preset) return preset;
+  const custom = AgentScheduleIn.safeParse({ enabled: !!raw?.enabled, timezone: tz, days: raw?.days });
+  return custom.success ? custom.data : { ...(current as Record<string, unknown>), enabled: !!raw?.enabled, timezone: tz };
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Construtor: transforma o pedido do administrador em uma proposta para o agente inteiro; nada é gravado aqui. */
 async function actionAgentBuilder(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
-  const { agent, messages } = parse(AgentChatIn, raw);
-  const nullable = { type: ["string", "null"] };
+  const { agent, messages } = parse(AgentBuilderIn, raw);
+  const cur = agent as AgentConfig;
+  const { instance_ids: _i, is_active: _a, is_default: _d, ...visible } = cur as AgentConfig & { id?: unknown };
   try {
     const stream = await streamResponse({
       model: AGENT_MODEL, reasoning: { effort: "low" },
-      instructions: [
-        "Você é o Construtor de agentes do CRM da Smart Dent. O administrador descreve, em linguagem natural, como o agente de WhatsApp deve trabalhar e você traduz isso em mudanças nos campos do agente.",
-        "Campos que você pode mudar: assistant_name (nome com que a IA se apresenta), personality (texto curto), welcome_message (pode usar {{LEAD_NAME}}, {{LEAD_COMPANY}}, {{GREETING}}), instructions (prompt principal, em Markdown; pode usar {{lead.nome}}, {{lead.empresa}}, {{lead.cargo}}, {{data_atual}}, {{empresa}}).",
-        "Para cada campo devolva o texto COMPLETO novo, ou null quando não muda. Ao mudar instructions, preserve o que já existe e acrescente ou ajuste só o necessário.",
-        "Nunca invente preços, prazos, produtos ou dados da empresa: se faltar informação, pergunte em reply e devolva null nos campos.",
-        "reply: resposta curta ao administrador, em português do Brasil, dizendo o que você propôs ou o que precisa saber.",
-        "Agente atual (JSON):",
-        JSON.stringify(Object.fromEntries(BUILDER_FIELDS.map((k) => [k, (agent as Record<string, unknown>)[k] ?? ""]))),
-      ].join("\n"),
+      instructions: builderInstructions(visible),
       input: messages.map((m) => ({ role: m.role, content: m.content })),
-      text: { format: { type: "json_schema", name: "agent_changes", strict: true, schema: {
-        type: "object", additionalProperties: false, required: ["reply", "changes"],
-        properties: {
-          reply: { type: "string" },
-          changes: { type: "object", additionalProperties: false, required: [...BUILDER_FIELDS], properties: Object.fromEntries(BUILDER_FIELDS.map((k) => [k, nullable])) },
-        },
-      } } },
+      text: { format: { type: "json_schema", name: "agent_blueprint", strict: true, schema: builderSchema(AGENT_TIMEZONES, FOLLOWUP_STATUSES) } },
     });
     let text = "";
     for await (const event of stream) {
       if (event.type === "response.output_text.delta") text += event.delta;
       else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou este pedido.", 422);
     }
-    const out = JSON.parse(text) as { reply: string; changes: Record<string, string | null> };
-    const limits: Record<string, number> = { assistant_name: 120, personality: 2000, welcome_message: 2000, instructions: 20000 };
-    const changes: Record<string, string> = {};
-    for (const k of BUILDER_FIELDS) {
-      const v = out.changes?.[k];
-      if (typeof v === "string" && v.trim() && v.trim() !== String((agent as Record<string, unknown>)[k] ?? "").trim()) changes[k] = v.trim().slice(0, limits[k]);
+    // deno-lint-ignore no-explicit-any
+    const out = JSON.parse(text) as Record<string, any>;
+    const changes: Record<string, unknown> = {}, previews: Record<string, string> = {};
+    const warnings: string[] = (out.notes?.warnings ?? []).map(String);
+    for (const k of BUILDER_TEXT_FIELDS) {
+      const v = out[k];
+      if (typeof v === "string" && v.trim() && v.trim() !== String((cur as Record<string, unknown>)[k] ?? "").trim()) changes[k] = previews[k] = v.trim().slice(0, BUILDER_TEXT_LIMITS[k]);
     }
-    return { reply: String(out.reply ?? "").trim() || "Pronto.", changes };
+    if (out.settings) {
+      const { playbooks: _p, resources: _r, ...base } = cur.settings;
+      const v = AgentSettingsBase.safeParse({
+        temperature: clampN(out.settings.temperature, 0, 1, false), debounce_seconds: clampN(out.settings.debounce_seconds, 0, 45), wait_cadence: !!out.settings.wait_cadence,
+        segment_limit: clampN(out.settings.segment_limit, 50, 2000), segment_min: clampN(out.settings.segment_min, 0, 500), history_max: clampN(out.settings.history_max, 1, 200),
+        hours: builderSchedule(out.settings.hours, cur.settings.hours),
+      });
+      if (v.success && !same(v.data, base)) {
+        changes.settings = v.data;
+        const h = v.data.hours, open = h.days.filter((d) => d.enabled);
+        previews.settings = [`Criatividade: ${v.data.temperature}`, `Espera antes de responder: ${v.data.debounce_seconds}s`, `Mensagens de até ${v.data.segment_limit} caracteres`, `Histórico: ${v.data.history_max} mensagens`,
+          h.enabled ? `Horário: ${open.length} dias por semana, ${open[0]?.from ?? ""}–${open[0]?.to ?? ""} (${h.timezone})` : "Horário: atende a qualquer hora"].join("\n");
+      }
+    }
+    if (out.tools) {
+      const fixed = Object.fromEntries(Object.entries(out.tools as Record<string, any>).map(([k, t]) => [k, {
+        enabled: !!t.enabled, triggers: (t.triggers ?? []).filter((g: any) => String(g?.when ?? "").trim()).slice(0, 30).map((g: any) => ({ when: String(g.when).slice(0, 300), action: String(g.action ?? "").slice(0, 120) })),
+        examples: (t.examples ?? []).filter((g: any) => String(g?.contact ?? "").trim()).slice(0, 10).map((g: any) => ({ contact: String(g.contact).slice(0, 300), action: String(g.action ?? "").slice(0, 120) })),
+        ...(k === "stop_ai" ? { stop_mode: t.stop_mode === "pause" ? "pause" : "handoff", stop_keywords: (t.stop_keywords ?? []).map((w: unknown) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 30) } : {}),
+      }]));
+      const v = AgentToolsIn.safeParse(fixed);
+      if (v.success && !same(v.data, cur.tools)) { changes.tools = v.data; previews.tools = toolsPrompt(v.data as AgentConfig["tools"]) || "Todas as ferramentas desligadas."; }
+    }
+    if (out.followup) {
+      const v = AgentFollowupIn.safeParse({
+        enabled: !!out.followup.enabled, statuses: out.followup.statuses ?? [], mark_no_result: !!out.followup.mark_no_result, schedule: builderSchedule(out.followup.schedule, cur.followup.schedule),
+        steps: (out.followup.steps ?? []).slice(0, 3).map((s: any) => ({ wait_value: clampN(s.wait_value, 1, 10000), wait_unit: s.wait_unit === "minutes" ? "minutes" : "hours", prompt: String(s.prompt ?? "").slice(0, 2000) })),
+      });
+      if (v.success && !same(v.data, cur.followup)) {
+        changes.followup = v.data;
+        previews.followup = v.data.enabled ? v.data.steps.map((s, i) => `${i + 1}. Depois de ${s.wait_value} ${s.wait_unit === "hours" ? "h" : "min"}: ${s.prompt}`).join("\n") || "Ligado, sem etapas." : "Follow-up desligado.";
+      }
+    }
+    let resources = (cur.settings.resources ?? emptyResources()) as AgentResources;
+    if (out.resources) {
+      const v = AgentResourcesIn.safeParse(out.resources);
+      if (!v.success) warnings.push("Os recursos propostos (cupons, links ou grupos) não passaram na conferência e foram deixados de fora: confira se o link é da loja oficial e se o convite do grupo está completo.");
+      else if (!same(v.data, resources)) { resources = v.data as AgentResources; changes.resources = v.data; previews.resources = describeResources(resources); }
+    }
+    if (out.playbooks) {
+      const v = AgentPlaybooksIn.safeParse(out.playbooks);
+      const problems = v.success ? playbookProblems(v.data as AgentPlaybook[], resources) : ["O fluxo proposto veio em formato inválido."];
+      if (problems.length) warnings.push(`O fluxo não entrou nas mudanças: ${problems.slice(0, 3).join(" ")}`);
+      else if (v.success && !same(v.data, cur.settings.playbooks ?? [])) { changes.playbooks = v.data; previews.playbooks = (v.data as AgentPlaybook[]).map(describePlaybook).join("\n\n") || "Nenhum fluxo."; }
+    }
+    const list = (title: string, xs: unknown) => (Array.isArray(xs) && xs.length ? `\n\n${title}\n${xs.map((x) => `• ${String(x)}`).join("\n")}` : "");
+    const reply = (String(out.reply ?? "").trim() || "Pronto.") + list("Preciso saber:", out.notes?.questions) + list("Atenção:", [...new Set(warnings)]) + list("O que assumi:", out.notes?.assumptions);
+    return { reply: reply.slice(0, 6000), changes, previews };
   } catch (e) { aiFail(e); }
 }
 

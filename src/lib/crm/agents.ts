@@ -19,6 +19,22 @@ export type AgentTool = {
   stop_mode?: "handoff" | "pause";
   stop_keywords?: string[];
 };
+export type PlaybookStep = {
+  id: string; type: "ask" | "say" | "action" | "end"; text?: string | null; expect?: "free" | "choice" | null;
+  options?: { value: string; label: string; next: string }[] | null; action?: string | null; resource?: string | null; delay_seconds?: number | null; next?: string | null;
+};
+/** Fluxo por intenção ("quando o contato pedir X, faça A; se escolher B, faça C"), montado pelo Construtor. */
+export type AgentPlaybook = { id: string; name: string; trigger: { intent: string; examples: string[] }; qualification_fields: string[]; steps: PlaybookStep[] };
+export type AgentResources = {
+  coupons: { key: string; code: string; valid_until: string | null; label: string }[];
+  store_links: { key: string; product_slug: string; url: string }[];
+  wa_groups: { key: string; product_slug: string; invite_link: string | null }[];
+};
+export const emptyResources = (): AgentResources => ({ coupons: [], store_links: [], wa_groups: [] });
+export const PLAYBOOK_ACTION_LABELS: Record<string, string> = {
+  create_lead: "Cria o lead no CRM", send_seller_contact: "Passa o contato do vendedor", send_group_link: "Envia o link do grupo", send_store_link: "Envia o link da loja",
+  send_coupon: "Envia o cupom", set_status: "Muda o status (ainda não executado)", add_tag: "Adiciona tag (ainda não executado)", handoff: "Passa para o time",
+};
 export type AgentFollowupStep = { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string };
 export type AgentDraft = {
   id?: string | null;
@@ -29,7 +45,7 @@ export type AgentDraft = {
   instance_ids: string[];
   /** Origem CRM: identifica no CRM os leads qualificados por este agente. */
   conversion_origin: string;
-  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule };
+  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: AgentFollowupStep[] };
 };
@@ -39,10 +55,14 @@ export type CrmAgentList = {
   agents: CrmAgent[]; instances?: AgentInstance[]; defaults: AgentDraft; tool_labels: Record<AgentToolKey, string>; followup_statuses: string[]; timezones: string[];
 };
 export const BUILDER_FIELD_LABELS = {
-  assistant_name: "Nome do assistente", personality: "Personalidade", welcome_message: "Mensagem de boas-vindas", instructions: "Instruções",
+  name: "Nome no sistema", assistant_name: "Nome do assistente", company_name: "Empresa", company_description: "Descrição da empresa",
+  personality: "Personalidade", welcome_message: "Mensagem de boas-vindas", instructions: "Instruções", conversion_origin: "Origem CRM",
+  settings: "Configurações e horário", tools: "Ferramentas", followup: "Follow-up", resources: "Cupons, links e grupos", playbooks: "Fluxos",
 } as const;
 export type BuilderField = keyof typeof BUILDER_FIELD_LABELS;
-export type BuilderChanges = Partial<Record<BuilderField, string>>;
+/** Proposta do Construtor: textos, ou a parte inteira (configurações, ferramentas, follow-up, recursos, fluxos). */
+export type BuilderChanges = Partial<Record<BuilderField, unknown>>;
+export type BuilderPreviews = Partial<Record<BuilderField, string>>;
 export const BUILDER_QUOTA = 40;
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -87,7 +107,15 @@ export function agentProblems(a: AgentDraft): string[] {
   return out;
 }
 
-export const applyChanges = (a: AgentDraft, changes: BuilderChanges): AgentDraft => ({ ...a, ...changes });
+/** Aplica as mudanças aceitas: configurações preservam fluxos e recursos; fluxos e recursos ficam dentro das configurações. */
+export function applyChanges(a: AgentDraft, changes: BuilderChanges): AgentDraft {
+  const { settings, playbooks, resources, ...rest } = changes as Record<string, unknown>;
+  const next = { ...a, ...(rest as Partial<AgentDraft>) };
+  next.settings = { ...a.settings, ...((settings as Partial<AgentDraft["settings"]>) ?? {}) };
+  if (playbooks) next.settings.playbooks = playbooks as AgentPlaybook[];
+  if (resources) next.settings.resources = resources as AgentResources;
+  return next;
+}
 
 /** Marca ou desmarca uma instância no agente. */
 export const toggleInstance = (ids: string[], id: string, on: boolean): string[] => (on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));

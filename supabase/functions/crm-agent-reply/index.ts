@@ -11,6 +11,7 @@ import { streamResponse, transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
+import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -84,6 +85,51 @@ async function timeline(leadId: string | null, type: string, hash: string, data:
   if (!leadId) return;
   const { error } = await sb.from("lead_activity_log").insert({ lead_id: leadId, event_type: type, event_timestamp: new Date().toISOString(), source_channel: "crm_agente", dedupe_hash: hash, event_data: data });
   if (error && error.code !== "23505") console.error("[crm-agent-reply] timeline", error.message);
+}
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+/** Formulário interno (inativo) com o nome da Origem CRM do agente: é por ele que o lead entra, como nos simuladores de WhatsApp. */
+async function ensureOriginForm(origin: string): Promise<string> {
+  const { data } = await sb.from("smartops_forms").select("id").eq("name", origin).maybeSingle();
+  if (data?.id) return data.id;
+  const slug = origin.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const { data: c, error } = await sb.from("smartops_forms").insert({ name: origin, slug, title: origin, form_purpose: "sdr_captacao", active: false }).select("id").single();
+  if (error) throw new Error(`form: ${error.message}`);
+  return c.id;
+}
+/**
+ * Passa o contato ao time comercial pela regra dos simuladores de WhatsApp: entra pelo caminho oficial dos formulários
+ * (Regra de Ouro e vendedor definido pelo CRM) e devolve o vendedor designado, quando já houver um.
+ */
+async function registerTeamLead(o: { origin: string; name: string; phone: string; product: string | null; key: string }) {
+  const formId = await ensureOriginForm(o.origin);
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
+    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+    body: JSON.stringify({
+      source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone_raw: o.phone,
+      ...(o.product ? { produto_interesse: o.product } : {}),
+      utm_source: "crm_agente", utm_medium: "whatsapp_agente", utm_campaign: o.origin, submission_id: o.key,
+      form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : [])],
+    }),
+  });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || !out?.lead_id) throw new Error(`ingest_${r.status}: ${JSON.stringify(out).slice(0, 200)}`);
+  const leadId = String(out.lead_id);
+  // O vendedor é definido logo depois do cadastro; espera um pouco por ele, como o simulador faz.
+  for (let i = 0; i < 6; i++) {
+    const { data: lead } = await sb.from("lia_attendances").select("proprietario_lead_crm, piperun_owner_id").eq("id", leadId).maybeSingle();
+    let member: { nome_completo: string; whatsapp_number: string | null } | null = null;
+    if (lead?.piperun_owner_id) member = (await sb.from("team_members").select("nome_completo, whatsapp_number").eq("piperun_owner_id", lead.piperun_owner_id).limit(1).maybeSingle()).data;
+    const ownerName = member?.nome_completo || lead?.proprietario_lead_crm || "";
+    if (!member && ownerName) member = (await sb.from("team_members").select("nome_completo, whatsapp_number").ilike("nome_completo", ownerName).limit(1).maybeSingle()).data;
+    const sellerPhone = digits(member?.whatsapp_number);
+    if (ownerName && !/distribuidor/i.test(ownerName) && sellerPhone) {
+      const { data: deal } = await sb.from("deals").select("piperun_deal_id").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      return { leadId, seller: { first: ownerName.split(" ")[0], phone: sellerPhone, ticket: deal?.piperun_deal_id ? String(deal.piperun_deal_id) : leadId.slice(0, 8) } };
+    }
+    await sleep(4000);
+  }
+  return { leadId, seller: null };
 }
 const finish = (runId: string, status: string, patch: Record<string, unknown> = {}) =>
   sb.from("crm_agent_runs").update({ status, finished_at: new Date().toISOString(), ...patch }).eq("id", runId);
@@ -231,10 +277,19 @@ async function process(inboxId: string, wantDry: boolean) {
       history = (msgs ?? []).reverse();
     }
     const reply = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false), history);
-    const segments = segmentReply(reply, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
+    // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
+    const marked = parseTeamMarker(reply);
+    const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
     if (!segments.length) { await finish(runId, dry ? "dry_run_done" : "failed", { reason: "ia_sem_resposta" }); return; }
-    if (dry) { await finish(runId, "dry_run_done", { reply: segments.join("\n---\n") }); return; }
+    if (dry) { await finish(runId, "dry_run_done", { reply: segments.join("\n---\n") + (marked.hit ? `\n---\n[${marked.hit.kind === "team" ? "passaria ao time comercial" : "passaria para uma pessoa"}]` : "") }); return; }
 
+    const sendText = async (seg: string): Promise<boolean> => {
+      await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
+      const res = await evo("/message/sendText", inst as Instance, { number: jid, text: seg });
+      const ok = res.ok;
+      if (!ok) console.error("[crm-agent-reply] envio", res.status, (await res.text()).slice(0, 300)); else await res.text().catch(() => "");
+      return ok;
+    };
     for (const seg of segments) {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
       const res = await evo("/message/sendText", inst as Instance, { number: jid, text: seg });
@@ -253,6 +308,34 @@ async function process(inboxId: string, wantDry: boolean) {
     const links = classifyLinks(full);
     for (const url of links.ecommerce) await event({ ...base(), kind: "link_ecommerce", url });
     for (const url of links.knowledge) await event({ ...base(), kind: "link_knowledge", url });
+    for (const c of agent.settings?.resources?.coupons ?? []) if (c.code && full.toUpperCase().includes(c.code.toUpperCase())) await event({ ...base(), kind: "coupon_sent", reason: c.code });
+    if (marked.hit?.kind === "human") {
+      await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
+      await event({ ...base(), kind: "handoff", contact_name: contactName, reason: "Fluxo: passou para uma pessoa" });
+    } else if (marked.hit) {
+      const hit = marked.hit;
+      const phone = jid.endsWith("@s.whatsapp.net") ? digits(jid.split("@")[0]) : digits(row.phone);
+      const group = (agent.settings?.resources?.wa_groups ?? []).find((g) => g.key === hit.group)?.invite_link ?? null;
+      let seller: { first: string; phone: string; ticket: string } | null = null;
+      try {
+        if (phone.length >= 10) {
+          const out = await registerTeamLead({ origin: origin || `Agente IA - ${agent.name}`, name: contactName || "Contato WhatsApp", phone, product: hit.product, key: `crmagent:${convKey()}` });
+          conv!.lead_id = out.leadId; seller = out.seller;
+          await sb.from("crm_agent_conversations").update({ lead_id: out.leadId }).eq("id", conv!.id);
+          await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: hit.product });
+        }
+      } catch (e) { console.error("[crm-agent-reply] time comercial", e); }
+      if (seller) {
+        const hello = `Olá ${seller.first}, quero saber mais sobre ${hit.product || "os produtos da Smart Dent"}. Meu atendimento já foi registrado com o número ${seller.ticket}`;
+        await sendText(`Seu atendimento foi registrado ✅ Quem vai te atender é ${seller.first}. Fale direto por aqui: https://wa.me/${seller.phone}?text=${encodeURIComponent(hello)}`);
+      } else {
+        // Sem vendedor definido (ou sem telefone visível do contato): a equipe assume esta conversa.
+        await sendText("Seu atendimento foi registrado ✅ Um especialista do nosso time comercial vai continuar com você por aqui.");
+        await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
+      }
+      await event({ ...base(), kind: "handoff", contact_name: contactName, reason: seller ? `Fluxo: passou para ${seller.first}` : "Fluxo: time comercial" });
+      if (group) { await sleep(2000); await sendText(`Enquanto isso, entre no nosso grupo: ${group}`); }
+    }
     await timeline(conv!.lead_id, "whatsapp_agent_reply", `crmagent:${runId}`, {
       agent: agent.name, instance: inst.evolution_instance_name, origin, preview_texto: full.slice(0, 2000), truncated: full.length > 2000,
     });
