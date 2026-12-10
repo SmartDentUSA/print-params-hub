@@ -21,6 +21,7 @@ import EventAudienceFields from "@/components/smartops/events/EventAudienceField
 import { EventMarketingArtPanel, type EventMarketingAsset } from "@/components/smartops/events/EventMarketingArtPanel";
 import EventSpeakersFields, { type EventSpeaker, type EventPartnerBrand } from "@/components/smartops/events/EventSpeakersFields";
 import EventRafflesPanel from "@/components/smartops/events/EventRafflesPanel";
+import EventInternalIndicators from "@/components/smartops/events/EventInternalIndicators";
 
 import { CriarPastaEventoDriveButton } from "@/components/smartops/CriarPastaEventoDriveButton";
 import { EventFieldCapturesButton } from "@/components/smartops/events/EventFieldCapturesButton";
@@ -946,6 +947,11 @@ export function SmartOpsEvents() {
           </DialogHeader>
           {editing && (
             <div className="space-y-4">
+              <EventInternalIndicators
+                speakers={(editing.speakers as EventSpeaker[]) || []}
+                areas={editing.audience_areas || []}
+                specialties={editing.audience_specialties || []}
+              />
               <div>
                 <Label>Nome do evento *</Label>
                 <Input value={editing.name || ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
@@ -1102,8 +1108,6 @@ export function SmartOpsEvents() {
 
               <EventSpeakersFields
                 speakers={(editing.speakers as EventSpeaker[]) || []}
-                audienceAreas={editing.audience_areas || []}
-                audienceSpecialties={editing.audience_specialties || []}
                 rules={normalizeSpeakerRules(editing.speaker_rules)}
                 partnerBrands={(editing.partner_brands as EventPartnerBrand[]) || []}
                 instagramHandle={editing.instagram_handle}
