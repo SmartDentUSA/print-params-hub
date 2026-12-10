@@ -12,6 +12,7 @@ import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
 import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
+import { canEditProposal, proposalEditReset } from "../_shared/crm-proposal-edit.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -209,6 +210,7 @@ const PaymentTermsIn = z.object({
   carrier: oneOf(CARRIERS),
 }).strict();
 const ProposalIn = z.object({
+  proposal_id: uuid.optional(), expected_updated_at: z.string().datetime({ offset: true }).optional(),
   deal_id: uuid, contract_entity: z.enum(["pf", "pj"]),
   items: z.array(z.object({
     name: z.string().trim().min(1).max(300), sku: optText(80), group: optText(200),
@@ -1138,6 +1140,12 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
   const deal = await loadDeal(ctx, input.deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
   if (deal.status !== "aberta") throw new HttpError("Só negócios em aberto recebem proposta.", 409);
+  const { data: previous } = input.proposal_id
+    ? await sb.from("crm_proposals").select("*").eq("id", input.proposal_id).eq("deal_id", deal.id).maybeSingle()
+    : { data: null };
+  if (input.proposal_id && !previous) throw new HttpError("Proposta não encontrada.", 404);
+  if (previous && !canEditProposal(previous.status)) throw new HttpError("Propostas aceitas ou canceladas não podem ser editadas.", 409);
+  if (previous && input.expected_updated_at && previous.updated_at !== input.expected_updated_at) throw new HttpError("Esta proposta foi atualizada. Reabra a edição antes de salvar.", 409);
   const leadId = await canonicalLeadId(deal.lead_id);
   if (!leadId) throw new HttpError("Este negócio não está ligado a um lead.", 409);
   const { data: lead } = await sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle();
@@ -1149,23 +1157,27 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
   const hasTerms = !!(terms.carrier || Object.values(ps).some((v) => v != null && v !== "") || Object.values(mrr).some((v) => v != null && v !== ""));
   const brDate = (v?: string | null) => (v ? v.split("-").reverse().join("/") : null);
   const { items, ...sums } = totals;
-  const { data: proposal, error } = await sb.from("crm_proposals").insert({
+  const row = {
     deal_id: deal.id, lead_id: leadId, contract_entity: input.contract_entity, party, items, totals: sums,
     payment_method: ps.method ?? blank(input.payment_method), installments: ps.installments ?? input.installments ?? null, freight_type: blank(input.freight_type),
     payment_terms: hasTerms ? { ps, mrr: { ...mrr, comment: blank(mrr.comment) }, carrier: terms.carrier ?? null } : null,
     valid_until: input.valid_until ?? null, notes: blank(input.notes),
     intro_text: blank(input.intro_text), terms_text: blank(input.terms_text), template_name: blank(input.template_name),
     price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
-    created_by: ctx.userId, created_by_name: ctx.displayName,
     public_token: newProposalToken(), seller: sellerOf(ctx),
-  }).select("*").single();
+  };
+  const result = previous
+    ? await sb.from("crm_proposals").update({ ...row, ...proposalEditReset() }).eq("id", previous.id).eq("status", previous.status).eq("updated_at", previous.updated_at).select("*").maybeSingle()
+    : await sb.from("crm_proposals").insert({ ...row, created_by: ctx.userId, created_by_name: ctx.displayName }).select("*").single();
+  const { data: proposal, error } = result;
+  if (previous && !error && !proposal) throw new HttpError("A proposta mudou durante a edição. Atualize a tela e tente novamente.", 409);
   if (error || !proposal) { console.error("[crm-actions] proposal_save", error?.message); throw new HttpError("Não foi possível salvar a proposta.", 500); }
   if (deal.crm_contract_entity !== input.contract_entity) await sb.from("deals").update({ crm_contract_entity: input.contract_entity }).eq("id", deal.id);
   const pid = piperunDealId(deal);
   if (pid && PIPERUN_KEY) {
     const lines = items.map((i) => `${esc(i.quantity)} × ${esc(i.name)} — ${esc(brl(i.unit_price))} = ${esc(brl(i.total))}`).join("<br>");
     await addDealNote(PIPERUN_KEY, pid,
-      `<b>Proposta ${esc(proposal.number)}</b> gerada por ${esc(ctx.displayName)} (CRM Smart Dent)<br>` +
+      `<b>Proposta ${esc(proposal.number)}</b> ${previous ? "atualizada" : "gerada"} por ${esc(ctx.displayName)} (CRM Smart Dent)<br>` +
       `Cliente: ${esc(party.name)} (${input.contract_entity === "pj" ? "pessoa jurídica" : "pessoa física"})<br>${lines}<br>` +
       (sums.payment_discount ? `Desconto da forma de pagamento (${esc(ps.discount_pct)}%): - ${esc(brl(sums.payment_discount))}<br>` : "") +
       (sums.freight ? `Frete: ${esc(brl(sums.freight))}<br>` : "") + (terms.carrier ? `Transportadora: ${esc(terms.carrier)}<br>` : "") + `<b>Total: ${esc(brl(sums.total))}</b>` +
@@ -1176,9 +1188,13 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
   }
   const link = proposalLink(proposal.public_token);
   // A proposta e os itens entram na timeline do lead como as propostas do PipeRun (`crm_proposal`), além do aviso "proposta criada".
-  const { error: tlErr } = await sb.from("lead_activity_log").insert(proposalTimelineRow(leadId, proposal, deal, ctx.displayName));
+  const revisionKey = previous ? `${proposal.id}:${proposal.updated_at}` : proposal.id;
+  const timelineRow = proposalTimelineRow(leadId, proposal, deal, ctx.displayName);
+  if (previous) { timelineRow.event_timestamp = proposal.updated_at; timelineRow.dedupe_hash = `crm:proposal:${revisionKey}`; }
+  const { error: tlErr } = await sb.from("lead_activity_log").insert(timelineRow);
   if (tlErr) console.warn("[crm-actions] timeline crm_proposal", tlErr.message);
-  await logTimeline(deal, "crm_proposal_created", proposal.id, {
+  await logTimeline(deal, previous ? "crm_proposal_updated" : "crm_proposal_created", revisionKey, {
+    previous: previous ? { items: previous.items, totals: previous.totals, status: previous.status, payment_terms: previous.payment_terms, payment_method: previous.payment_method, installments: previous.installments, valid_until: previous.valid_until, notes: previous.notes, intro_text: previous.intro_text, terms_text: previous.terms_text, party: previous.party, price_table_name: previous.price_table_name, file_id: previous.file_id, response_note: previous.response_note, responded_at: previous.responded_at, first_opened_at: previous.first_opened_at, last_opened_at: previous.last_opened_at, open_count: previous.open_count } : null,
     number: proposal.number, total: sums.total, items: items.length, entity: input.contract_entity, link,
     item_lines: items.slice(0, 40).map((i) => `${i.quantity} × ${i.name} — ${brl(i.total)}`),
   }, ctx);

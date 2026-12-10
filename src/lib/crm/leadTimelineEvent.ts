@@ -39,6 +39,7 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "crm_owner_changed": return out("👤 Responsável alterado", `${d.from ?? "—"} → ${d.to ?? "—"}`);
     case "crm_whatsapp_call_requested": return out(d.permission_request ? "Autorização de ligação solicitada pelo WhatsApp" : "Ligação solicitada pelo WhatsApp", text(d.seller_name), ["CRM", "WhatsApp"]);
     case "crm_deal_closed_manual": return out(d.outcome === "won" ? "🏆 Negócio marcado como ganho" : "✗ Negócio marcado como perdido", [text(d.reason), text(d.comment)].filter(Boolean).join(" · "));
+    case "crm_proposal_updated": return out(`📄 Proposta ${d.number ?? ""} atualizada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: list(d.item_lines), Link: text(d.link, 300) });
     case "crm_proposal_created": return out(`📄 Proposta ${d.number ?? ""} criada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: list(d.item_lines) || (d.items != null ? String(d.items) : ""), Link: text(d.link, 300) });
     case "crm_proposal": {
       // Proposta criada no CRM, com os itens, no mesmo evento das propostas do PipeRun (as do PipeRun seguem na apresentação de sempre).

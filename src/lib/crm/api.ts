@@ -110,7 +110,7 @@ export function paymentTermsLines(p: Pick<CrmProposal, "payment_terms" | "paymen
   return { ps: psParts.join(" · ") || null, mrr: mrrParts.join(" · ") || null, carrier: p.payment_terms?.carrier ?? null };
 }
 export type CrmProposal = {
-  id: string; number: string; status: ProposalStatus; contract_entity: ContractEntity; party: CrmParty; items: CrmProposalItem[];
+  id: string; updated_at?: string; price_table_id?: string | null; number: string; status: ProposalStatus; contract_entity: ContractEntity; party: CrmParty; items: CrmProposalItem[];
   totals: { list_total: number; discount: number; payment_discount?: number; subtotal: number; freight: number; total: number };
   payment_terms?: CrmPaymentTerms | null;
   payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;

@@ -1,4 +1,5 @@
 # Roadmap
+- [x] CRM: editar propostas existentes na mesma janela, preservar valores e histórico, gerar novo link e proteger propostas aceitas/canceladas; 14 testes e edição na tela com dados simulados aprovados. Conferência com login real indisponível no Supabase externo.
 - [x] CRM proposta: link para o cliente abrir e aceitar, pedir alteração ou recusar (com registro de abertura, IP, data e código do aceite), proposta e itens na timeline como as do PipeRun e PDF só sob demanda; 6 testes de regras e telas conferidas com dados simulados.
 - [ ] CRM proposta: conferir o link com uma proposta real no www — depende de publicar o app; resposta do cliente ainda não avisa o vendedor fora do CRM (só timeline, aba Propostas e nota no PipeRun).
 - [x] CRM: gravar áudio em Registrar atividade, enviar para transcrição e revisar a descrição antes de salvar pela ação de atividades existente.

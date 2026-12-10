@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, Copy, ExternalLink, Eye, FileText, Send, LayoutTemplate, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, ExternalLink, Eye, FileText, Pencil, Send, LayoutTemplate, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,6 +18,7 @@ import { templateLines, validUntilFromDays } from "@/lib/crm/templates";
 import { discountedPrice, formatBRL, formatDateTime, formatDay, formatDocument } from "@/lib/crm/format";
 import { buildProposalPdf, proposalFileName } from "@/lib/crm/proposalPdf";
 import { cn } from "@/lib/utils";
+import { canEditProposal, proposalEditLines } from "../../../supabase/functions/_shared/crm-proposal-edit";
 import { useCrmRefresh } from "./CrmQuickDialogs";
 
 /** `table_price` é o preço de tabela (editável); `unit_price` = preço de tabela menos o desconto da linha. */
@@ -42,15 +43,15 @@ async function attachPdf(dealId: string, proposal: CrmProposal, seller?: CrmSell
 const openBlob = (blob: Blob) => { const url = URL.createObjectURL(blob); window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
 
 const str = (v: unknown) => (v == null ? "" : String(v));
-const psOf = (t?: CrmProposalTemplate | null) => { const v = t?.payment_terms?.ps ?? {}; return Object.fromEntries(Object.keys(EMPTY_PS).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_PS; };
-const mrrOf = (t?: CrmProposalTemplate | null) => { const v = t?.payment_terms?.mrr ?? {}; return Object.fromEntries(Object.keys(EMPTY_MRR).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_MRR; };
+const psOf = (t?: CrmProposalTemplate | CrmProposal | null) => { const v = t?.payment_terms?.ps ?? {}; return Object.fromEntries(Object.keys(EMPTY_PS).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_PS; };
+const mrrOf = (t?: CrmProposalTemplate | CrmProposal | null) => { const v = t?.payment_terms?.mrr ?? {}; return Object.fromEntries(Object.keys(EMPTY_MRR).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_MRR; };
 
 /**
  * Com `d`: gera a proposta do negócio (o vendedor pode partir de um template).
  * Com `templateEdit`: a mesma tela vira o editor de template (só administrador), sem cliente nem PDF.
  */
-export function ProposalDialog({ d, open, onClose, templateEdit }: {
-  d?: CrmDealDetail; open: boolean; onClose: () => void; templateEdit?: { template: CrmProposalTemplate | null; onSaved: () => void };
+export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }: {
+  proposalEdit?: CrmProposal; d?: CrmDealDetail; open: boolean; onClose: () => void; templateEdit?: { template: CrmProposalTemplate | null; onSaved: () => void };
 }) {
   const refresh = useCrmRefresh();
   const isTemplate = !!templateEdit;
@@ -58,21 +59,21 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
   const dealId = d?.deal.id ?? "";
   const catalog = useQuery({ queryKey: ["crm-proposal-catalog", dealId], enabled: open, staleTime: 5 * 60_000, queryFn: () => crmCall<CrmProposalCatalog>("proposal_catalog", dealId ? { deal_id: dealId } : {}) });
   const templates = useQuery({ queryKey: ["crm-proposal-templates"], enabled: open && !isTemplate, staleTime: 60_000, queryFn: () => crmCall<CrmTemplateList>("template_list") });
-  const [entity, setEntity] = useState<ContractEntity>(d?.deal.contract_entity ?? "pf");
+  const [entity, setEntity] = useState<ContractEntity>(proposalEdit?.contract_entity ?? d?.deal.contract_entity ?? "pf");
   const [search, setSearch] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => (editing ? templateLines(editing.items, []) : []));
-  const [freight, setFreight] = useState(editing?.freight_value ? String(editing.freight_value) : "");
-  const [freightType, setFreightType] = useState(editing?.freight_type ?? "");
-  const [ps, setPs] = useState(() => (editing ? psOf(editing) : { ...EMPTY_PS }));
-  const [mrr, setMrr] = useState(() => (editing ? mrrOf(editing) : { ...EMPTY_MRR }));
-  const [carrier, setCarrier] = useState(editing?.payment_terms?.carrier ?? "");
+  const [lines, setLines] = useState<Line[]>(() => (proposalEdit ? proposalEditLines(proposalEdit.items, proposalEdit.price_table_name) : editing ? templateLines(editing.items, []) : []));
+  const [freight, setFreight] = useState(proposalEdit ? String(proposalEdit.totals.freight) : editing?.freight_value ? String(editing.freight_value) : "");
+  const [freightType, setFreightType] = useState(proposalEdit?.freight_type ?? editing?.freight_type ?? "");
+  const [ps, setPs] = useState(() => (proposalEdit ? { ...psOf(proposalEdit), method: proposalEdit.payment_terms?.ps?.method ?? proposalEdit.payment_method ?? "", installments: str(proposalEdit.payment_terms?.ps?.installments ?? proposalEdit.installments) } : editing ? psOf(editing) : { ...EMPTY_PS }));
+  const [mrr, setMrr] = useState(() => (proposalEdit ? mrrOf(proposalEdit) : editing ? mrrOf(editing) : { ...EMPTY_MRR }));
+  const [carrier, setCarrier] = useState(proposalEdit?.payment_terms?.carrier ?? editing?.payment_terms?.carrier ?? "");
   const [tplName, setTplName] = useState(editing?.name ?? "");
   const [tplDescription, setTplDescription] = useState(editing?.description ?? "");
   const [tplActive, setTplActive] = useState(editing?.is_active ?? true);
   const [validDays, setValidDays] = useState(editing?.valid_days ? String(editing.valid_days) : "");
-  const [intro, setIntro] = useState(editing?.intro_text ?? "");
-  const [termsText, setTermsText] = useState(editing?.terms_text ?? "");
-  const [appliedTemplate, setAppliedTemplate] = useState<string | null>(null);
+  const [intro, setIntro] = useState(proposalEdit?.intro_text ?? editing?.intro_text ?? "");
+  const [termsText, setTermsText] = useState(proposalEdit?.terms_text ?? editing?.terms_text ?? "");
+  const [appliedTemplate, setAppliedTemplate] = useState<string | null>(proposalEdit?.template_name ?? null);
   // Vendedor escolhe um template: itens com o preço de hoje, condições, frete, validade e textos entram na proposta.
   const applyTemplate = (id: string) => {
     const t = templates.data?.templates.find((x) => x.id === id);
@@ -91,8 +92,8 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
     setPs((v) => ({ ...v, method: name, installments: m?.installments ? String(m.installments) : v.installments,
       first_term_days: m?.first_term_days != null ? String(m.first_term_days) : v.first_term_days, interval_days: m?.interval_days != null ? String(m.interval_days) : v.interval_days }));
   };
-  const [validUntil, setValidUntil] = useState<string | null>(null);
-  const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [validUntil, setValidUntil] = useState<string | null>(proposalEdit ? proposalEdit.valid_until ?? "" : null);
+  const [notes, setNotes] = useState(proposalEdit?.notes ?? editing?.notes ?? "");
   const [custom, setCustom] = useState({ name: "", price: "" });
   const party = d?.contract[entity] ?? null;
   const validity = validUntil ?? catalog.data?.table?.valid_until ?? "";
@@ -156,12 +157,12 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
   const create = useMutation({
     mutationFn: async () => {
       const r = await crmCall<{ proposal: CrmProposal; seller: CrmSeller }>("proposal_save", {
-        deal_id: dealId, contract_entity: entity,
+        deal_id: dealId, proposal_id: proposalEdit?.id, expected_updated_at: proposalEdit?.updated_at, contract_entity: entity,
         items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: Math.max(l.list_price, money(l.table_price)) })),
         freight_value: freightValue, freight_type: freightType || null, payment_method: ps.method || null,
         installments: numOrNull(ps.installments), valid_until: validity || null, notes: notes || null,
         payment_terms: paymentTerms(),
-        price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
+        price_table_id: proposalEdit?.price_table_id ?? catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
         intro_text: intro || null, terms_text: termsText || null, template_name: appliedTemplate,
       });
       // O PDF não é gerado aqui: primeiro o cliente recebe o link, abre e responde.
@@ -169,7 +170,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
       return { ...r, copied };
     },
     onSuccess: (r) => {
-      toast.success(`Proposta ${r.proposal.number} criada`, { description: r.copied ? "Link copiado: envie ao cliente pelo WhatsApp." : "Na aba Propostas, copie o link ou envie pelo WhatsApp." });
+      toast.success(`Proposta ${r.proposal.number} ${proposalEdit ? "atualizada" : "criada"}`, { description: r.copied ? "Link copiado: envie ao cliente pelo WhatsApp." : "Na aba Propostas, copie o link ou envie pelo WhatsApp." });
       refresh(dealId); setLines([]); setAppliedTemplate(null); onClose();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -204,8 +205,8 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
     <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>{isTemplate ? (editing ? "Editar template de proposta" : "Novo template de proposta") : "Gerar proposta"}</DialogTitle>
-          <DialogDescription>{catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
+          <DialogTitle>{isTemplate ? (editing ? "Editar template de proposta" : "Novo template de proposta") : proposalEdit ? `Editar proposta ${proposalEdit.number}` : "Gerar proposta"}</DialogTitle>
+          <DialogDescription>{proposalEdit ? "Ao salvar, um novo link será gerado para o cliente revisar. O histórico anterior será preservado." : catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
           {catalog.data?.sources && (
             <ul aria-label="Origem dos preços" className="flex flex-wrap gap-1.5 pt-1">
               {catalog.data.sources.map((x) => (
@@ -316,7 +317,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
                 <Label htmlFor="crm-prop-template">Partir de um template</Label>
                 <Select onValueChange={applyTemplate} disabled={!catalog.data}>
                   <SelectTrigger id="crm-prop-template"><LayoutTemplate className="mr-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-left"><SelectValue placeholder="Escolha um template (opcional)" /></span></SelectTrigger>
-                  <SelectContent>{templates.data!.templates.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{(templates.data?.templates ?? []).map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             )}
@@ -446,7 +447,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
               </Button>
             ) : (
               <Button disabled={invalid || busy} onClick={() => create.mutate()}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Gerar proposta
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} {proposalEdit ? "Salvar alterações" : "Gerar proposta"}
               </Button>
             )}
           </div>
@@ -481,6 +482,7 @@ function ProposalTracking({ p }: { p: CrmProposal }) {
 
 export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void }) {
   const refresh = useCrmRefresh();
+  const [editingProposal, setEditingProposal] = useState<CrmProposal | null>(null);
   const dealId = d.deal.id;
   const isOpen = d.deal.status === "aberta";
   const phone = String(d.lead?.telefone_normalized ?? d.person?.telefone_normalized ?? "").replace(/\D/g, "");
@@ -565,6 +567,7 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
               <p className="mt-2 truncate text-xs text-muted-foreground">{p.items.map((i) => `${i.quantity} × ${i.name}`).join(" · ")}</p>
               {p.status !== "cancelada" && <ProposalTracking p={p} />}
               <div className="mt-2 flex flex-wrap gap-2">
+                {isOpen && canEditProposal(p.status) && <Button size="sm" variant="outline" onClick={() => setEditingProposal(p)}><Pencil className="h-3.5 w-3.5" /> Editar proposta</Button>}
                 {pending && (
                   <>
                     <Button size="sm" disabled={!phone || send.isPending} title={phone ? undefined : "O contato não tem telefone cadastrado"} onClick={() => send.mutate(p)}><Send className="h-3.5 w-3.5" /> Enviar pelo WhatsApp</Button>
@@ -583,6 +586,7 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
           );
         })}
       </ul>
+      {editingProposal && <ProposalDialog key={editingProposal.id} d={d} open proposalEdit={editingProposal} onClose={() => setEditingProposal(null)} />}
     </>
   );
 }

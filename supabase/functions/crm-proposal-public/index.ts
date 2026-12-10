@@ -56,11 +56,12 @@ Deno.serve(async (req) => {
       if (first) patch.first_opened_at = now.toISOString();
       if (p.status === "emitida" || p.status === "enviada") patch.status = "visualizada";
       // A primeira abertura é reivindicada de forma atômica para gerar um único registro na timeline.
-      let q = sb.from("crm_proposals").update(patch).eq("id", p.id);
+      let q = sb.from("crm_proposals").update(patch).eq("id", p.id).eq("public_token", input.token);
+      q = q.eq("status", p.status);
       if (first) q = q.is("first_opened_at", null);
       const { data: upd } = await q.select("*").maybeSingle();
       if (first && upd) await timeline(upd, "crm_proposal_opened", p.id, {});
-      else if (first && !upd) await sb.from("crm_proposals").update({ open_count: (p.open_count ?? 0) + 1, last_opened_at: now.toISOString() }).eq("id", p.id);
+      else if (first && !upd) await sb.from("crm_proposals").update({ open_count: (p.open_count ?? 0) + 1, last_opened_at: now.toISOString() }).eq("id", p.id).eq("public_token", input.token);
       return json({ ok: true, proposal: publicProposalView(upd ?? p, now) });
     }
 
@@ -76,9 +77,10 @@ Deno.serve(async (req) => {
     if (!p.first_opened_at) Object.assign(patch, { first_opened_at: now.toISOString(), last_opened_at: now.toISOString(), open_count: Math.max(1, p.open_count ?? 0) });
     if (input.decision === "aceitar") Object.assign(patch, { accepted_name: input.name, accepted_text_hash: await sha256Hex(acceptanceText(p)) });
     // Só responde quem chegar primeiro: a troca de situação é condicional.
-    const { data: done } = await sb.from("crm_proposals").update(patch).eq("id", p.id).in("status", [...OPEN_STATUSES]).select("*").maybeSingle();
+    const { data: done } = await sb.from("crm_proposals").update(patch).eq("id", p.id).eq("public_token", input.token).in("status", [...OPEN_STATUSES]).select("*").maybeSingle();
     if (!done) {
-      const { data: cur } = await sb.from("crm_proposals").select("*").eq("id", p.id).maybeSingle();
+      const { data: cur } = await sb.from("crm_proposals").select("*").eq("id", p.id).eq("public_token", input.token).maybeSingle();
+      if (!cur) return json({ ok: false, error: "Esta versão foi substituída. Peça o novo link ao seu consultor." }, 409);
       return json({ ok: false, error: isAwaitingAnswer(cur?.status) ? "Não foi possível registrar a resposta. Tente de novo." : "Esta proposta já foi respondida.", proposal: publicProposalView(cur ?? p, now) }, 409);
     }
     const type = input.decision === "aceitar" ? "crm_proposal_accepted" : input.decision === "alterar" ? "crm_proposal_change_requested" : "crm_proposal_refused";
