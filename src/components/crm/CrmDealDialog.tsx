@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRightLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Mail,
-  FileText, MessageCircle, PenLine, Phone, Plus, Trash2, Video, X,
+  FileText, MessageCircle, PenLine, Plus, Trash2, Video, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,6 @@ import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
 import { CrmFilesTab } from "./CrmFilesTab";
 import { CrmStagePath } from "./CrmStagePath";
-import { CrmWhatsAppCall } from "./CrmWhatsAppCall";
 import { MeetingReports } from "./CrmMeetingReport";
 import { MeetingBriefings } from "./CrmMeetingBriefing";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
@@ -108,7 +107,6 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [meetingFor, setMeetingFor] = useState<DealRef | null>(null);
-  const [calling, setCalling] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -249,7 +247,6 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                     <Button variant="outline" className="px-2 text-xs" onClick={() => setActivityFor({ deal: ref, done: true })}><Plus className="h-4 w-4" /> Add atividade</Button>
                     <Button onClick={() => onConversation(ref)}><MessageCircle className="h-4 w-4" /> Conversa</Button>
                   </div>
-                  <Button variant="outline" className="w-full justify-start" disabled={!phone || setOwner.isPending} onClick={() => setCalling(true)}><Phone className="h-4 w-4" /> Ligar</Button>
                   {email ? (
                     <Button asChild variant="outline" className="w-full justify-start"><a href={`mailto:${email}`}><Mail className="h-4 w-4" /> Enviar e-mail</a></Button>
                   ) : (
@@ -430,7 +427,6 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
       <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
       <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
       <MeetingDialog deal={meetingFor} onClose={() => setMeetingFor(null)} />
-      {calling && d && <CrmWhatsAppCall key={d.deal.id} dealId={d.deal.id} name={nome} onClose={() => setCalling(false)} />}
       {d && <ProposalDialog key={d.deal.id} d={d} open={proposing} onClose={() => setProposing(false)} />}
       <CloseDealDialog deal={closing?.deal ?? null} outcome={closing?.outcome ?? "won"} onClose={() => setClosing(null)} />
     </>

@@ -1,4 +1,5 @@
 # Roadmap
+- [x] CRM: botão Ligar removido da janela do negócio — ligações não serão feitas pelo sistema (decisão do usuário).
 - [x] Security Hardening P0 (somente leitura, nada alterado em produção): plano de contenção das 4 funções críticas e do cofre, scripts propostos e reversão, inventário preliminar de 337 funções SECURITY DEFINER e 109 views em Files (security_p0). Exposição de views a visitante anônimo confirmada por contagem, sem baixar registros.
 - [ ] Security Hardening: aplicar Blocos 1–3 de contenção — aguarda aprovação específica do usuário; conferência do cofre e dos registros da API depende do usuário (agente sem acesso ao cofre; consulta de logs retornou vazia).
 - [ ] Security Hardening: revisão individual das funções/views marcadas “revisar”, plano completo de hardening (D), matriz de permissões (E), plano de testes completo (H) e relatório de arquitetura Fase 0.1 (I).
@@ -13,8 +14,6 @@
 - [ ] CRM proposta: conferir o link com uma proposta real no www — depende de publicar o app; resposta do cliente ainda não avisa o vendedor fora do CRM (só timeline, aba Propostas e nota no PipeRun).
 - [x] CRM: gravar áudio em Registrar atividade, enviar para transcrição e revisar a descrição antes de salvar pela ação de atividades existente.
 - [x] CRM: renomear Ligar para Add atividade, mantendo o diálogo de registro sem discagem telefônica.
-- [x] CRM: botão Ligar pela Zernio, com responsável do negócio, autorização do cliente, confirmação de cobrança e proteção contra chamada duplicada.
-- [ ] CRM: ativar e testar uma chamada real — depende do número do vendedor conectado à Zernio, chamadas habilitadas e destino de áudio configurado; conta oficial atual sem Calling e sem destino.
 - [x] Idioma por país: Base de Conhecimento e landing pages, preferência manual, fallback navegador, sem alterar CRM; traduções revisáveis.
 - [x] Tradução inicial EN/ES das 48 landing pages publicadas concluída (a landing enviada como página pronta da Black Friday não é traduzida).
 - [ ] Conferir redirecionamento por país no www com visitante real de outro país: a consulta de país já responde no www, mas o site publicado ainda precisa receber esta versão.
