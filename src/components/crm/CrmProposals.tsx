@@ -47,7 +47,7 @@ const psOf = (t?: CrmProposalTemplate | CrmProposal | null) => { const v = t?.pa
 const mrrOf = (t?: CrmProposalTemplate | CrmProposal | null) => { const v = t?.payment_terms?.mrr ?? {}; return Object.fromEntries(Object.keys(EMPTY_MRR).map((k) => [k, str((v as any)[k])])) as typeof EMPTY_MRR; };
 
 /**
- * Com `d`: gera a proposta do negócio (o vendedor pode partir de um template).
+ * Com `d`: gera a proposta; com `proposalEdit`: revisa os valores salvos sem atualizar preços pelo catálogo.
  * Com `templateEdit`: a mesma tela vira o editor de template (só administrador), sem cliente nem PDF.
  */
 export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }: {
