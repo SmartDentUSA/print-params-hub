@@ -37,6 +37,7 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "crm_stage_moved": return out("↔️ Etapa alterada", `${d.from ?? "—"} → ${d.to ?? "—"}`);
     case "crm_pipeline_moved": return out("🔀 Funil alterado", `${d.from_pipeline ?? "—"} → ${d.to_pipeline ?? "—"} · etapa ${d.to ?? "—"}`);
     case "crm_owner_changed": return out("👤 Responsável alterado", `${d.from ?? "—"} → ${d.to ?? "—"}`);
+    case "crm_whatsapp_call_requested": return out(d.permission_request ? "Autorização de ligação solicitada pelo WhatsApp" : "Ligação solicitada pelo WhatsApp", text(d.seller_name), ["CRM", "WhatsApp"]);
     case "crm_deal_closed_manual": return out(d.outcome === "won" ? "🏆 Negócio marcado como ganho" : "✗ Negócio marcado como perdido", [text(d.reason), text(d.comment)].filter(Boolean).join(" · "));
     case "crm_proposal_created": return out(`📄 Proposta ${d.number ?? ""} gerada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: d.items != null ? String(d.items) : "" });
     case "crm_proposal_status": return out(`📄 Proposta ${d.number ?? ""}: ${PROPOSAL_STATUS[String(d.status)] ?? d.status ?? ""}`, "", ["CRM", "Proposta"]);

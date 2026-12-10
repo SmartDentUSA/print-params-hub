@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
 import { CrmFilesTab } from "./CrmFilesTab";
 import { CrmStagePath } from "./CrmStagePath";
+import { CrmWhatsAppCall } from "./CrmWhatsAppCall";
 import { MeetingReports } from "./CrmMeetingReport";
 import { MeetingBriefings } from "./CrmMeetingBriefing";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
@@ -77,6 +78,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = [])
       reuniao_analisada: { title: "Reunião analisada — relatório em Agendamentos", detail: d.analysis?.resumo ?? null },
       crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
       crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
+      crm_whatsapp_call_requested: { title: d.permission_request ? "Autorização de ligação solicitada pelo WhatsApp" : "Ligação solicitada pelo WhatsApp", detail: d.seller_name },
       crm_proposal_created: { title: `Proposta ${d.number ?? ""} gerada`, detail: d.total != null ? formatBRL(d.total) : null },
       crm_proposal_status: { title: `Proposta ${d.number ?? ""}: ${PROPOSAL_STATUS_LABEL[d.status as ProposalStatus] ?? d.status}` },
       crm_contact_updated: { title: "Dados do contato atualizados" },
@@ -101,6 +103,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [meetingFor, setMeetingFor] = useState<DealRef | null>(null);
+  const [calling, setCalling] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -238,13 +241,10 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
                 <div className="mt-5 space-y-2">
                   <div className="grid grid-cols-2 gap-2">
-                    {phone ? (
-                      <Button asChild variant="outline"><a href={`tel:+${phone}`} onClick={() => setActivityFor({ deal: ref, done: true })}><Phone className="h-4 w-4" /> Ligar</a></Button>
-                    ) : (
-                      <Button variant="outline" disabled><Phone className="h-4 w-4" /> Ligar</Button>
-                    )}
+                    <Button variant="outline" className="px-2 text-xs" onClick={() => setActivityFor({ deal: ref, done: true })}><Plus className="h-4 w-4" /> Add atividade</Button>
                     <Button onClick={() => onConversation(ref)}><MessageCircle className="h-4 w-4" /> Conversa</Button>
                   </div>
+                  <Button variant="outline" className="w-full justify-start" disabled={!phone || setOwner.isPending} onClick={() => setCalling(true)}><Phone className="h-4 w-4" /> Ligar</Button>
                   {email ? (
                     <Button asChild variant="outline" className="w-full justify-start"><a href={`mailto:${email}`}><Mail className="h-4 w-4" /> Enviar e-mail</a></Button>
                   ) : (
@@ -425,6 +425,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
       <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
       <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
       <MeetingDialog deal={meetingFor} onClose={() => setMeetingFor(null)} />
+      {calling && d && <CrmWhatsAppCall key={d.deal.id} dealId={d.deal.id} name={nome} onClose={() => setCalling(false)} />}
       {d && <ProposalDialog key={d.deal.id} d={d} open={proposing} onClose={() => setProposing(false)} />}
       <CloseDealDialog deal={closing?.deal ?? null} outcome={closing?.outcome ?? "won"} onClose={() => setClosing(null)} />
     </>

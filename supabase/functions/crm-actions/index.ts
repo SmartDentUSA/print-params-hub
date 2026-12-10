@@ -21,6 +21,7 @@ const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") ?? "";
 import { GatewayError, streamResponse, transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./voice-note.ts";
+import { responsibleForCall, accountForCall, callAllowed, zernioCallRequest, type CallOwner, type CallAccount } from "./whatsapp-call.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
@@ -769,6 +770,50 @@ async function actionConversation(ctx: Ctx, raw: unknown) {
   return { messages: (msgs ?? []).reverse(), phone: lead?.telefone_normalized ?? null, opt_out: lead?.whatsapp_opt_out === true };
 }
 
+async function whatsappCallSetup(ctx: Ctx, dealId: string) {
+  const deal = await loadDeal(ctx, dealId);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const [members, accounts] = await Promise.all([
+    sb.from("team_members").select("id,nome_completo,piperun_owner_id,whatsapp_number,evolution_phone,notification_phone").eq("ativo", true),
+    sb.from("social_zernio_accounts").select("zernio_account_id,handle,display_name,active").eq("platform", "whatsapp").eq("active", true),
+  ]);
+  if (members.error || accounts.error) throw new HttpError("Não foi possível consultar o WhatsApp do responsável.", 500);
+  const seller = responsibleForCall((members.data ?? []) as CallOwner[], deal.owner_id, deal.owner_name);
+  const base = { seller: seller?.nome_completo ?? deal.owner_name ?? "Não atribuído", sender_id: seller?.id, enabled: false, can_call: false, can_request: false };
+  if (!seller) return { deal, info: { ...base, reason: "Selecione um responsável ativo e identificado na Equipe." } };
+  const account = accountForCall(seller, (accounts.data ?? []) as CallAccount[]);
+  if (!account) return { deal, info: { ...base, reason: "O número de WhatsApp deste responsável não está conectado à Zernio. Nenhum outro número será usado." } };
+  const leadId = await canonicalLeadId(deal.lead_id);
+  const { data: lead } = await sb.from("lia_attendances").select("telefone_normalized,whatsapp_opt_out").eq("id", leadId ?? "00000000-0000-0000-0000-000000000000").is("merged_into", null).maybeSingle();
+  const digits = String(lead?.telefone_normalized ?? "").replace(/\D/g, "");
+  if (digits.length < 10 || lead?.whatsapp_opt_out) return { deal, info: { ...base, reason: lead?.whatsapp_opt_out ? "Este contato não autoriza atendimento pelo WhatsApp." : "O contato não tem telefone válido cadastrado." } };
+  const phone = `+${digits}`;
+  const cfg = await zernioCallRequest(`/whatsapp/calling?accountId=${encodeURIComponent(account.zernio_account_id)}`);
+  const withPhone = { ...base, from: account.handle, phone };
+  if (cfg.callingEnabled !== true || !cfg.forwardTo) return { deal, info: { ...withPhone, reason: "Habilite as chamadas e configure o destino de áudio deste número na Zernio antes de ligar." } };
+  const permission = await zernioCallRequest(`/whatsapp/call-permissions?accountId=${encodeURIComponent(account.zernio_account_id)}&to=${encodeURIComponent(phone)}`);
+  const canCall = callAllowed(permission, "start_call");
+  const canRequest = callAllowed(permission, "send_call_permission_request");
+  return { deal, account, phone, info: { ...withPhone, enabled: true, can_call: canCall, can_request: canRequest, reason: canCall ? undefined : canRequest ? "O cliente precisa autorizar a ligação no WhatsApp. Envie o pedido e atualize após ele aceitar." : "O WhatsApp não permite ligar nem enviar um pedido de autorização neste momento." } };
+}
+async function actionWhatsAppCallInfo(ctx: Ctx, raw: unknown) {
+  try { return (await whatsappCallSetup(ctx, parse(DealIn, raw).deal_id)).info; }
+  catch (e) { if (e instanceof HttpError) throw e; throw new HttpError((e as Error).message, 502); }
+}
+async function actionWhatsAppCall(ctx: Ctx, raw: unknown) {
+  const input = parse(z.object({ deal_id: uuid, sender_id: uuid, request_id: uuid, permission: z.boolean().default(false), accept_cost: z.boolean().default(false) }), raw);
+  try {
+    const setup = await whatsappCallSetup(ctx, input.deal_id);
+    if (setup.info.sender_id !== input.sender_id) throw new HttpError("O responsável mudou. Atualize antes de ligar.", 409);
+    if (!setup.account || !setup.phone || !(input.permission ? setup.info.can_request : setup.info.can_call)) throw new HttpError(setup.info.reason ?? "Ligação indisponível.", 409);
+    if (!input.permission && !input.accept_cost) throw new HttpError("Confirme a cobrança da ligação antes de continuar.", 400);
+    const out = await zernioCallRequest("/whatsapp/calls", { method: "POST", headers: { "Idempotency-Key": `crm:${input.request_id}` }, body: JSON.stringify({ accountId: setup.account.zernio_account_id, to: setup.phone, action: input.permission ? "send_call_permission_request" : "start_call" }) });
+    if (!input.permission && (out.success !== true || !out.callId)) throw new HttpError("A Zernio não confirmou a criação da chamada. Não tente novamente antes de conferir o histórico da Zernio.", 502);
+    await logTimeline(setup.deal, "crm_whatsapp_call_requested", input.request_id, { seller_name: setup.info.seller, call_id: out.callId ?? null, permission_request: input.permission, status: out.status ?? null }, ctx);
+    return { status: out.status ?? "requested" };
+  } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError((e as Error).message, 502); }
+}
+
 async function actionSend(ctx: Ctx, raw: unknown) {
   const input = parse(SendIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
@@ -1423,6 +1468,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_voice_note: actionVoiceNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
+  whatsapp_call_info: actionWhatsAppCallInfo, whatsapp_call: actionWhatsAppCall,
   file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
