@@ -5555,6 +5555,88 @@ export type Database = {
           },
         ]
       }
+      crm_ri_meetings: {
+        Row: {
+          analysis: Json | null
+          analyzed_at: string | null
+          client_name: string | null
+          created_at: string
+          created_by: string | null
+          deal_id: string | null
+          error: string | null
+          happened_at: string | null
+          id: string
+          interest: string | null
+          lead_id: string | null
+          lead_score: number | null
+          link_status: string
+          model: string | null
+          rag_sources: Json | null
+          seller_name: string | null
+          seller_score: number | null
+          source: string
+          source_ref: string
+          status: string
+          team_member_id: string | null
+          title: string
+          transcript: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          analysis?: Json | null
+          analyzed_at?: string | null
+          client_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          deal_id?: string | null
+          error?: string | null
+          happened_at?: string | null
+          id?: string
+          interest?: string | null
+          lead_id?: string | null
+          lead_score?: number | null
+          link_status?: string
+          model?: string | null
+          rag_sources?: Json | null
+          seller_name?: string | null
+          seller_score?: number | null
+          source: string
+          source_ref: string
+          status?: string
+          team_member_id?: string | null
+          title: string
+          transcript: string
+          updated_at?: string
+        }
+        Update: {
+          analysis?: Json | null
+          analyzed_at?: string | null
+          client_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          deal_id?: string | null
+          error?: string | null
+          happened_at?: string | null
+          id?: string
+          interest?: string | null
+          lead_id?: string | null
+          lead_score?: number | null
+          link_status?: string
+          model?: string | null
+          rag_sources?: Json | null
+          seller_name?: string | null
+          seller_score?: number | null
+          source?: string
+          source_ref?: string
+          status?: string
+          team_member_id?: string | null
+          title?: string
+          transcript?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       crm_timeline_unresolved: {
         Row: {
           attempts: number

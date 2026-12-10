@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bot, Kanban, LayoutDashboard, LayoutTemplate, Loader2, Users } from "lucide-react";
+import { Bot, BrainCircuit, Kanban, LayoutDashboard, LayoutTemplate, Loader2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CrmBoard } from "./CrmBoard";
 import { CrmTabErrorBoundary } from "./CrmTabErrorBoundary";
@@ -9,6 +9,7 @@ const CrmDashboard = lazy(() => import("./CrmDashboardHome"));
 const CrmProposalTemplates = lazy(() => import("./CrmProposalTemplates"));
 const CrmAgents = lazy(() => import("./CrmAgents"));
 const CrmSellers = lazy(() => import("./CrmSellers"));
+const CrmRevenueIntel = lazy(() => import("./CrmRevenueIntel"));
 
 const TABS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -16,17 +17,18 @@ const TABS = [
   { id: "templates", label: "Templates de propostas", icon: LayoutTemplate },
   { id: "agentes", label: "Agentes", icon: Bot },
   { id: "vendedores", label: "Vendedores", icon: Users },
+  { id: "revenue", label: "Revenue Intelligence", icon: BrainCircuit },
 ] as const;
 
 /** Abas do CRM (Dashboard, Funil de venda, Templates de propostas, Agentes). A aba fica na URL (`crm_tab`); sem ela abre o funil, para os links de negócio continuarem valendo. */
 export function CrmHome() {
   const [params, setParams] = useSearchParams();
   const wanted = params.get("crm_tab");
-  const tab = wanted === "dashboard" || wanted === "templates" || wanted === "agentes" || wanted === "vendedores" ? wanted : "funil";
+  const tab = wanted === "dashboard" || wanted === "templates" || wanted === "agentes" || wanted === "vendedores" || wanted === "revenue" ? wanted : "funil";
   const select = (id: string) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (id === "funil") n.delete("crm_tab"); else n.set("crm_tab", id);
-    n.delete("crm_deal"); n.delete("crm_dash"); n.delete("crm_agent"); n.delete("crm_agent_tab");
+    n.delete("crm_deal"); n.delete("crm_dash"); n.delete("crm_agent"); n.delete("crm_agent_tab"); n.delete("crm_ri"); n.delete("crm_ri_meeting");
     return n;
   }, { replace: true });
 
@@ -44,7 +46,7 @@ export function CrmHome() {
       <CrmTabErrorBoundary key={tab} label={TABS.find((t) => t.id === tab)?.label ?? "esta área"}>
         {tab === "funil" ? <CrmBoard /> : (
           <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}>
-            {tab === "dashboard" ? <CrmDashboard /> : tab === "templates" ? <CrmProposalTemplates /> : tab === "vendedores" ? <CrmSellers /> : <CrmAgents />}
+            {tab === "dashboard" ? <CrmDashboard /> : tab === "templates" ? <CrmProposalTemplates /> : tab === "vendedores" ? <CrmSellers /> : tab === "revenue" ? <CrmRevenueIntel /> : <CrmAgents />}
           </Suspense>
         )}
       </CrmTabErrorBoundary>

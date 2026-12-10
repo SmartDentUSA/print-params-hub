@@ -26,6 +26,7 @@ import { GatewayError, streamResponse, transcribeAudio } from "npm:@lovable.dev/
 import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./voice-note.ts";
 import { responsibleForCall, accountForCall, callAllowed, zernioCallRequest, type CallOwner, type CallAccount } from "./whatsapp-call.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
+import { revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
@@ -1537,7 +1538,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
-  agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,
+  agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,  ...revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline }),
 };
 
 Deno.serve(async (req) => {
