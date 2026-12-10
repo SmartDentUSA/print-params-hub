@@ -27612,6 +27612,7 @@ export type Database = {
           reference_image_url: string | null
           schema_json: Json | null
           slug: string | null
+          speaker_rules: NonNullable<Json>
           speakers: NonNullable<Json>
           start_date: string | null
           start_time: string
@@ -27680,6 +27681,7 @@ export type Database = {
           reference_image_url?: string | null
           schema_json?: Json | null
           slug?: string | null
+          speaker_rules?: NonNullable<Json>
           speakers?: NonNullable<Json>
           start_date?: string | null
           start_time?: string
@@ -27747,6 +27749,7 @@ export type Database = {
           reference_image_url?: string | null
           schema_json?: Json | null
           slug?: string | null
+          speaker_rules?: NonNullable<Json>
           speakers?: NonNullable<Json>
           start_date?: string | null
           start_time?: string

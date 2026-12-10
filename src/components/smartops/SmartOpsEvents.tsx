@@ -25,6 +25,7 @@ import EventRafflesPanel from "@/components/smartops/events/EventRafflesPanel";
 import { CriarPastaEventoDriveButton } from "@/components/smartops/CriarPastaEventoDriveButton";
 import { EventFieldCapturesButton } from "@/components/smartops/events/EventFieldCapturesButton";
 import { getPublicOrigin } from "@/utils/publicOrigin";
+import { normalizeSpeakerRules, type SpeakerRules } from "@/lib/eventSpeakerRules";
 import { DEFAULT_EVENT_TYPE, EVENT_TYPE_OPTIONS, eventTypeLabel, normalizeEventType } from "@/lib/eventTypes";
 import { mergeMetricFields, progressiveMetrics } from "@/lib/progressiveMetrics";
 import { consolidateEventProducts, eventPromotionRevenue } from "@/lib/eventPromotionRevenue";
@@ -60,6 +61,7 @@ type EventRow = {
   audience_specialties: string[] | null;
   audience_notes: string | null;
   speakers: EventSpeaker[] | null;
+  speaker_rules: Partial<SpeakerRules> | null;
   days_count: number | null;
   drive_folder_url: string | null;
   partner_brands: EventPartnerBrand[] | null;
@@ -443,6 +445,7 @@ export function SmartOpsEvents() {
         audience_specialties: editing.audience_specialties ?? [],
         audience_notes: editing.audience_notes || null,
         speakers: (editing.speakers ?? []).filter((s) => (s?.name || "").trim() || (s?.theme || "").trim()),
+        speaker_rules: normalizeSpeakerRules(editing.speaker_rules),
         partner_brands: (editing.partner_brands ?? []).filter((b) => (b?.name || "").trim() || (b?.instagram || "").trim()),
         instagram_handle: editing.instagram_handle || null,
         days_count: Math.max(1, Math.min(10, Number(editing.days_count) || 1)),
@@ -1099,6 +1102,7 @@ export function SmartOpsEvents() {
 
               <EventSpeakersFields
                 speakers={(editing.speakers as EventSpeaker[]) || []}
+                rules={normalizeSpeakerRules(editing.speaker_rules)}
                 partnerBrands={(editing.partner_brands as EventPartnerBrand[]) || []}
                 instagramHandle={editing.instagram_handle}
                 onChange={(patch) => setEditing((cur) => (cur ? ({ ...cur, ...patch } as any) : cur))}

@@ -21,6 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonomy";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { DEFAULT_GAP_MINUTES, minutesLabel, normalizeSpeakerRules } from "@/lib/eventSpeakerRules";
 import {
   CalendarDays,
   Check,
@@ -98,8 +99,6 @@ const buildSlots = (start?: string | null, end?: string | null) => {
   return Array.from({ length: e - s }, (_, i) => `${String(s + i).padStart(2, "0")}:00`);
 };
 
-/** Intervalo obrigatório entre demonstrações (minutos). */
-const GAP_MIN = 60;
 const DURATION_OPTIONS = [30, 60, 90, 120, 150, 180];
 
 const toMin = (t?: string | null) => {
@@ -170,6 +169,13 @@ export default function EventSpeakerBooking() {
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [professionals, setProfessionals] = useState<Professional[]>([]);
   const [activeDay, setActiveDay] = useState<string>("");
+  // Regras do evento: intervalo entre apresentações e tempo fixo (quando definido).
+  const [rules, setRules] = useState({ gap_minutes: DEFAULT_GAP_MINUTES, duration_minutes: null as number | null });
+  const GAP_MIN = rules.gap_minutes;
+  const fixedDuration = rules.duration_minutes;
+  /** Tempo que um novo horário ocupa ao conferir o intervalo. */
+  const newDur = fixedDuration ?? 60;
+  const gapText = GAP_MIN > 0 ? `${minutesLabel(GAP_MIN)} de intervalo` : "";
 
   const [personId, setPersonId] = useState<string>("");
   const [kolPhone, setKolPhone] = useState<string>(() => {
@@ -223,6 +229,7 @@ export default function EventSpeakerBooking() {
       const res = await call({ action: "bootstrap" });
       setEvent(res.event);
       setDays(res.days || []);
+      setRules(normalizeSpeakerRules(res.rules));
       setSpeakers(res.speakers || []);
       setProfessionals(res.professionals || []);
       if (res.session?.kind === "kol" && res.session.lead_id) setPersonId(res.session.lead_id);
@@ -297,7 +304,7 @@ export default function EventSpeakerBooking() {
     );
   };
 
-  /** Horários bloqueados por outros palestrantes: ocupados ou dentro do intervalo de 1h. */
+  /** Horários bloqueados por outros palestrantes: ocupados ou dentro do intervalo. */
   const blocked = useMemo(() => {
     const map = new Map<string, { name: string; reason: "busy" | "gap" }>();
     for (const s of speakers) {
@@ -310,15 +317,15 @@ export default function EventSpeakerBooking() {
           const cell = toMin(t)!;
           const key = `${ses.date}|${t}`;
           if (cell < end && cell + 60 > start) map.set(key, { name: s.name || "", reason: "busy" });
-          else if (cell < end + GAP_MIN && cell + 60 + GAP_MIN > start && !map.has(key))
+          else if (cell < end + GAP_MIN && cell + newDur + GAP_MIN > start && !map.has(key))
             map.set(key, { name: s.name || "", reason: "gap" });
         }
       }
     }
     return map;
-  }, [speakers, mine, SLOTS]);
+  }, [speakers, mine, SLOTS, GAP_MIN, newDur]);
 
-  /** Intervalo de 1h em volta das próprias demonstrações. */
+  /** Intervalo em volta das próprias demonstrações. */
   const myGap = (date: string, time: string) => {
     const cell = toMin(time)!;
     return mySessions.some((s) => {
@@ -326,15 +333,15 @@ export default function EventSpeakerBooking() {
       const st = toMin(s.start_time)!;
       const en = toMin(s.end_time) ?? st + 60;
       const inside = cell >= st && cell < en;
-      return !inside && cell < en + GAP_MIN && cell + 60 + GAP_MIN > st;
+      return !inside && cell < en + GAP_MIN && cell + newDur + GAP_MIN > st;
     });
   };
 
-  /** Duração máxima possível a partir deste horário, respeitando o intervalo de 1h. */
-  const maxDurationAt = (date: string, time: string) => {
+  /** Minutos livres a partir deste horário, respeitando o intervalo do evento. */
+  const freeMinutesAt = (date: string, time: string) => {
     const st = toMin(time)!;
     const dayEnd = (toMin(SLOTS[SLOTS.length - 1]) ?? st) + 60;
-    let limit = Math.max(30, dayEnd - st);
+    let limit = dayEnd - st;
     for (const s of speakers) {
       for (const ses of s.sessions || []) {
         if (ses.date !== date) continue;
@@ -345,9 +352,12 @@ export default function EventSpeakerBooking() {
         if (oStart > st) limit = Math.min(limit, oStart - GAP_MIN - st);
       }
     }
-    const capped = Math.floor(Math.max(30, limit) / 30) * 30;
-    return Math.min(180, capped);
+    return limit;
   };
+
+  /** Duração máxima oferecida quando o palestrante escolhe o tempo. */
+  const maxDurationAt = (date: string, time: string) =>
+    Math.min(180, Math.floor(Math.max(30, freeMinutesAt(date, time)) / 30) * 30);
 
 
   const persist = useCallback(
@@ -398,20 +408,20 @@ export default function EventSpeakerBooking() {
       return toast.error(
         b.reason === "busy"
           ? `Horário reservado por ${b.name}.`
-          : `Intervalo de 1 hora após a demonstração de ${b.name}.`,
+          : `É preciso ${gapText} em relação à demonstração de ${b.name}.`,
       );
     }
     const cover = myCoverAt(date, time);
     const existing = mySlotAt(date, time) || cover;
     if (!existing && myGap(date, time)) {
-      return toast.error("É preciso deixar 1 hora de intervalo entre suas demonstrações.");
+      return toast.error(`É preciso deixar ${gapText} entre suas demonstrações.`);
     }
     const start = existing ? String(existing.start_time).slice(0, 5) : time;
     setSlotDialog({
       date,
       time: start,
       theme: existing?.theme || mySessions[0]?.theme || "",
-      duration: existing ? durationOf(existing) : 60,
+      duration: fixedDuration ?? (existing ? durationOf(existing) : 60),
       existing: !!existing,
     });
   }
@@ -420,9 +430,19 @@ export default function EventSpeakerBooking() {
     if (!slotDialog) return;
     const theme = slotDialog.theme.trim();
     if (theme.length < 3) return toast.error("Informe o tema da demonstração.");
-    const max = maxDurationAt(slotDialog.date, slotDialog.time);
-    if (slotDialog.duration > max) {
-      return toast.error(`Neste horário a duração máxima é ${durationLabel(max)} (1 hora de intervalo obrigatório).`);
+    if (fixedDuration) {
+      if (fixedDuration > freeMinutesAt(slotDialog.date, slotDialog.time)) {
+        return toast.error(
+          `Neste horário não cabe a apresentação de ${minutesLabel(fixedDuration)}${gapText ? ` com ${gapText}` : ""}.`,
+        );
+      }
+    } else {
+      const max = maxDurationAt(slotDialog.date, slotDialog.time);
+      if (slotDialog.duration > max) {
+        return toast.error(
+          `Neste horário a duração máxima é ${durationLabel(max)}${gapText ? ` (${gapText} obrigatório)` : ""}.`,
+        );
+      }
     }
     const rest = mySessions.filter(
       (s) => !(s.date === slotDialog.date && String(s.start_time).slice(0, 5) === slotDialog.time),
@@ -664,8 +684,10 @@ export default function EventSpeakerBooking() {
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
             </div>
             <p className="mb-3 text-[11px] text-muted-foreground">
-              A duração é escolhida no momento de agendar (de 30 em 30 minutos) e há 1 hora de intervalo
-              obrigatório entre demonstrações.
+              {fixedDuration
+                ? `Cada apresentação dura ${minutesLabel(fixedDuration)}`
+                : "A duração é escolhida no momento de agendar (de 30 em 30 minutos)"}
+              {gapText ? ` e há ${gapText} obrigatório entre demonstrações.` : "."}
             </p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {(activeDay ? SLOTS : []).map((t) => {
@@ -693,7 +715,7 @@ export default function EventSpeakerBooking() {
                           ? `Reservado por ${other.name}`
                           : `Intervalo após ${other.name}`
                         : gap
-                          ? "Intervalo obrigatório de 1 hora"
+                          ? `Intervalo obrigatório de ${minutesLabel(GAP_MIN)}`
                           : (own || cover)?.theme || undefined
                     }
                   >
@@ -805,7 +827,12 @@ export default function EventSpeakerBooking() {
           <div className="space-y-4">
             <div className="space-y-2">
               <Label className="text-xs">Tempo de duração *</Label>
-              <div className="grid grid-cols-3 gap-2">
+              {fixedDuration && (
+                <p className="rounded-lg border bg-muted px-3 py-2 text-sm font-medium">
+                  {minutesLabel(fixedDuration)} — definido pela organização do evento
+                </p>
+              )}
+              <div className={cn("grid grid-cols-3 gap-2", fixedDuration && "hidden")}>
                 {DURATION_OPTIONS.map((d) => {
                   const max = slotDialog ? maxDurationAt(slotDialog.date, slotDialog.time) : 180;
                   const disabled = d > max;
@@ -830,8 +857,8 @@ export default function EventSpeakerBooking() {
               </div>
               {slotDialog && (
                 <p className="text-[11px] text-muted-foreground">
-                  Das {slotDialog.time} às {fromMin((toMin(slotDialog.time) || 0) + slotDialog.duration)} — depois há
-                  1 hora de intervalo antes da próxima demonstração.
+                  Das {slotDialog.time} às {fromMin((toMin(slotDialog.time) || 0) + slotDialog.duration)}
+                  {gapText ? ` — depois há ${gapText} antes da próxima demonstração.` : "."}
                 </p>
               )}
             </div>

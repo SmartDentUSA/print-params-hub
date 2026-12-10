@@ -98,3 +98,7 @@
 - [x] Briefing pré-reunião com argumentos, objeções e referências da região, na timeline e em Agendamentos.
 - [x] Panorama do cliente após Tarefas no relatório pós-reunião.
 - [x] Disparo automático por agendamento e validação dos relatórios gravados (tela logada indisponível neste projeto).
+
+## Autoagendamento de palestrantes (eventos)
+- [x] Regras do evento: intervalo entre apresentações e tempo de apresentação, aplicadas na página de agendamento e conferidas no servidor.
+- [x] Por palestra (uso interno, no editor do evento): tipo de apresentação, lugares (aberto/reservados/ambos + quantidade), idioma e produto do portfólio; reagendamento do palestrante preserva esses dados.

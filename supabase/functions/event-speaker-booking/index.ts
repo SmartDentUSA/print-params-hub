@@ -20,6 +20,8 @@ const admin = createClient(
 
 const BUCKET = "knowledge-images";
 
+import { carryInternalFields, minutesLabel, normalizeSpeakerRules, publicSession, windowsConflict } from "./rules.ts";
+
 type Caller = { kind: "staff"; userId: string } | { kind: "kol"; leadId: string } | { kind: "blocked"; until: string } | null;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -154,7 +156,12 @@ async function kolLog(leadId: string, eventType: string, entityId: string, entit
 
 const actorOf = (c: Caller) => (c?.kind === "staff" ? `equipe:${c.userId}` : "kol");
 
-type Session = { date?: string; start_time?: string; end_time?: string; theme?: string };
+type Session = {
+  date?: string; start_time?: string; end_time?: string; theme?: string;
+  // Definidos pela equipe no editor do evento (uso interno)
+  presentation_type?: string; seating?: string; reserved_seats?: number; language?: string;
+  product_id?: string; product_name?: string;
+};
 type Speaker = {
   name?: string;
   theme?: string;
@@ -208,7 +215,7 @@ function eventDays(start: string | null, end: string | null, daysCount: number |
 async function loadEvent(eventId: string) {
   const { data, error } = await admin
     .from("smartops_events")
-    .select("id, name, location, company_stand, start_date, end_date, start_time, end_time, days_count, event_logo_url, instagram_handle, speakers")
+    .select("id, name, location, company_stand, start_date, end_date, start_time, end_time, days_count, event_logo_url, instagram_handle, speakers, speaker_rules")
     .eq("id", eventId)
     .maybeSingle();
   if (error) throw error;
@@ -224,7 +231,8 @@ async function publicSpeakers(speakers: Speaker[], isStaff: boolean) {
     photo_url: s.photo_url || "",
     ...(isStaff ? { professional_id: s.professional_id || "" } : {}),
     speaker_slug: s.professional_id ? slugs.get(s.professional_id) || "" : "",
-    sessions: (s.sessions || []).filter((x) => x?.date && x?.start_time),
+    // Tipo, lugares, idioma e produto são internos: só a equipe recebe.
+    sessions: (s.sessions || []).filter((x) => x?.date && x?.start_time).map((x) => (isStaff ? x : publicSession(x))),
     support_sessions: (s.support_sessions || []).filter((x) => x?.date && x?.start_time),
   }));
 }
@@ -460,6 +468,7 @@ Deno.serve(async (req) => {
     if (!event) return json({ error: "not_found" }, 404);
 
     const days = eventDays(event.start_date, event.end_date, event.days_count);
+    const rules = normalizeSpeakerRules(event.speaker_rules);
 
     if (action === "bootstrap") {
       return json({
@@ -476,6 +485,7 @@ Deno.serve(async (req) => {
           instagram_handle: event.instagram_handle,
         },
         days,
+        rules,
         speakers: await publicSpeakers((event.speakers || []) as Speaker[], isStaff),
         professionals: isStaff
           ? await listProfessionals()
@@ -633,8 +643,9 @@ Deno.serve(async (req) => {
         const [, mi] = start.split(":").map(Number);
         if (mi !== 0) return json({ error: "Os horários são de 1 em 1 hora." }, 400);
         if (theme.length < 3) return json({ error: "Informe o tema de cada horário." }, 400);
-        const dur = Number(s?.duration_minutes ?? 60);
-        if (!Number.isFinite(dur) || dur < 30 || dur > 240 || dur % 30 !== 0) {
+        // Tempo fixo definido no evento vence o que vier da página.
+        const dur = rules.duration_minutes ?? Number(s?.duration_minutes ?? 60);
+        if (!rules.duration_minutes && (!Number.isFinite(dur) || dur < 30 || dur > 240 || dur % 30 !== 0)) {
           return json({ error: "A duração deve ser de 30 em 30 minutos (30 a 240)." }, 400);
         }
         slots.push({ date, start_time: start, end_time: addMinutes(start, dur), theme });
@@ -663,9 +674,21 @@ Deno.serve(async (req) => {
         (!instagram && !professionalId && normName(s.name) === normName(name))
       );
 
+      // Tempo fixo vale para horários novos; os que já estavam agendados mantêm o fim.
+      if (rules.duration_minutes && idx >= 0) {
+        const prevEnd = new Map(
+          (list[idx].sessions || []).map((x) => [`${String(x?.date).slice(0, 10)}|${String(x?.start_time).slice(0, 5)}`, x?.end_time]),
+        );
+        for (const s of slots) {
+          const kept = prevEnd.get(`${s.date}|${s.start_time}`);
+          if (kept) s.end_time = String(kept).slice(0, 5);
+        }
+      }
+
       // Conflito: janela ocupada por OUTRO palestrante, respeitando o
-      // intervalo obrigatório de 1 hora entre demonstrações.
-      const GAP_MIN = 60;
+      // intervalo entre apresentações definido nas regras do evento.
+      const GAP_MIN = rules.gap_minutes;
+      const gapText = GAP_MIN > 0 ? `${minutesLabel(GAP_MIN)} de intervalo entre apresentações` : "";
       const toMin = (t?: string) => {
         const [h, m] = String(t || "").slice(0, 5).split(":").map(Number);
         return Number.isFinite(h) ? h * 60 + (m || 0) : null;
@@ -682,18 +705,18 @@ Deno.serve(async (req) => {
       const conflict = slots.find((s) => {
         const st = toMin(s.start_time)!;
         const en = toMin(s.end_time) ?? st + 60;
-        return busy.some((b) => b.date === s.date && st < b.end + GAP_MIN && en + GAP_MIN > b.start);
+        return busy.some((b) => windowsConflict({ date: String(s.date), start: st, end: en }, b, GAP_MIN));
       });
       if (conflict) {
         return json(
           {
-            error: `O horário ${conflict.start_time} do dia ${conflict.date} não está disponível (é preciso 1 hora de intervalo entre demonstrações). Atualize a página.`,
+            error: `O horário ${conflict.start_time} do dia ${conflict.date} não está disponível${gapText ? ` (é preciso ${gapText})` : ""}. Atualize a página.`,
           },
           409,
         );
       }
 
-      // Intervalo de 1 hora também entre as próprias demonstrações
+      // O mesmo intervalo vale entre as próprias apresentações
       const own = [...slots].sort((a, b) =>
         `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`),
       );
@@ -704,7 +727,11 @@ Deno.serve(async (req) => {
         const prevEnd = toMin(prev.end_time) ?? toMin(prev.start_time)! + 60;
         if (toMin(cur.start_time)! < prevEnd + GAP_MIN) {
           return json(
-            { error: `Deixe 1 hora de intervalo entre suas demonstrações (${prev.start_time} e ${cur.start_time}).` },
+            {
+              error: gapText
+                ? `Deixe ${gapText} (${prev.start_time} e ${cur.start_time}).`
+                : `Os horários ${prev.start_time} e ${cur.start_time} se sobrepõem.`,
+            },
             400,
           );
         }
@@ -723,7 +750,8 @@ Deno.serve(async (req) => {
         theme: slots[0]?.theme || (idx >= 0 ? list[idx].theme || "" : ""),
         photo_url: photoUrl || (idx >= 0 ? list[idx].photo_url || "" : ""),
         professional_id: professionalId || (idx >= 0 ? list[idx].professional_id || "" : ""),
-        sessions: slots,
+        // Reagendar não apaga o que a equipe definiu para o mesmo dia e horário.
+        sessions: carryInternalFields(slots, idx >= 0 ? (list[idx].sessions || []) : []),
         support_sessions: supportSlots,
       };
       const prevTalks = idx >= 0 ? (list[idx].sessions || []) : [];
