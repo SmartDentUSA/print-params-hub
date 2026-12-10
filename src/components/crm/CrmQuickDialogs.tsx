@@ -120,7 +120,7 @@ export function NoteDialog({ deal, onClose }: { deal: DealRef | null; onClose: (
         {deal && <CrmVoiceNote key={deal.id} clip={clip} onChange={setClip} disabled={save.isPending} />}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={save.isPending}>Cancelar</Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending || (!clip && !body.trim())}>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !!clip?.silent || (!clip && !body.trim())}>
             {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {save.isPending && clip ? "Transcrevendo…" : clip ? "Transcrever e salvar" : "Salvar"}
           </Button>
