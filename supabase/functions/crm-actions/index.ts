@@ -508,11 +508,8 @@ async function actionNote(ctx: Ctx, raw: unknown) {
   return { ok: true, note, piperun_synced: synced };
 }
 
-/** Nota por voz: o áudio gravado pelo vendedor é transcrito, vira nota e fica guardado por 90 dias como os áudios do WhatsApp. */
-async function actionVoiceNote(ctx: Ctx, raw: unknown) {
-  const input = parse(VoiceNoteIn, raw);
-  const deal = await loadDeal(ctx, input.deal_id);
-  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+/** Transcrição compartilhada, sem criar registros antes da confirmação do vendedor. */
+async function transcribeVoiceInput(input: z.infer<typeof VoiceNoteIn>) {
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(input.audio_base64), (c) => c.charCodeAt(0)); } catch (_) { throw new HttpError("Áudio inválido. Grave novamente.", 400); }
   const problem = voiceNoteProblem({ bytes: bytes.length, seconds: input.duration_seconds, mime: input.mime_type });
@@ -528,6 +525,23 @@ async function actionVoiceNote(ctx: Ctx, raw: unknown) {
     throw new HttpError("Não foi possível transcrever o áudio agora. Tente novamente.", 502);
   }
   if (!transcript) throw new HttpError("Não deu para entender o áudio. Grave novamente, mais perto do microfone.", 422);
+  return { transcript, bytes, mime, ext };
+}
+
+async function actionTranscribeActivityAudio(ctx: Ctx, raw: unknown) {
+  const input = parse(VoiceNoteIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const { transcript } = await transcribeVoiceInput(input);
+  return { ok: true, transcript };
+}
+
+/** Nota por voz: o áudio gravado pelo vendedor é transcrito, vira nota e fica guardado por 90 dias como os áudios do WhatsApp. */
+async function actionVoiceNote(ctx: Ctx, raw: unknown) {
+  const input = parse(VoiceNoteIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  const { transcript, bytes, mime, ext } = await transcribeVoiceInput(input);
   const { note, synced } = await saveNote(ctx, deal, transcript.slice(0, 5000), { seconds: input.duration_seconds });
 
   // O arquivo é guardado depois da nota: se falhar, a transcrição já está salva.
@@ -1466,7 +1480,7 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose,
-  add_note: actionNote, add_voice_note: actionVoiceNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
+  add_note: actionNote, add_voice_note: actionVoiceNote, transcribe_activity_audio: actionTranscribeActivityAudio, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
   whatsapp_call_info: actionWhatsAppCallInfo, whatsapp_call: actionWhatsAppCall,
   file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,

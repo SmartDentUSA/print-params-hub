@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, Mic } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,19 +33,35 @@ export function ActivityDialog({ deal, defaultKind = "ligacao", defaultDone = fa
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [done, setDone] = useState(defaultDone);
-  useEffect(() => { if (deal) { setKind(defaultKind); setTitle(""); setDue(""); setDone(defaultDone); } }, [deal?.id, defaultKind, defaultDone]);
+  const [clip, setClip] = useState<VoiceClip | null>(null);
+  useEffect(() => { if (deal) { setKind(defaultKind); setTitle(""); setDue(""); setDone(defaultDone); setClip(null); } }, [deal?.id, defaultKind, defaultDone]);
+  useEffect(() => () => { if (clip) URL.revokeObjectURL(clip.url); }, [clip]);
+
+  const transcribe = useMutation({
+    mutationFn: async () => {
+      if (!deal || !clip || clip.silent) throw new Error("Grave um áudio com voz antes de transcrever.");
+      return crmCall<{ transcript: string }>("transcribe_activity_audio", {
+        deal_id: deal.id, audio_base64: await blobToBase64(clip.blob), mime_type: clip.mime, duration_seconds: clip.seconds,
+      });
+    },
+    onSuccess: (r) => { setTitle((current) => [current.trim(), r.transcript].filter(Boolean).join("\n")); setClip(null); toast.success("Descrição transcrita. Revise antes de salvar."); },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   const save = useMutation({
-    mutationFn: () => crmCall("add_activity", {
-      deal_id: deal!.id, kind, title: title.trim() || `${ACTIVITY_LABEL[kind]} com ${deal!.nome.split(" ")[0]}`,
-      due_at: done ? null : localInputToIso(due), done,
-    }),
-    onSuccess: () => { toast.success("Atividade registrada"); refresh(deal!.id); onClose(); },
+    mutationFn: () => {
+      if (!deal) throw new Error("Selecione um negócio.");
+      return crmCall("add_activity", {
+        deal_id: deal.id, kind, title: title.trim() || `${ACTIVITY_LABEL[kind]} com ${deal.nome.split(" ")[0]}`,
+        due_at: done ? null : localInputToIso(due), done,
+      });
+    },
+    onSuccess: () => { toast.success("Atividade registrada"); refresh(deal?.id); onClose(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
   return (
-    <Dialog open={!!deal} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={!!deal} onOpenChange={(o) => !o && !save.isPending && !transcribe.isPending && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Registrar atividade</DialogTitle>
@@ -54,18 +70,24 @@ export function ActivityDialog({ deal, defaultKind = "ligacao", defaultDone = fa
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tipo de atividade">
             {ACTIVITY_KINDS.map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+              <Button key={k} type="button" variant="outline" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
                 className={cn("rounded-full border px-3 py-1 text-sm transition-colors",
                   kind === k ? "border-primary bg-primary/10 text-primary font-medium" : "border-border text-muted-foreground hover:bg-muted")}>
                 {ACTIVITY_LABEL[k]}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="crm-act-title">Descrição</Label>
-            <Input id="crm-act-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300}
+            <Textarea id="crm-act-title" value={title} onChange={(e) => setTitle(e.target.value)} rows={3} disabled={transcribe.isPending || save.isPending}
               placeholder={deal ? `Ex.: ${ACTIVITY_LABEL[kind]} com ${deal.nome.split(" ")[0]}` : ""} />
+            {title.trim().length > 300 && <p className="text-xs text-destructive">Reduza a descrição para até 300 caracteres ({title.trim().length}/300).</p>}
           </div>
+          {deal && <CrmVoiceNote key={deal.id} clip={clip} onChange={setClip} disabled={save.isPending || transcribe.isPending} activity />}
+          {clip && <Button type="button" variant="outline" className="w-full gap-2" onClick={() => transcribe.mutate()} disabled={transcribe.isPending || save.isPending || !!clip.silent}>
+            {transcribe.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+            {transcribe.isPending ? "Transcrevendo…" : "Enviar áudio e transcrever"}
+          </Button>}
           <div className="flex items-center gap-2">
             <Checkbox id="crm-act-done" checked={done} onCheckedChange={(v) => setDone(v === true)} />
             <Label htmlFor="crm-act-done" className="font-normal">Já realizada</Label>
@@ -78,8 +100,8 @@ export function ActivityDialog({ deal, defaultKind = "ligacao", defaultDone = fa
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={save.isPending || transcribe.isPending}>Cancelar</Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || transcribe.isPending || !!clip || title.trim().length > 300}>
             {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar
           </Button>
         </DialogFooter>

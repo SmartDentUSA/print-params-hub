@@ -27,7 +27,7 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** Grava a nota pelo microfone; o áudio pronto é entregue em onChange para ser enviado e transcrito. */
-export function CrmVoiceNote({ clip, onChange, disabled }: { clip: VoiceClip | null; onChange: (clip: VoiceClip | null) => void; disabled?: boolean }) {
+export function CrmVoiceNote({ clip, onChange, disabled, activity = false }: { clip: VoiceClip | null; onChange: (clip: VoiceClip | null) => void; disabled?: boolean; activity?: boolean }) {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -137,7 +137,7 @@ export function CrmVoiceNote({ clip, onChange, disabled }: { clip: VoiceClip | n
           <p className="text-xs font-medium text-destructive">Nenhuma voz foi captada nesta gravação. Descarte, confira o microfone e grave de novo.</p>
         )}
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">Ao salvar, o áudio é transcrito e entra no histórico do lead.</p>
+          {!activity && <p className="text-xs text-muted-foreground">Ao salvar, o áudio é transcrito e entra no histórico do lead.</p>}
           <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 gap-1.5 px-2 text-xs" disabled={disabled}
             onClick={() => { URL.revokeObjectURL(clip.url); onChange(null); }}>
             <Trash2 className="h-3.5 w-3.5" /> Descartar
@@ -173,7 +173,7 @@ export function CrmVoiceNote({ clip, onChange, disabled }: { clip: VoiceClip | n
         </label>
       )}
       <Button type="button" variant="outline" className="w-full gap-2" disabled={disabled} onClick={start}>
-        <Mic className="h-4 w-4" /> Gravar nota por voz
+        <Mic className="h-4 w-4" /> {activity ? "Gravar áudio da descrição" : "Gravar nota por voz"}
       </Button>
     </div>
   );

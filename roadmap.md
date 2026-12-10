@@ -1,4 +1,5 @@
 # Roadmap
+- [x] CRM: gravar áudio em Registrar atividade, enviar para transcrição e revisar a descrição antes de salvar pela ação de atividades existente.
 - [x] CRM: renomear Ligar para Add atividade, mantendo o diálogo de registro sem discagem telefônica.
 - [x] CRM: botão Ligar pela Zernio, com responsável do negócio, autorização do cliente, confirmação de cobrança e proteção contra chamada duplicada.
 - [ ] CRM: ativar e testar uma chamada real — depende do número do vendedor conectado à Zernio, chamadas habilitadas e destino de áudio configurado; conta oficial atual sem Calling e sem destino.
