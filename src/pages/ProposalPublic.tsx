@@ -8,8 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { paymentTermsLines, type CrmPaymentTerms } from "@/lib/crm/api";
-import { formatBRL, formatDateTime, formatDay, phoneDigits } from "@/lib/crm/format";
+import { type CrmPaymentTerms } from "@/lib/crm/api";
+import { formatBRL, formatDateTime, phoneDigits } from "@/lib/crm/format";
+
+import { ProposalDocument } from "@/components/crm/ProposalDocument";
 
 type Decision = "aceitar" | "alterar" | "recusar";
 type PublicProposal = {
@@ -81,24 +83,12 @@ export default function ProposalPublic() {
   const p = q.data;
   const open = (d: Decision) => { respond.reset(); setNote(""); setAgree(false); setDecision(d); };
   const invalid = decision === "aceitar" ? name.trim().length < 3 || !agree : decision === "alterar" ? note.trim().length < 3 : false;
-  const terms = p ? paymentTermsLines(p) : null;
   const sellerPhone = phoneDigits(p?.seller.phone);
   const answered = p && !p.can_answer ? ANSWERED[p.status] : null;
 
   return (
     <div className="proposal-public min-h-screen bg-background font-brand-body text-foreground">
-      <header className="bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-3xl items-end justify-between gap-4 px-5 py-7">
-          <div>
-            <p className="font-brand-heading text-lg font-semibold tracking-wide">SMART DENT <span className="font-light opacity-80">| Fluxo Digital</span></p>
-            <p className="mt-1 text-sm opacity-80">Proposta comercial</p>
-          </div>
-          {p && <p className="text-right text-sm"><span className="block font-brand-heading text-base font-semibold">{p.number}</span><span className="opacity-80">{formatDay(p.created_at.slice(0, 10))}</span></p>}
-        </div>
-        <div className="h-0.5 bg-accent" />
-      </header>
-
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-5">
+      <main className="mx-auto max-w-[826px] space-y-4 px-3 py-6 sm:px-4">
         {preview && <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">Pré-visualização do vendedor: esta abertura não é registrada e os botões de resposta ficam desligados.</p>}
         {q.isLoading && <div className="flex items-center justify-center gap-2 py-24 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Abrindo a proposta…</div>}
         {q.isError && <div role="alert" className="rounded-2xl border bg-card p-8 text-center"><p className="font-brand-heading text-lg font-semibold">Não foi possível abrir a proposta</p><p className="mt-2 text-sm text-muted-foreground">{(q.error as Error).message}</p></div>}
@@ -116,49 +106,7 @@ export default function ProposalPublic() {
               </section>
             )}
 
-            <section className="rounded-2xl border bg-card p-5">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground">Preparada para</p>
-              <h1 className="font-brand-heading text-2xl font-semibold">{p.client_name}</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {[p.seller.name ? `Consultor: ${p.seller.name}` : null, p.valid_until ? `${p.expired ? "Validade encerrada em" : "Válida até"} ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
-              </p>
-              {p.intro_text && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed">{p.intro_text}</p>}
-            </section>
-
-            <section className="overflow-hidden rounded-2xl border bg-card">
-              <h2 className="border-b px-5 py-3 font-brand-heading text-base font-semibold">Itens da proposta</h2>
-              <ul className="divide-y">
-                {p.items.map((i, idx) => (
-                  <li key={idx} className="flex items-start justify-between gap-4 px-5 py-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-medium">{i.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {i.quantity} × {formatBRL(i.unit_price)}
-                        {i.list_price > i.unit_price && <span className="ml-2 line-through">{formatBRL(i.list_price)}</span>}
-                      </p>
-                    </div>
-                    <p className="shrink-0 font-semibold tabular-nums">{formatBRL(i.total)}</p>
-                  </li>
-                ))}
-              </ul>
-              <dl className="space-y-1 border-t bg-secondary/60 px-5 py-4 text-sm">
-                {(p.totals.discount ?? 0) > 0 && <div className="flex justify-between text-muted-foreground"><dt>Desconto</dt><dd className="tabular-nums">- {formatBRL(p.totals.discount)}</dd></div>}
-                {(p.totals.payment_discount ?? 0) > 0 && <div className="flex justify-between text-muted-foreground"><dt>Desconto da forma de pagamento</dt><dd className="tabular-nums">- {formatBRL(p.totals.payment_discount)}</dd></div>}
-                {((p.totals.freight ?? 0) > 0 || p.freight_type) && <div className="flex justify-between text-muted-foreground"><dt>Frete{p.freight_type ? ` (${p.freight_type})` : ""}</dt><dd className="tabular-nums">{formatBRL(p.totals.freight ?? 0)}</dd></div>}
-                <div className="flex items-baseline justify-between pt-1"><dt className="font-brand-heading font-semibold">Total</dt><dd className="font-brand-heading text-2xl font-semibold tabular-nums">{formatBRL(p.totals.total ?? 0)}</dd></div>
-              </dl>
-            </section>
-
-            {(terms?.ps || terms?.mrr || terms?.carrier || p.notes || p.terms_text) && (
-              <section className="space-y-3 rounded-2xl border bg-card p-5 text-sm">
-                <h2 className="font-brand-heading text-base font-semibold">Condições</h2>
-                {terms?.ps && <p><span className="font-medium">Pagamento:</span> {terms.ps}</p>}
-                {terms?.mrr && <p><span className="font-medium">Mensalidade:</span> {terms.mrr}</p>}
-                {terms?.carrier && <p><span className="font-medium">Transportadora:</span> {terms.carrier}</p>}
-                {p.notes && <p className="whitespace-pre-line"><span className="font-medium">Observações:</span> {p.notes}</p>}
-                {p.terms_text && <p className="whitespace-pre-line text-muted-foreground">{p.terms_text}</p>}
-              </section>
-            )}
+            <ProposalDocument proposal={p} />
 
             {p.can_answer && (
               <section className="rounded-2xl border bg-card p-5">

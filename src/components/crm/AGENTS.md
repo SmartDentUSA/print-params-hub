@@ -49,3 +49,4 @@
 - Contact qualifications use a grouped object; the editor excludes legacy arrays and save_contact normalizes only empty arrays to an empty object before strict validation, so legacy empty values never block unrelated contact edits and populated malformed data is not silently discarded.
 
 - LeadDetailPanel's detailed proposal table combines PipeRun history with native `crm_proposal` timeline snapshots through `nativeDetailedProposals`; latest revision per proposal ID wins, so CRM-generated proposals appear without changing PipeRun snapshots, deal revenue or data access.
+- Public proposal presentation uses `ProposalDocument` with the same letterhead and table/terms order as the PDF, resolving the asset for www; client response controls stay outside the paper and protected contact fields remain excluded.
