@@ -138,3 +138,17 @@ Deno.test("acesso ao CRM: administrador sempre, equipe só habilitada", async ()
   assertEquals(crmAccess(false, { crm_enabled: null }), "disabled");
   assertEquals(crmAccess(false, null), "none");
 });
+
+Deno.test("troca de funil: PipeRun confirma antes, exceto entre funis KOL; etapa de destino é a escolhida ou a primeira", async () => {
+  const { pipelineMoveMode, targetStage } = await import("./rules.ts");
+  assertEquals(pipelineMoveMode(18784, 18784), "same");
+  assertEquals(pipelineMoveMode(18784, 72938), "piperun_first");
+  assertEquals(pipelineMoveMode(18784, 107400), "piperun_first");
+  assertEquals(pipelineMoveMode(109840, 18784), "piperun_first");
+  assertEquals(pipelineMoveMode(107400, 109841), "crm_first");
+  const stages = [{ id: "b", position: 2 }, { id: "a", position: 0 }, { id: "c", position: 5 }];
+  assertEquals(targetStage(stages)?.id, "a");
+  assertEquals(targetStage(stages, "c")?.id, "c");
+  assertEquals(targetStage(stages, "de-outro-funil"), null);
+  assertEquals(targetStage([]), null);
+});

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Filter, Loader2, Mail,
-  FileText, MessageCircle, Paperclip, PenLine, Phone, Plus, Trash2, Video, X,
+  ArrowRightLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Mail,
+  FileText, MessageCircle, PenLine, Phone, Plus, Trash2, Video, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,8 @@ import { CrmMediaPlayer } from "./CrmMediaPlayer";
 import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
+import { CrmFilesTab } from "./CrmFilesTab";
+import { CrmStagePath } from "./CrmStagePath";
 import { MeetingReports } from "./CrmMeetingReport";
 import { MeetingBriefings } from "./CrmMeetingBriefing";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
@@ -66,6 +68,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = [])
     const kind = ACTIVITY_LABEL[d.kind as keyof typeof ACTIVITY_LABEL] ?? "Atividade";
     const map: Record<string, { title: string; detail?: string | null }> = {
       crm_stage_moved: { title: `Etapa alterada: ${d.from ?? "—"} → ${d.to ?? "—"}` },
+      crm_pipeline_moved: { title: `Funil alterado: ${d.from_pipeline ?? "—"} → ${d.to_pipeline ?? "—"}`, detail: `Etapa: ${d.from ?? "—"} → ${d.to ?? "—"}` },
       crm_activity_created: { title: d.done ? `${kind} registrada` : `${kind} agendada`, detail: d.title },
       crm_activity_done: { title: `${kind} concluída`, detail: d.title },
       crm_meeting_scheduled: { title: "Reunião agendada", detail: [d.title, d.start_at ? formatDateTime(d.start_at) : null].filter(Boolean).join(" · ") },
@@ -118,6 +121,11 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const move = useMutation({
     mutationFn: (stageId: string) => crmCall("move_stage", { deal_id: dealId!, stage_id: stageId }),
     onSuccess: (r: any) => { if (r?.piperun_synced === false) toast.warning("Etapa alterada. Salvo no CRM; o PipeRun ainda não recebeu."); else toast.success("Etapa alterada"); refresh(dealId!); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const movePipeline = useMutation({
+    mutationFn: (v: { pipeline_id: string; stage_id: string }) => crmCall("move_pipeline", { deal_id: dealId!, ...v }),
+    onSuccess: (r: any) => { if (r?.piperun_synced === false) toast.warning("Funil alterado. Salvo no CRM; o PipeRun ainda não recebeu."); else toast.success("Negócio movido de funil"); refresh(dealId!); },
     onError: (e: Error) => toast.error(e.message),
   });
   const setOwner = useMutation({
@@ -221,6 +229,11 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                       </span>
                     )}
                   </div>
+                  {isOpen && (
+                    <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setTab("negocio")}>
+                      <ArrowRightLeft className="h-3 w-3" /> Mover para outro funil
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-5 space-y-2">
@@ -369,39 +382,8 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                   <TabsContent value="arquivos" className="mt-0">
                     <input ref={fileInput} type="file" className="hidden" aria-label="Arquivo do negócio"
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} />
-                    {d.files.length === 0 ? (
-                      <div className="flex flex-col items-center gap-2 py-16 text-center">
-                        <div className="rounded-xl bg-muted p-3"><Paperclip className="h-5 w-5 text-muted-foreground" /></div>
-                        <p className="font-medium">Nenhum arquivo anexado</p>
-                        <p className="max-w-xs text-sm text-muted-foreground">Anexe propostas, contratos e materiais enviados para este negócio.</p>
-                        <Button variant="outline" className="mt-2" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
-                          {upload.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Anexar arquivo
-                        </Button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="mb-3 flex justify-end">
-                          <Button variant="outline" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
-                            {upload.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />} Anexar arquivo
-                          </Button>
-                        </div>
-                        <ul className="space-y-2">
-                          {d.files.map((f) => (
-                            <li key={f.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
-                              <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm">{f.file_name}</p>
-                                <p className="text-xs text-muted-foreground">{[f.created_by_name, formatDateTime(f.created_at), f.size_bytes ? `${(f.size_bytes / 1024 / 1024).toFixed(1)} MB` : null].filter(Boolean).join(" · ")}</p>
-                              </div>
-                              <Button size="sm" variant="outline" onClick={() => openFile.mutate(f.id)}><ExternalLink className="h-3.5 w-3.5" /> Abrir</Button>
-                              <button type="button" aria-label={`Excluir ${f.file_name}`} className="rounded p-1 text-destructive hover:bg-destructive/10" onClick={() => removeFile.mutate(f.id)}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
+                    <CrmFilesTab d={d} uploading={upload.isPending} onAttach={() => fileInput.current?.click()}
+                      onOpenFile={(id) => openFile.mutate(id)} onRemoveFile={(id) => removeFile.mutate(id)} />
                   </TabsContent>
 
                   <TabsContent value="propostas" className="mt-0">
@@ -418,26 +400,8 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-medium text-emerald-700">Valor total</p><p className="mt-1 text-xl font-semibold">{formatBRL(d.deal.value)}</p></div>
                       <div className="rounded-xl border bg-muted/40 p-4"><p className="text-xs font-medium text-muted-foreground">Data de criação</p><p className="mt-1 text-xl font-semibold">{formatDate(d.deal.piperun_created_at ?? d.deal.created_at)}</p></div>
                     </div>
-                    <section>
-                      <h3 className="flex items-center gap-2 text-sm font-semibold"><Filter className="h-4 w-4 text-primary" /> {d.pipeline?.display_name ?? "Funil"}</h3>
-                      <p className="mb-4 text-xs text-muted-foreground">{isOpen ? "Clique numa etapa para mover o negócio." : "Negócio fechado."}</p>
-                      <ol className="flex flex-wrap gap-x-2 gap-y-4">
-                        {d.stages.map((s) => {
-                          const active = s.id === d.deal.crm_stage_id;
-                          const passed = stage != null && s.position < stage.position;
-                          return (
-                            <li key={s.id} className="flex w-[92px] flex-col items-center gap-1.5 text-center">
-                              <button type="button" disabled={!isOpen || active || move.isPending} onClick={() => move.mutate(s.id)} aria-label={`Mover para ${s.display_name}`}
-                                className={cn("flex h-9 w-9 items-center justify-center rounded-full border text-xs transition-colors",
-                                  active ? "border-primary bg-primary text-primary-foreground" : passed ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted")}>
-                                {active || passed ? <Check className="h-4 w-4" /> : s.position + 1}
-                              </button>
-                              <span className={cn("text-[11px] leading-tight", active ? "font-semibold" : "text-muted-foreground")}>{s.display_name}</span>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </section>
+                    <CrmStagePath key={`${d.deal.id}:${d.pipeline?.id ?? ""}`} d={d} isOpen={isOpen} pending={move.isPending || movePipeline.isPending}
+                      onMoveStage={(id) => move.mutate(id)} onMovePipeline={(pipeline_id, stage_id) => movePipeline.mutate({ pipeline_id, stage_id })} />
                     <div className="rounded-xl border p-4">
                       <div className="grid gap-x-8 sm:grid-cols-2">
                         <div>

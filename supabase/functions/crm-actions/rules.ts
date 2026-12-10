@@ -130,6 +130,17 @@ export function isCrmFirst(pipelineId: unknown): boolean {
   return (CRM_FIRST_PIPELINES as readonly number[]).includes(Number(pipelineId));
 }
 
+/** Troca de funil: só fica "CRM primeiro" quando origem e destino são funis CRM-first; qualquer funil do PipeRun exige a confirmação dele antes. */
+export function pipelineMoveMode(fromPipeline: unknown, toPipeline: unknown): "same" | "crm_first" | "piperun_first" {
+  if (Number(fromPipeline) === Number(toPipeline)) return "same";
+  return isCrmFirst(fromPipeline) && isCrmFirst(toPipeline) ? "crm_first" : "piperun_first";
+}
+/** Etapa de destino na troca de funil: a escolhida (se for do funil) ou a primeira etapa do funil. */
+export function targetStage<T extends { id: string; position: number }>(stages: T[], stageId?: string | null): T | null {
+  if (stageId) return stages.find((s) => s.id === stageId) ?? null;
+  return [...stages].sort((a, b) => a.position - b.position)[0] ?? null;
+}
+
 // ── Dashboard ──
 export const DASHBOARD_PERIODS = ["month", "last_month", "7", "30", "90", "year"] as const;
 export type DashboardPeriod = typeof DASHBOARD_PERIODS[number];

@@ -35,6 +35,7 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "crm_activity_created": return out(`🗓️ ${kind} ${d.done ? "registrada" : "agendada"}`, text(d.title), ["CRM"], { Atividade: text(d.title), Prazo: when(d.due_at) });
     case "crm_activity_done": return out(`✅ ${kind} concluída`, text(d.title), ["CRM"], { Atividade: text(d.title) });
     case "crm_stage_moved": return out("↔️ Etapa alterada", `${d.from ?? "—"} → ${d.to ?? "—"}`);
+    case "crm_pipeline_moved": return out("🔀 Funil alterado", `${d.from_pipeline ?? "—"} → ${d.to_pipeline ?? "—"} · etapa ${d.to ?? "—"}`);
     case "crm_owner_changed": return out("👤 Responsável alterado", `${d.from ?? "—"} → ${d.to ?? "—"}`);
     case "crm_deal_closed_manual": return out(d.outcome === "won" ? "🏆 Negócio marcado como ganho" : "✗ Negócio marcado como perdido", [text(d.reason), text(d.comment)].filter(Boolean).join(" · "));
     case "crm_proposal_created": return out(`📄 Proposta ${d.number ?? ""} gerada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: d.items != null ? String(d.items) : "" });

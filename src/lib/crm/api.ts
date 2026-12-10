@@ -74,7 +74,7 @@ export type CrmDealDetail = {
   contract: Record<ContractEntity, CrmParty>; proposals: CrmProposal[];
   lead: Record<string, any> | null; person: Record<string, any> | null; company: Record<string, any> | null;
   activities: CrmActivity[]; notes: CrmNote[]; files: CrmFile[]; events: CrmEvent[]; media?: CrmMedia[];
-  pipeline: CrmPipeline | null; stages: CrmStage[]; can_edit_owner: boolean;
+  pipeline: CrmPipeline | null; stages: CrmStage[]; pipelines?: Array<CrmPipeline & { stages: CrmStage[] }>; can_edit_owner: boolean;
 };
 
 export type ContractEntity = "pf" | "pj";

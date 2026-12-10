@@ -13,7 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -166,6 +166,7 @@ const BoardIn = z.object({
 });
 const DealIn = z.object({ deal_id: uuid });
 const MoveIn = z.object({ deal_id: uuid, stage_id: uuid });
+const MovePipelineIn = z.object({ deal_id: uuid, pipeline_id: uuid, stage_id: uuid.optional().nullable() });
 const CloseIn = z.object({ deal_id: uuid, outcome: z.enum(["won", "lost"]), lost_reason_id: z.number().int().optional().nullable(), lost_reason_name: z.string().max(200).optional().nullable(), comment: z.string().max(2000).optional().nullable() });
 const NoteIn = z.object({ deal_id: uuid, body: z.string().trim().min(1).max(5000) });
 const VoiceNoteIn = z.object({ deal_id: uuid, audio_base64: z.string().min(100).max(VOICE_NOTE_MAX_BASE64), mime_type: z.string().trim().min(5).max(80), duration_seconds: z.number().int().min(1).max(600) });
@@ -375,7 +376,7 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
   const deal = await loadDeal(ctx, deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
   const leadId = await canonicalLeadId(deal.lead_id);
-  const [lead, person, company, activities, notes, files, events, stageInfo, stage, proposals] = await Promise.all([
+  const [lead, person, company, activities, notes, files, events, stageInfo, stage, proposals, pipelines] = await Promise.all([
     leadId ? sb.from("lia_attendances").select(LEAD_COLS).eq("id", leadId).is("merged_into", null).maybeSingle().then((r) => contactView(r.data as any)) : null,
     deal.person_id ? sb.from("people").select("id, nome, email, telefone_normalized, cargo").eq("id", deal.person_id).maybeSingle().then((r) => r.data) : null,
     deal.company_id ? sb.from("companies").select("id, nome, razao_social, cnpj, cidade, uf, segmento, website").eq("id", deal.company_id).maybeSingle().then((r) => r.data) : null,
@@ -391,6 +392,7 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     stagesOf(deal.pipeline_id),
     currentStage(deal),
     sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => r.data ?? []),
+    pipelinesWithStages(),
   ]);
   // Áudios e imagens do WhatsApp guardados por 90 dias (o arquivo só sai por link temporário em media_url).
   const mediaLeadIds = await leadIdsOf(deal);
@@ -414,6 +416,7 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     proposals,
     lead, person, company, activities, notes, files, events, media,
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
+    pipelines,
     can_edit_owner: ctx.actor.isAdmin,
   };
 }
@@ -684,6 +687,49 @@ async function actionMeeting(ctx: Ctx, raw: unknown) {
     (globalThis as any).EdgeRuntime?.waitUntil?.(ping);
   }
   return { ok: true, activity, meeting_url: meetUrl };
+}
+
+/** Funis ativos com suas etapas, para a troca de funil na janela do negócio. */
+async function pipelinesWithStages() {
+  const [{ data: ps }, { data: st }] = await Promise.all([
+    sb.from("crm_pipelines").select("id, piperun_pipeline_id, piperun_name, display_name").eq("is_active", true).order("position"),
+    sb.from("crm_pipeline_stages").select("id, pipeline_id, piperun_stage_id, piperun_name, display_name, position, color, allow_win, allow_lose").eq("is_active", true).order("position"),
+  ]);
+  // deno-lint-ignore no-explicit-any
+  return (ps ?? []).map((p: any) => ({ ...p, stages: (st ?? []).filter((s: any) => s.pipeline_id === p.id) }));
+}
+
+/** Move o negócio em aberto para outro funil, já na etapa escolhida (ou na primeira). */
+async function actionMovePipeline(ctx: Ctx, raw: unknown) {
+  const input = parse(MovePipelineIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  if (deal.status !== "aberta") throw new HttpError("Só negócios em aberto mudam de funil.", 409);
+  const { data: pipeline } = await sb.from("crm_pipelines").select("id, piperun_pipeline_id, piperun_name, display_name").eq("id", input.pipeline_id).eq("is_active", true).maybeSingle();
+  if (!pipeline) throw new HttpError("Funil não encontrado.", 404);
+  const mode = pipelineMoveMode(deal.pipeline_id, pipeline.piperun_pipeline_id);
+  if (mode === "same") throw new HttpError("O negócio já está neste funil. Escolha a etapa para movê-lo.", 400);
+  const { data: stages } = await sb.from("crm_pipeline_stages").select("id, piperun_stage_id, piperun_name, display_name, position").eq("pipeline_id", pipeline.id).eq("is_active", true);
+  const target = targetStage(stages ?? [], input.stage_id);
+  if (!target) throw new HttpError("Etapa inválida para o funil escolhido.", 400);
+  const send = (pid: number) => piperunPut(PIPERUN_KEY, `deals/${pid}`, { pipeline_id: pipeline.piperun_pipeline_id, stage_id: target.piperun_stage_id });
+  if (mode === "piperun_first") {
+    const res = await send(requirePiperun(deal));
+    if (!res.success) throw new HttpError("O PipeRun recusou a mudança de funil. Nada foi alterado.", 502);
+  }
+  const [from, fromPipeline] = await Promise.all([currentStage(deal), stagesOf(deal.pipeline_id)]);
+  const now = new Date().toISOString();
+  const { error } = await sb.from("deals").update({
+    pipeline_id: pipeline.piperun_pipeline_id, pipeline_name: pipeline.piperun_name,
+    stage_id: target.piperun_stage_id, stage_name: target.piperun_name, last_stage_updated_at: now,
+  }).eq("id", deal.id);
+  if (error) throw new HttpError("Não foi possível gravar a mudança de funil.", 500);
+  const sent = mode === "crm_first" ? await pushLater(deal, "funil", send) : true;
+  await logTimeline(deal, "crm_pipeline_moved", `${deal.id}:${now}`, {
+    from_pipeline: fromPipeline.pipeline?.display_name ?? deal.pipeline_name, to_pipeline: pipeline.display_name,
+    from: from?.display_name ?? deal.stage_name, to: target.display_name, piperun_synced: sent,
+  }, ctx);
+  return { ok: true, pipeline_id: pipeline.id, stage_id: target.id, piperun_synced: sent };
 }
 
 const ReportIn = z.object({ deal_id: uuid, event_id: uuid });
@@ -1371,7 +1417,7 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
 }
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
-  board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, lost_reasons: () => actionLostReasons(), close: actionClose,
+  board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose,
   add_note: actionNote, add_voice_note: actionVoiceNote, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
   file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,
