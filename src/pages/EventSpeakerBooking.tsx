@@ -662,6 +662,7 @@ export default function EventSpeakerBooking() {
         </Card>
 
         <section aria-label="Resumo das palestras" className="space-y-3 border-y py-4">
+          <h2 className="text-sm font-semibold">Totais do evento</h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
             {[
               { label: "Total de palestras disponíveis", value: summary.totalTalks, icon: Mic },
@@ -675,18 +676,7 @@ export default function EventSpeakerBooking() {
               </div>
             ))}
           </dl>
-          <p className="text-xs text-muted-foreground">Capacidade de todos os dias, sem os intervalos · {summary.totalTalks - summary.availableCount} horários ocupados ou bloqueados</p>
-          <details className="text-xs">
-            <summary className="cursor-pointer font-medium text-primary">Ver horários disponíveis por dia</summary>
-            <div className="mt-3 space-y-2">
-              {summary.available.map(({ date, times }) => (
-                <div key={date} className="flex flex-wrap gap-x-3 gap-y-1">
-                  <span className="font-semibold">{date.split("-").reverse().join("/")}</span>
-                  <span className="text-muted-foreground">{times.length ? times.join(" · ") : "Nenhum horário disponível"}</span>
-                </div>
-              ))}
-            </div>
-          </details>
+          <p className="text-xs text-muted-foreground">Evento completo, sem os intervalos · {summary.totalTalks - summary.availableCount} horários ocupados ou bloqueados</p>
         </section>
 
         {/* Calendário de demonstrações */}
