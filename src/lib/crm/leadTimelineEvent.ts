@@ -3,7 +3,7 @@ export type LeadTimelineEntry = { title: string; desc: string; tags: string[]; d
 type Ev = { event_type?: string | null; entity_name?: string | null; source_channel?: string | null; event_data?: Record<string, any> | null };
 
 const KIND: Record<string, string> = { ligacao: "Ligação", reuniao: "Reunião", follow_up: "Follow-up", tarefa: "Tarefa" };
-const PROPOSAL_STATUS: Record<string, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", assinada: "Assinada", cancelada: "Cancelada" };
+const PROPOSAL_STATUS: Record<string, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", visualizada: "Aberta pelo cliente", assinada: "Aceita pelo cliente", alteracao_solicitada: "Alteração solicitada", recusada: "Recusada pelo cliente", cancelada: "Cancelada" };
 const text = (v: unknown, max = 4000) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : "");
 const when = (v: unknown) => { const d = v ? new Date(String(v)) : null; return d && !isNaN(d.getTime()) ? d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""; };
 const brl = (v: unknown) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -39,7 +39,20 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "crm_owner_changed": return out("👤 Responsável alterado", `${d.from ?? "—"} → ${d.to ?? "—"}`);
     case "crm_whatsapp_call_requested": return out(d.permission_request ? "Autorização de ligação solicitada pelo WhatsApp" : "Ligação solicitada pelo WhatsApp", text(d.seller_name), ["CRM", "WhatsApp"]);
     case "crm_deal_closed_manual": return out(d.outcome === "won" ? "🏆 Negócio marcado como ganho" : "✗ Negócio marcado como perdido", [text(d.reason), text(d.comment)].filter(Boolean).join(" · "));
-    case "crm_proposal_created": return out(`📄 Proposta ${d.number ?? ""} gerada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: d.items != null ? String(d.items) : "" });
+    case "crm_proposal_created": return out(`📄 Proposta ${d.number ?? ""} criada`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"], { Itens: list(d.item_lines) || (d.items != null ? String(d.items) : ""), Link: text(d.link, 300) });
+    case "crm_proposal": {
+      // Proposta criada no CRM, com os itens, no mesmo evento das propostas do PipeRun (as do PipeRun seguem na apresentação de sempre).
+      if (d.fonte !== "crm_nativo") return null;
+      const items = (Array.isArray(d.items) ? d.items : []).map((i: any) => `${i.qtd ?? i.quantity ?? 1} × ${text(i.nome ?? i.name, 200)} — ${brl(i.total ?? 0)}`);
+      return out(`📄 ${text(ev.entity_name, 60) || "Proposta"} — itens`, [d.valor != null ? brl(d.valor) : "", `${items.length} ${items.length === 1 ? "item" : "itens"}`].filter(Boolean).join(" · "), ["CRM", "Proposta"], {
+        Valor: d.valor != null ? brl(d.valor) : "", Itens: items.join(" · ").slice(0, 4000), Frete: d.valor_frete ? brl(d.valor_frete) : "", Pagamento: text(d.pagamento, 200),
+        Parcelas: d.parcelas ? String(d.parcelas) : "", Funil: text(d.funil, 120), Etapa: text(d.etapa, 120), Link: text(d.link, 300),
+      });
+    }
+    case "crm_proposal_opened": return out(`👀 Cliente abriu a proposta ${d.number ?? ""}`, d.total != null ? brl(d.total) : "", ["CRM", "Proposta"]);
+    case "crm_proposal_accepted": return out(`✅ Cliente aceitou a proposta ${d.number ?? ""}`, [d.total != null ? brl(d.total) : "", text(d.accepted_name, 160)].filter(Boolean).join(" · "), ["CRM", "Proposta"], { "Aceita por": text(d.accepted_name, 160), IP: text(d.ip, 80), "Código do aceite": text(d.text_hash, 80) });
+    case "crm_proposal_change_requested": return out(`✏️ Cliente pediu alteração na proposta ${d.number ?? ""}`, text(d.note), ["CRM", "Proposta"], { Pedido: text(d.note) });
+    case "crm_proposal_refused": return out(`✗ Cliente recusou a proposta ${d.number ?? ""}`, text(d.note), ["CRM", "Proposta"], { Motivo: text(d.note) });
     case "crm_proposal_status": return out(`📄 Proposta ${d.number ?? ""}: ${PROPOSAL_STATUS[String(d.status)] ?? d.status ?? ""}`, "", ["CRM", "Proposta"]);
     case "crm_contact_updated": return out("✏️ Dados do contato atualizados", "", ["CRM"], { Campos: list(d.fields) });
     case "crm_contract_entity_set": return out(`📑 Contrato com dados de ${d.entity === "pj" ? "pessoa jurídica" : "pessoa física"}`);

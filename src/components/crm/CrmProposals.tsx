@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ExternalLink, FileText, LayoutTemplate, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, ExternalLink, Eye, FileText, Send, LayoutTemplate, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -164,12 +164,12 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
         price_table_id: catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
         intro_text: intro || null, terms_text: termsText || null, template_name: appliedTemplate,
       });
-      try { openBlob(await attachPdf(dealId, r.proposal, r.seller)); return { ...r, pdf: true }; }
-      catch { return { ...r, pdf: false }; }
+      // O PDF não é gerado aqui: primeiro o cliente recebe o link, abre e responde.
+      const copied = r.proposal.link ? await navigator.clipboard.writeText(r.proposal.link).then(() => true, () => false) : false;
+      return { ...r, copied };
     },
     onSuccess: (r) => {
-      if (r.pdf) toast.success(`Proposta ${r.proposal.number} gerada e guardada em Arquivos`);
-      else toast.warning(`Proposta ${r.proposal.number} salva, mas o PDF não foi gerado. Gere de novo na aba Propostas.`);
+      toast.success(`Proposta ${r.proposal.number} criada`, { description: r.copied ? "Link copiado: envie ao cliente pelo WhatsApp." : "Na aba Propostas, copie o link ou envie pelo WhatsApp." });
       refresh(dealId); setLines([]); setAppliedTemplate(null); onClose();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -456,10 +456,34 @@ export function ProposalDialog({ d, open, onClose, templateEdit }: {
   );
 }
 
+const STATUS_TONE: Record<ProposalStatus, string> = {
+  emitida: "bg-muted text-muted-foreground", enviada: "bg-muted text-foreground", visualizada: "bg-secondary text-secondary-foreground",
+  assinada: "bg-primary text-primary-foreground", alteracao_solicitada: "border border-primary text-primary", recusada: "bg-destructive/10 text-destructive", cancelada: "bg-muted text-muted-foreground line-through",
+};
+const CLIENT_PENDING: ProposalStatus[] = ["emitida", "enviada", "visualizada"];
+const whatsappText = (p: CrmProposal, url: string) =>
+  `Olá${p.party.contact_name || p.party.name ? `, ${(p.party.contact_name || p.party.name || "").split(" ")[0]}` : ""}! Segue a proposta ${p.number} da Smart Dent. Você pode ler e responder por aqui: ${url}`;
+
+/** O que o cliente fez com a proposta: abriu, aceitou, pediu alteração ou recusou. */
+function ProposalTracking({ p }: { p: CrmProposal }) {
+  const opens = p.open_count ?? 0;
+  return (
+    <div className="mt-2 space-y-0.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs">
+      <p>{opens > 0
+        ? `Cliente abriu ${opens} ${opens === 1 ? "vez" : "vezes"} · primeira em ${formatDateTime(p.first_opened_at)}${opens > 1 && p.last_opened_at ? ` · última em ${formatDateTime(p.last_opened_at)}` : ""}`
+        : p.sent_at ? `Enviada em ${formatDateTime(p.sent_at)} · o cliente ainda não abriu` : "O cliente ainda não abriu o link"}</p>
+      {p.status === "assinada" && <p className="font-medium">Aceita por {p.accepted_name ?? "cliente"} em {formatDateTime(p.responded_at)}{p.accepted_ip ? ` · IP ${p.accepted_ip}` : ""}{p.accepted_text_hash ? ` · código ${p.accepted_text_hash.slice(0, 12)}…` : ""}</p>}
+      {p.status === "alteracao_solicitada" && <p className="font-medium">Alteração pedida em {formatDateTime(p.responded_at)}: {p.response_note}</p>}
+      {p.status === "recusada" && <p className="font-medium">Recusada em {formatDateTime(p.responded_at)}{p.response_note ? `: ${p.response_note}` : ""}</p>}
+    </div>
+  );
+}
+
 export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void }) {
   const refresh = useCrmRefresh();
   const dealId = d.deal.id;
   const isOpen = d.deal.status === "aberta";
+  const phone = String(d.lead?.telefone_normalized ?? d.person?.telefone_normalized ?? "").replace(/\D/g, "");
   const openPdf = useMutation({
     mutationFn: async (p: CrmProposal) => {
       if (p.file_id && d.files.some((f) => f.id === p.file_id)) {
@@ -475,15 +499,42 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
   });
   const setStatus = useMutation({
     mutationFn: (v: { id: string; status: ProposalStatus }) => crmCall("proposal_status", { proposal_id: v.id, status: v.status }),
-    onSuccess: () => refresh(dealId), onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => refresh(dealId), onError: (e: Error) => { toast.error(e.message); refresh(dealId); },
+  });
+  // Propostas anteriores ao link recebem o endereço na primeira vez.
+  const linkOf = async (p: CrmProposal) => p.link ?? (await crmCall<{ url: string }>("proposal_link", { proposal_id: p.id })).url;
+  const copy = useMutation({
+    mutationFn: async (p: CrmProposal) => { const url = await linkOf(p); await navigator.clipboard.writeText(url); return !p.link; },
+    onSuccess: (created) => { toast.success("Link da proposta copiado"); if (created) refresh(dealId); },
+    onError: () => toast.error("Não foi possível copiar o link."),
+  });
+  const send = useMutation({
+    mutationFn: async (p: CrmProposal) => {
+      const win = window.open("", "_blank"); // aberta no clique, para o navegador não bloquear
+      try {
+        const url = await linkOf(p);
+        const target = `https://wa.me/${phone}?text=${encodeURIComponent(whatsappText(p, url))}`;
+        if (win) win.location.href = target; else window.open(target, "_blank", "noopener");
+      } catch (e) { win?.close(); throw e; }
+      if (p.status === "emitida") await crmCall("proposal_status", { proposal_id: p.id, status: "enviada" });
+    },
+    onSuccess: () => refresh(dealId), onError: (e: Error) => { toast.error(e.message); refresh(dealId); },
+  });
+  const preview = useMutation({
+    mutationFn: async (p: CrmProposal) => {
+      const win = window.open("", "_blank");
+      try { const url = `${await linkOf(p)}?preview=1`; if (win) win.location.href = url; else window.open(url, "_blank", "noopener"); }
+      catch (e) { win?.close(); throw e; }
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   if (d.proposals.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 py-16 text-center">
         <div className="rounded-xl bg-muted p-3"><FileText className="h-5 w-5 text-muted-foreground" /></div>
-        <p className="font-medium">Nenhuma proposta gerada</p>
-        <p className="max-w-xs text-sm text-muted-foreground">Monte a proposta com os produtos e as condições; o PDF fica guardado em Arquivos.</p>
+        <p className="font-medium">Nenhuma proposta criada</p>
+        <p className="max-w-xs text-sm text-muted-foreground">Monte a proposta e envie o link: o cliente abre, lê e aceita, pede alteração ou recusa. O PDF é gerado depois.</p>
         {isOpen && <Button className="mt-2" onClick={onNew}><Plus className="h-4 w-4" /> Gerar proposta</Button>}
       </div>
     );
@@ -492,36 +543,45 @@ export function ProposalsTab({ d, onNew }: { d: CrmDealDetail; onNew: () => void
     <>
       {isOpen && <div className="mb-3 flex justify-end"><Button onClick={onNew}><Plus className="h-4 w-4" /> Gerar proposta</Button></div>}
       <ul className="space-y-2">
-        {d.proposals.map((p) => (
-          <li key={p.id} className="rounded-lg border bg-card p-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">Proposta {p.number} · {formatBRL(p.totals.total)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {[p.party.name, ENTITY_LABEL[p.contract_entity], p.created_by_name, formatDateTime(p.created_at), p.valid_until ? `válida até ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
-                </p>
-                {p.price_table_name && <p className="text-xs text-muted-foreground">Origem dos preços: {p.price_table_name}</p>}
-                {(() => { const t = paymentTermsLines(p); return (<>
-                  {t.ps && <p className="text-xs text-muted-foreground">Pagamento P&amp;S: {t.ps}</p>}
-                  {t.mrr && <p className="text-xs text-muted-foreground">Pagamento MRR: {t.mrr}</p>}
-                  {t.carrier && <p className="text-xs text-muted-foreground">Transportadora: {t.carrier}</p>}
-                </>); })()}
+        {d.proposals.map((p) => {
+          const pending = CLIENT_PENDING.includes(p.status);
+          return (
+            <li key={p.id} className="rounded-lg border bg-card p-3" aria-label={`Proposta ${p.number}`}>
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">Proposta {p.number} · {formatBRL(p.totals.total)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {[p.party.name, ENTITY_LABEL[p.contract_entity], p.created_by_name, formatDateTime(p.created_at), p.valid_until ? `válida até ${formatDay(p.valid_until)}` : null].filter(Boolean).join(" · ")}
+                  </p>
+                  {p.price_table_name && <p className="text-xs text-muted-foreground">Origem dos preços: {p.price_table_name}</p>}
+                  {(() => { const t = paymentTermsLines(p); return (<>
+                    {t.ps && <p className="text-xs text-muted-foreground">Pagamento P&amp;S: {t.ps}</p>}
+                    {t.mrr && <p className="text-xs text-muted-foreground">Pagamento MRR: {t.mrr}</p>}
+                    {t.carrier && <p className="text-xs text-muted-foreground">Transportadora: {t.carrier}</p>}
+                  </>); })()}
+                </div>
+                <span className={cn("rounded px-2 py-1 text-xs font-semibold", STATUS_TONE[p.status])}>{PROPOSAL_STATUS_LABEL[p.status] ?? p.status}</span>
               </div>
-              {p.status === "assinada" ? (
-                <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">{PROPOSAL_STATUS_LABEL.assinada}</span>
-              ) : (
-                <Select value={p.status} disabled={setStatus.isPending} onValueChange={(v) => setStatus.mutate({ id: p.id, status: v as ProposalStatus })}>
-                  <SelectTrigger aria-label={`Situação da proposta ${p.number}`} className="h-8 w-[170px] text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(["emitida", "enviada", "cancelada"] as const).map((s) => <SelectItem key={s} value={s}>{PROPOSAL_STATUS_LABEL[s]}</SelectItem>)}</SelectContent>
-                </Select>
-              )}
-              <Button size="sm" variant="outline" disabled={openPdf.isPending} onClick={() => openPdf.mutate(p)}>
-                {openPdf.isPending && openPdf.variables?.id === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />} Abrir PDF
-              </Button>
-            </div>
-            <p className="mt-2 truncate text-xs text-muted-foreground">{p.items.map((i) => `${i.quantity} × ${i.name}`).join(" · ")}</p>
-          </li>
-        ))}
+              <p className="mt-2 truncate text-xs text-muted-foreground">{p.items.map((i) => `${i.quantity} × ${i.name}`).join(" · ")}</p>
+              {p.status !== "cancelada" && <ProposalTracking p={p} />}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {pending && (
+                  <>
+                    <Button size="sm" disabled={!phone || send.isPending} title={phone ? undefined : "O contato não tem telefone cadastrado"} onClick={() => send.mutate(p)}><Send className="h-3.5 w-3.5" /> Enviar pelo WhatsApp</Button>
+                    <Button size="sm" variant="outline" disabled={copy.isPending} onClick={() => copy.mutate(p)}><Copy className="h-3.5 w-3.5" /> Copiar link</Button>
+                  </>
+                )}
+                {p.status !== "cancelada" && <Button size="sm" variant="outline" disabled={preview.isPending} onClick={() => preview.mutate(p)}><Eye className="h-3.5 w-3.5" /> Ver como o cliente</Button>}
+                <Button size="sm" variant="outline" disabled={openPdf.isPending} onClick={() => openPdf.mutate(p)}>
+                  {openPdf.isPending && openPdf.variables?.id === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />} {p.file_id ? "Abrir PDF" : "Gerar PDF"}
+                </Button>
+                {p.status !== "assinada" && p.status !== "cancelada" && (
+                  <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: p.id, status: "cancelada" })}>Cancelar proposta</Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </>
   );

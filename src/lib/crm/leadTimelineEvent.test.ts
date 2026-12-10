@@ -23,4 +23,15 @@ describe("linha do tempo do lead — eventos do CRM", () => {
     assert.equal(isCrmTouch({ event_type: "crm_activity_done", source_channel: "crm_nativo" }), true);
     assert.equal(crmTimelineEntry({ event_type: "ecommerce_order" }), null);
   });
+  test("proposta do CRM aparece com os itens e as respostas do cliente; a do PipeRun segue na apresentação antiga", () => {
+    const e = crmTimelineEntry({ event_type: "crm_proposal", source_channel: "crm_nativo", entity_name: "Proposta SD-000010", event_data: { fonte: "crm_nativo", valor: 950, by: "Paulo", items: [{ nome: "Resina Vitality", qtd: 2, total: 900 }] } })!;
+    assert.match(e.title, /Proposta SD-000010/);
+    assert.match(e.detail.Itens, /2 × Resina Vitality/);
+    assert.equal(crmTimelineEntry({ event_type: "crm_proposal", source_channel: "crm", event_data: { fonte: "piperun" } }), null);
+    assert.match(crmTimelineEntry({ event_type: "crm_proposal_created", source_channel: "crm_nativo", event_data: { number: "SD-000010", total: 950 } })!.title, /Proposta SD-000010 criada/);
+    assert.match(crmTimelineEntry({ event_type: "crm_proposal_opened", source_channel: "crm_nativo", event_data: { number: "SD-000010" } })!.title, /abriu a proposta/);
+    assert.equal(crmTimelineEntry({ event_type: "crm_proposal_accepted", source_channel: "crm_nativo", event_data: { number: "SD-000010", accepted_name: "Ana Souza" } })!.detail["Aceita por"], "Ana Souza");
+    assert.equal(crmTimelineEntry({ event_type: "crm_proposal_change_requested", source_channel: "crm_nativo", event_data: { note: "Trocar a cor" } })!.detail.Pedido, "Trocar a cor");
+    assert.match(crmTimelineEntry({ event_type: "crm_proposal_refused", source_channel: "crm_nativo", event_data: { number: "SD-000010" } })!.title, /recusou/);
+  });
 });

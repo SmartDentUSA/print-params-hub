@@ -403,3 +403,27 @@
   color-scheme: dark;
 }
 .lia-whatsapp:not(.lia-capture-light) .lia-send { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+/* Página pública da proposta (cliente): padrão da marca — marinho principal, gelo de fundo, laranja só como acento. */
+.proposal-public {
+  --background: 222 38% 95%;
+  --foreground: 225 23% 20%;
+  --card: 0 0% 100%;
+  --card-foreground: 225 23% 20%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 225 23% 20%;
+  --primary: 225 23% 27%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 222 38% 92%;
+  --secondary-foreground: 225 23% 27%;
+  --muted: 222 30% 93%;
+  --muted-foreground: 225 22% 43%;
+  --accent: 16 77% 56%;
+  --accent-foreground: 0 0% 100%;
+  --border: 222 26% 86%;
+  --input: 222 26% 80%;
+  --ring: 225 23% 27%;
+  --primary-glow: 225 23% 27%;
+  --gradient-primary: linear-gradient(hsl(225 23% 27%), hsl(225 23% 27%));
+  --shadow-glow: 0 8px 24px -12px hsl(225 23% 27% / 0.5);
+  color-scheme: light;
+}

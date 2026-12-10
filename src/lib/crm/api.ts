@@ -85,8 +85,8 @@ export type CrmParty = {
   address: { street: string | null; number: string | null; complement: string | null; district: string | null; postal_code: string | null; city: string | null; state: string | null };
 };
 export type CrmProposalItem = { name: string; sku: string | null; group: string | null; quantity: number; list_price: number; unit_price: number; total: number };
-export type ProposalStatus = "emitida" | "enviada" | "assinada" | "cancelada";
-export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", assinada: "Assinada", cancelada: "Cancelada" };
+export type ProposalStatus = "emitida" | "enviada" | "visualizada" | "assinada" | "alteracao_solicitada" | "recusada" | "cancelada";
+export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", visualizada: "Aberta pelo cliente", assinada: "Aceita pelo cliente", alteracao_solicitada: "Alteração solicitada", recusada: "Recusada pelo cliente", cancelada: "Cancelada" };
 export type CrmPaymentTerms = {
   ps?: { method?: string | null; entry_date?: string | null; entry_pct?: number | null; discount_pct?: number | null; installments?: number | null; first_term_days?: number | null; interval_days?: number | null; due_day?: number | null };
   mrr?: { method?: string | null; first_date?: string | null; due_day?: number | null; comment?: string | null };
@@ -116,6 +116,9 @@ export type CrmProposal = {
   payment_method: string | null; installments: number | null; freight_type: string | null; valid_until: string | null; notes: string | null;
   price_table_name: string | null; file_id: string | null; created_by_name: string | null; created_at: string;
   intro_text?: string | null; terms_text?: string | null; template_name?: string | null;
+  /** Link público que o cliente abre para aceitar, pedir alteração ou recusar. */
+  link?: string | null; sent_at?: string | null; first_opened_at?: string | null; last_opened_at?: string | null; open_count?: number;
+  responded_at?: string | null; response_note?: string | null; accepted_name?: string | null; accepted_ip?: string | null; accepted_text_hash?: string | null;
 };
 export type CrmProduct = { key: string; name: string; sku: string | null; category: string; group: string | null; list_price: number; unit_price: number; default_qty: number; product?: string; variation?: string | null; price_source?: string | null };
 export type CrmProposalCatalog = { table: { id: string; name: string; valid_until: string | null } | null; source: string; sources?: { label: string; count: number }[]; payment_methods_ps?: CrmPaymentMethod[]; payment_methods_mrr?: CrmPaymentMethod[]; carriers?: string[]; currency: string; products: CrmProduct[] };

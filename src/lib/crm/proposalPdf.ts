@@ -144,6 +144,11 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
   paragraph("Dados para contrato", `${ENTITY_LABEL[p.contract_entity]}${p.party.state_registration ? ` · IE ${p.party.state_registration}` : ""}`);
   if (p.notes) paragraph("Observações", p.notes);
   if (p.terms_text) paragraph("Condições gerais", p.terms_text);
+  if (p.status === "assinada" && p.responded_at) paragraph("Aceite eletrônico", [
+    `Aceita por ${p.accepted_name ?? p.party.name ?? "cliente"} em ${formatDate(p.responded_at)}, pelo link da proposta.`,
+    p.accepted_ip ? `Endereço de acesso (IP): ${p.accepted_ip}.` : null,
+    p.accepted_text_hash ? `Código de integridade do conteúdo aceito (SHA-256): ${p.accepted_text_hash}.` : null,
+  ].filter(Boolean).join(" "));
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {

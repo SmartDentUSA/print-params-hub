@@ -1,4 +1,6 @@
 # Roadmap
+- [x] CRM proposta: link para o cliente abrir e aceitar, pedir alteração ou recusar (com registro de abertura, IP, data e código do aceite), proposta e itens na timeline como as do PipeRun e PDF só sob demanda; 6 testes de regras e telas conferidas com dados simulados.
+- [ ] CRM proposta: conferir o link com uma proposta real no www — depende de publicar o app; resposta do cliente ainda não avisa o vendedor fora do CRM (só timeline, aba Propostas e nota no PipeRun).
 - [x] CRM: gravar áudio em Registrar atividade, enviar para transcrição e revisar a descrição antes de salvar pela ação de atividades existente.
 - [x] CRM: renomear Ligar para Add atividade, mantendo o diálogo de registro sem discagem telefônica.
 - [x] CRM: botão Ligar pela Zernio, com responsável do negócio, autorização do cliente, confirmação de cobrança e proteção contra chamada duplicada.
@@ -44,7 +46,7 @@
 - [ ] CRM limpeza: desligar rotinas dos funis extintos, ignorar Distribuidor de Leads e descartar Tulip-Teste.
 - [ ] Segurança (aguarda decisão): a função que entrega a ficha completa do lead (smart-ops-leads-api) responde sem login; a ficha não pode ser alterada sem pedido, então ficou como está.
 - [x] CRM: Informações do Contato com os campos do cadastro de profissionais (editáveis), seletor pessoa física/jurídica para contrato e "Gerar proposta" (preços da tabela vigente ou Loja Oficial, PDF em Arquivos, resumo em nota no PipeRun). Conferido com dados de exemplo; falta login real.
-- [ ] CRM proposta: assinatura eletrônica (IP, data, hora, hash), envio ao cliente por link e proposta registrada também como proposta no PipeRun (hoje vai só a nota); valor do negócio não é alterado pela proposta.
+- [ ] CRM proposta: registrar também como proposta no PipeRun (hoje vai só a nota); valor do negócio não é alterado pela proposta.
 - [x] CRM: funis KOLs, KOL expansão, Outra oportunidade e Distribuição cadastrados com as etapas do PipeRun; espelho de negócios abertos corrigido (excluídos no PipeRun saem do quadro) com conferência diária de Vendas e Distribuição.
 - [ ] CRM: funis de KOL e Outra oportunidade foram copiados uma vez; a atualização automática aguarda decisão do usuário. Alexandre (código 92511 no PipeRun) está sem código na Equipe, então os negócios dele só aparecem para administradores.
 

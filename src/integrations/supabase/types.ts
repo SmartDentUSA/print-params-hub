@@ -5418,25 +5418,37 @@ export type Database = {
       }
       crm_proposals: {
         Row: {
+          accepted_ip: string | null
+          accepted_name: string | null
+          accepted_text_hash: string | null
+          accepted_user_agent: string | null
           contract_entity: string
           created_at: string
           created_by: string | null
           created_by_name: string | null
           deal_id: string
           file_id: string | null
+          first_opened_at: string | null
           freight_type: string | null
           id: string
           installments: number | null
           intro_text: string | null
           items: NonNullable<Json>
+          last_opened_at: string | null
           lead_id: string | null
           notes: string | null
           number: string | null
+          open_count: number
           party: NonNullable<Json>
           payment_method: string | null
           payment_terms: Json | null
           price_table_id: string | null
           price_table_name: string | null
+          public_token: string | null
+          responded_at: string | null
+          response_note: string | null
+          seller: Json | null
+          sent_at: string | null
           seq: number
           status: string
           template_name: string | null
@@ -5447,25 +5459,37 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          accepted_ip?: string | null
+          accepted_name?: string | null
+          accepted_text_hash?: string | null
+          accepted_user_agent?: string | null
           contract_entity: string
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
           deal_id: string
           file_id?: string | null
+          first_opened_at?: string | null
           freight_type?: string | null
           id?: string
           installments?: number | null
           intro_text?: string | null
           items?: NonNullable<Json>
+          last_opened_at?: string | null
           lead_id?: string | null
           notes?: string | null
           number?: never
+          open_count?: number
           party?: NonNullable<Json>
           payment_method?: string | null
           payment_terms?: Json | null
           price_table_id?: string | null
           price_table_name?: string | null
+          public_token?: string | null
+          responded_at?: string | null
+          response_note?: string | null
+          seller?: Json | null
+          sent_at?: string | null
           seq?: never
           status?: string
           template_name?: string | null
@@ -5475,25 +5499,37 @@ export type Database = {
           valid_until?: string | null
         }
         Update: {
+          accepted_ip?: string | null
+          accepted_name?: string | null
+          accepted_text_hash?: string | null
+          accepted_user_agent?: string | null
           contract_entity?: string
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
           deal_id?: string
           file_id?: string | null
+          first_opened_at?: string | null
           freight_type?: string | null
           id?: string
           installments?: number | null
           intro_text?: string | null
           items?: NonNullable<Json>
+          last_opened_at?: string | null
           lead_id?: string | null
           notes?: string | null
           number?: never
+          open_count?: number
           party?: NonNullable<Json>
           payment_method?: string | null
           payment_terms?: Json | null
           price_table_id?: string | null
           price_table_name?: string | null
+          public_token?: string | null
+          responded_at?: string | null
+          response_note?: string | null
+          seller?: Json | null
+          sent_at?: string | null
           seq?: never
           status?: string
           template_name?: string | null

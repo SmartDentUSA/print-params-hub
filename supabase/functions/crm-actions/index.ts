@@ -12,6 +12,7 @@ import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
 import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
+import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
@@ -292,6 +293,7 @@ const AgentChatIn = z.object({ agent: AgentDraftIn, messages: z.array(ChatMsgIn)
 const AgentPreviewIn = z.object({ agent: AgentDraftIn });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
 const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
+const ProposalLinkIn = z.object({ proposal_id: uuid });
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const r = schema.safeParse(data ?? {});
@@ -392,7 +394,8 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
       : [],
     stagesOf(deal.pipeline_id),
     currentStage(deal),
-    sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => r.data ?? []),
+    // deno-lint-ignore no-explicit-any
+    sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).then((r) => (r.data ?? []).map(({ public_token, ...p }: any) => ({ ...p, link: public_token ? proposalLink(public_token) : null }))),
     pipelinesWithStages(),
   ]);
   // Áudios e imagens do WhatsApp guardados por 90 dias (o arquivo só sai por link temporário em media_url).
@@ -1128,6 +1131,8 @@ async function actionCnpjLookup(_ctx: Ctx, raw: unknown) {
 
 const brl = (n: unknown) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(n) || 0);
 
+const sellerOf = (ctx: Ctx) => ({ name: ctx.tm?.nome_completo ?? ctx.displayName, email: ctx.tm?.email ?? null, phone: ctx.tm?.whatsapp_number ?? null });
+
 async function actionProposalSave(ctx: Ctx, raw: unknown) {
   const input = parse(ProposalIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
@@ -1152,6 +1157,7 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
     intro_text: blank(input.intro_text), terms_text: blank(input.terms_text), template_name: blank(input.template_name),
     price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
     created_by: ctx.userId, created_by_name: ctx.displayName,
+    public_token: newProposalToken(), seller: sellerOf(ctx),
   }).select("*").single();
   if (error || !proposal) { console.error("[crm-actions] proposal_save", error?.message); throw new HttpError("Não foi possível salvar a proposta.", 500); }
   if (deal.crm_contract_entity !== input.contract_entity) await sb.from("deals").update({ crm_contract_entity: input.contract_entity }).eq("id", deal.id);
@@ -1168,11 +1174,15 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
       (mrr.method ? `<br>Pagamento MRR: ${esc(mrr.method)}${mrr.first_date ? `, 1ª parcela em ${esc(brDate(mrr.first_date))}` : ""}${mrr.due_day ? `, vencimento dia ${esc(mrr.due_day)}` : ""}` : "") +
       (proposal.valid_until ? `<br>Validade: ${esc(String(proposal.valid_until).split("-").reverse().join("/"))}` : "")).catch((e) => console.warn("[crm-actions] nota da proposta", e));
   }
-  await logTimeline(deal, "crm_proposal_created", proposal.id, { number: proposal.number, total: sums.total, items: items.length, entity: input.contract_entity }, ctx);
-  return {
-    ok: true, proposal,
-    seller: { name: ctx.tm?.nome_completo ?? ctx.displayName, email: ctx.tm?.email ?? null, phone: ctx.tm?.whatsapp_number ?? null },
-  };
+  const link = proposalLink(proposal.public_token);
+  // A proposta e os itens entram na timeline do lead como as propostas do PipeRun (`crm_proposal`), além do aviso "proposta criada".
+  const { error: tlErr } = await sb.from("lead_activity_log").insert(proposalTimelineRow(leadId, proposal, deal, ctx.displayName));
+  if (tlErr) console.warn("[crm-actions] timeline crm_proposal", tlErr.message);
+  await logTimeline(deal, "crm_proposal_created", proposal.id, {
+    number: proposal.number, total: sums.total, items: items.length, entity: input.contract_entity, link,
+    item_lines: items.slice(0, 40).map((i) => `${i.quantity} × ${i.name} — ${brl(i.total)}`),
+  }, ctx);
+  return { ok: true, proposal: { ...proposal, link }, seller: sellerOf(ctx) };
 }
 
 // ── Templates de propostas: a equipe lê os ativos; só administrador cria, edita e exclui ──
@@ -1472,10 +1482,31 @@ async function actionProposalStatus(ctx: Ctx, raw: unknown) {
   const input = parse(ProposalStatusIn, raw);
   const hit = await loadProposal(ctx, input.proposal_id);
   if (!hit) throw new HttpError("Proposta não encontrada.", 404);
-  if (hit.proposal.status === "assinada") throw new HttpError("Proposta assinada não pode ser alterada.", 409);
-  await sb.from("crm_proposals").update({ status: input.status }).eq("id", hit.proposal.id);
+  if (hit.proposal.status === "assinada") throw new HttpError("Proposta aceita pelo cliente não pode ser alterada.", 409);
+  if (["recusada", "alteracao_solicitada"].includes(hit.proposal.status) && input.status !== "cancelada") throw new HttpError("O cliente já respondeu esta proposta. Gere uma nova proposta para continuar.", 409);
+  const patch: Record<string, unknown> = { status: input.status };
+  if (input.status === "enviada" && !hit.proposal.sent_at) patch.sent_at = new Date().toISOString();
+  // A situação só muda se o cliente não respondeu nesse meio-tempo.
+  const { data: changed } = await sb.from("crm_proposals").update(patch).eq("id", hit.proposal.id).eq("status", hit.proposal.status).select("id").maybeSingle();
+  if (!changed) throw new HttpError("A proposta mudou de situação. Atualize e tente de novo.", 409);
   await logTimeline(hit.deal, "crm_proposal_status", `${hit.proposal.id}:${input.status}:${Date.now()}`, { number: hit.proposal.number, status: input.status }, ctx);
   return { ok: true };
+}
+
+/** Link público da proposta; propostas anteriores ao link recebem o token aqui. */
+async function actionProposalLink(ctx: Ctx, raw: unknown) {
+  const input = parse(ProposalLinkIn, raw);
+  const hit = await loadProposal(ctx, input.proposal_id);
+  if (!hit) throw new HttpError("Proposta não encontrada.", 404);
+  let token = hit.proposal.public_token as string | null;
+  if (!token) {
+    token = newProposalToken();
+    const { data: set } = await sb.from("crm_proposals").update({ public_token: token, seller: hit.proposal.seller ?? { name: hit.proposal.created_by_name ?? null, email: null, phone: null } })
+      .eq("id", hit.proposal.id).is("public_token", null).select("public_token").maybeSingle();
+    if (!set) token = (await sb.from("crm_proposals").select("public_token").eq("id", hit.proposal.id).maybeSingle()).data?.public_token ?? null;
+    if (!token) throw new HttpError("Não foi possível gerar o link da proposta.", 500);
+  }
+  return { url: proposalLink(token) };
 }
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
@@ -1485,7 +1516,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   whatsapp_call_info: actionWhatsAppCallInfo, whatsapp_call: actionWhatsAppCall,
   file_upload: actionUpload, file_url: actionFileUrl, media_url: actionMediaUrl, file_delete: actionFileDelete, set_owner: actionOwner,
   save_contact: actionSaveContact, set_contract_entity: actionContractEntity,
-  cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus,
+  cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus, proposal_link: actionProposalLink,
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
