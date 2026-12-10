@@ -13,6 +13,7 @@ import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset } from "../_shared/crm-proposal-edit.ts";
+import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -191,7 +192,7 @@ const ContactIn = z.object({
   fields: z.object({
     ...Object.fromEntries(Object.entries(CONTACT_TEXT).map(([k, max]) => [k, optText(max)])),
     pessoa_endereco: AddrIn, empresa_endereco: AddrIn,
-    prof_qualifications: z.record(z.array(z.record(z.unknown())).max(40)).nullable().optional(),
+    prof_qualifications: z.preprocess(normalizeEmptyQualifications, z.record(z.array(z.record(z.unknown())).max(40)).nullable().optional()),
     prof_university_roles: z.array(z.record(z.unknown())).max(40).nullable().optional(),
   }).strict(),
 });

@@ -39,7 +39,7 @@ function toForm(lead: Record<string, any> | null): Form {
   text.especialidade = canonicalize(ESPECIALIDADE_OPTIONS, text.especialidade);
   return {
     ...text, pessoa_endereco: address(l.pessoa_endereco), empresa_endereco: address(l.empresa_endereco),
-    prof_qualifications: l.prof_qualifications && typeof l.prof_qualifications === "object" ? l.prof_qualifications : {},
+    prof_qualifications: l.prof_qualifications && typeof l.prof_qualifications === "object" && !Array.isArray(l.prof_qualifications) ? l.prof_qualifications : {},
     prof_university_roles: Array.isArray(l.prof_university_roles) ? l.prof_university_roles : [],
   };
 }
