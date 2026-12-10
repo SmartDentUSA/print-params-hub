@@ -206,7 +206,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
       <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>{isTemplate ? (editing ? "Editar template de proposta" : "Novo template de proposta") : proposalEdit ? `Editar proposta ${proposalEdit.number}` : "Gerar proposta"}</DialogTitle>
-          <DialogDescription>{proposalEdit ? "Ao salvar, um novo link será gerado para o cliente revisar. O histórico anterior será preservado." : catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
+          <DialogDescription>{proposalEdit ? "Ao salvar, o mesmo link mostrará a proposta atualizada para o cliente revisar. O histórico anterior será preservado." : catalog.data ? `${catalog.data.source}. Origem dos preços abaixo.` : "Carregando preços…"}</DialogDescription>
           {catalog.data?.sources && (
             <ul aria-label="Origem dos preços" className="flex flex-wrap gap-1.5 pt-1">
               {catalog.data.sources.map((x) => (

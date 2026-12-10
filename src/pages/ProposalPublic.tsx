@@ -13,7 +13,7 @@ import { formatBRL, formatDateTime, formatDay, phoneDigits } from "@/lib/crm/for
 
 type Decision = "aceitar" | "alterar" | "recusar";
 type PublicProposal = {
-  number: string; status: string; created_at: string; valid_until: string | null; expired: boolean; can_answer: boolean;
+  version: string; number: string; status: string; created_at: string; valid_until: string | null; expired: boolean; can_answer: boolean;
   client_name: string | null; entity: "pf" | "pj";
   items: { name: string; quantity: number; list_price: number; unit_price: number; total: number }[];
   totals: { list_total?: number; discount?: number; payment_discount?: number; subtotal?: number; freight?: number; total?: number };
@@ -52,15 +52,22 @@ export default function ProposalPublic() {
   const preview = params.get("preview") === "1";
   const qc = useQueryClient();
   const key = ["proposal-public", token, preview];
-  const q = useQuery({ queryKey: key, retry: false, refetchOnWindowFocus: false, staleTime: Infinity, queryFn: () => call({ action: "view", token, preview }) });
+  const q = useQuery({ queryKey: key, retry: false, refetchOnWindowFocus: true, staleTime: 0, refetchInterval: 15000, queryFn: () => call({ action: "view", token, preview, refresh: true }) });
   const [decision, setDecision] = useState<Decision | null>(null);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [agree, setAgree] = useState(false);
   const respond = useMutation({
-    mutationFn: (d: Decision) => call({ action: "respond", token, decision: d, name: name.trim() || undefined, note: note.trim() || undefined }),
+    mutationFn: (d: Decision) => call({ action: "respond", token, version: q.data?.version, decision: d, name: name.trim() || undefined, note: note.trim() || undefined }),
     onSuccess: (p) => { qc.setQueryData(key, p); setDecision(null); },
+    onError: () => { void qc.invalidateQueries({ queryKey: key }); },
   });
+
+  useEffect(() => {
+    void call({ action: "view", token, preview }).then((p) => qc.setQueryData(key, p)).catch(() => undefined);
+  }, [token, preview, qc]);
+
+  useEffect(() => { setDecision(null); setAgree(false); }, [q.data?.version]);
 
   useEffect(() => {
     const meta = document.createElement("meta");

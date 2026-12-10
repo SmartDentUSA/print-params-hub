@@ -12,7 +12,7 @@ import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
 import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
-import { canEditProposal, proposalEditReset } from "../_shared/crm-proposal-edit.ts";
+import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
@@ -1165,7 +1165,7 @@ async function actionProposalSave(ctx: Ctx, raw: unknown) {
     valid_until: input.valid_until ?? null, notes: blank(input.notes),
     intro_text: blank(input.intro_text), terms_text: blank(input.terms_text), template_name: blank(input.template_name),
     price_table_id: input.price_table_id ?? null, price_table_name: blank(input.price_table_name),
-    public_token: newProposalToken(), seller: sellerOf(ctx),
+    public_token: proposalRevisionToken(previous?.public_token, newProposalToken), seller: sellerOf(ctx),
   };
   const result = previous
     ? await sb.from("crm_proposals").update({ ...row, ...proposalEditReset() }).eq("id", previous.id).eq("status", previous.status).eq("updated_at", previous.updated_at).select("*").maybeSingle()

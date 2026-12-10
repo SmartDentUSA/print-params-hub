@@ -1,5 +1,11 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { acceptanceText, isProposalToken, newProposalToken, proposalLink, proposalTimelineRow, publicProposalView, responseBlock, sha256Hex } from "./crm-proposal-link.ts";
+import { acceptanceText, isProposalToken, newProposalToken, proposalLink, proposalTimelineRow, publicProposalView, responseBlock, sha256Hex, proposalContentVersion } from "./crm-proposal-link.ts";
+
+Deno.test("customer response version changes with revised items but not openings", async () => {
+  const version = await proposalContentVersion(P);
+  assertEquals(await proposalContentVersion({ ...P, status: "visualizada", open_count: 4, updated_at: "later" }), version);
+  assert(version !== await proposalContentVersion({ ...P, items: [{ ...P.items[0], quantity: 3, total: 1350 }] }));
+});
 
 const NOW = new Date("2026-12-10T15:00:00Z");
 const P = {

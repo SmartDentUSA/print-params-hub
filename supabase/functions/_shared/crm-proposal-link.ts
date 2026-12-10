@@ -54,6 +54,9 @@ export async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** Content identity ignores access counters; customer answers must match what was displayed. */
+export const proposalContentVersion = (p: Row) => sha256Hex(JSON.stringify(publicProposalView({ ...p, status: "emitida", responded_at: null, accepted_name: null }, new Date("2026-01-01T12:00:00Z"))));
+
 /** O que a página pública mostra: sem documento, endereço, e-mail ou telefone do cliente. */
 export function publicProposalView(p: Row, now = new Date()) {
   return {
