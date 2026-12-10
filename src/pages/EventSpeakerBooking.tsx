@@ -663,7 +663,7 @@ export default function EventSpeakerBooking() {
 
         <section aria-label="Resumo das palestras" className="space-y-3">
           <h2 className="text-sm font-semibold">Totais do evento</h2>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="flex flex-wrap gap-2">
             {[
               { label: "Total de cursos", value: summary.totalTalks, icon: CalendarDays, confirmed: false },
               { label: "Cursos confirmados", value: summary.confirmedCount, icon: Check, confirmed: true },
@@ -672,10 +672,10 @@ export default function EventSpeakerBooking() {
               { label: "Total de horas do evento", value: minutesLabel(summary.totalMinutes), icon: Clock, confirmed: false },
               { label: "Total de horas confirmadas", value: minutesLabel(summary.confirmedMinutes), icon: Check, confirmed: true },
               { label: "Total de horas disponíveis", value: minutesLabel(summary.availableMinutes), icon: Clock, confirmed: false },
-            ].map(({ label, value, icon: Icon, confirmed }) => (
-              <div key={label} className={cn("min-w-0 rounded-lg border p-3 text-center", confirmed ? "border-primary bg-primary text-primary-foreground" : "bg-card text-card-foreground")}>
-                <dt className="flex min-h-9 items-center justify-center gap-1.5 text-xs font-medium"><Icon className="h-3.5 w-3.5 shrink-0" />{label}</dt>
-                <dd className="mt-1 text-lg font-bold tabular-nums">{value}</dd>
+            ].map(({ label, value, confirmed }) => (
+              <div key={label} className={cn("flex h-[66px] w-[76px] shrink-0 flex-col justify-between rounded-lg border px-1 py-1.5 text-center", confirmed ? "border-primary bg-primary text-primary-foreground" : "bg-card text-card-foreground")}>
+                <dt className="flex h-[33px] items-center justify-center text-[9px] font-semibold leading-[11px]">{label}</dt>
+                <dd className="text-sm font-bold leading-[18px] tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>
