@@ -5560,6 +5560,7 @@ export type Database = {
           analysis: Json | null
           analysis_history: NonNullable<Json>
           analyzed_at: string | null
+          chars: number | null
           client_name: string | null
           content_hash: string | null
           created_at: string
@@ -5597,6 +5598,7 @@ export type Database = {
           analysis?: Json | null
           analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
+          chars?: never
           client_name?: string | null
           content_hash?: never
           created_at?: string
@@ -5633,6 +5635,7 @@ export type Database = {
           analysis?: Json | null
           analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
+          chars?: never
           client_name?: string | null
           content_hash?: never
           created_at?: string

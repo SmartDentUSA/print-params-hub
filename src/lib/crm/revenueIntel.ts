@@ -1,49 +1,105 @@
-// Revenue Intelligence do CRM — formatos devolvidos por `crm-actions` (ações `ri_*`) e rótulos de tela.
-export type RiMeeting = {
-  id: string; source: "upload" | "historico" | "meet"; title: string; happened_at: string | null; lead_id: string | null; deal_id: string | null;
-  team_member_id: string | null; seller_name: string | null; client_name: string | null; link_status: "pendente" | "sugerido" | "confirmado";
-  status: "importada" | "analisando" | "analisada" | "erro"; lead_score: number | null; seller_score: number | null; interest: string | null; analyzed_at: string | null; error: string | null; created_at: string;
+// Revenue Intelligence do CRM — formatos devolvidos por `crm-actions` (ações `ri_*`) e utilitários de tela.
+// Rótulos e regras vêm do servidor (`labels`); aqui ficam só os tipos e a leitura de arquivos.
+export type RiOutcome = "ganho" | "perdido" | "aberto" | "sem_vinculo";
+export type RiLabels = Record<string, Record<string, string>>;
+export type RiBucket = { k: string; n: number; ids: string[]; ganhos: number; perdidos: number };
+export type RiEvidence = { fala: string; interlocutor: string; timestamp: string; verificada: boolean };
+export type RiRecord = {
+  id: string; title: string; happened_at: string | null; cliente: string | null; vendedor: string | null; tipo: string | null; elegivel: boolean | null; status: "importada" | "analisando" | "analisada" | "erro";
+  link_status: "pendente" | "sugerido" | "confirmado"; source: "upload" | "historico" | "meet"; chars: number; fragmento: boolean; engine_version: number; review_status: "pendente" | "aprovada" | "reprovada";
+  classificacao: string | null; score: number | null; cobertura: number | null; seller_score: number | null; outcome: RiOutcome; deal_id: string | null; pipeline_id: number | null; lead_id: string | null; error: string | null; resumo: string | null; proximo_passo: string | null;
 };
-export type RiAnalysis = {
-  resumo: string; tipo_reuniao: string; cliente_nome: string; vendedor_nome: string;
-  lead: { score: number; temperatura: "quente" | "morno" | "frio"; criterios: Record<string, number>; sinais_compra: string[]; riscos: string[]; estagio_decisao: string; justificativa: string };
-  portfolio: { cobertura: Array<{ categoria: string; citou: boolean; produtos: string[]; evidencia: string }>; produtos_interesse: string[]; cross_sell: Array<{ produto: string; motivo: string; prioridade: "alta" | "media" | "baixa" }> };
-  vendedor: {
-    score: number; tecnica: { score: number; acertos: string[]; erros: Array<{ afirmacao: string; correcao: string; fonte: string }> };
-    comportamento: { score: number; fala_pct: number; escuta: number; descoberta: number; objecoes: number; fechamento: number; pontos_fortes: string[]; melhorias: string[] };
+export type RiQuote = { texto: string; tipo: string; id: string; cliente: string };
+export type RiSeller = {
+  key: string; nome: string; reunioes: number; amostra_ok: boolean; score: number | null; fala_pct: number | null; ganhos: number; perdidos: number; taxa: number | null; abertos: number;
+  competencias: Record<string, { media: number | null; n: number }>; forcas: string[]; gargalos: string[]; coaching: Array<{ tema: string; recomendacao: string; exemplo: string; id: string }>;
+  evolucao: Array<{ mes: string; score: number | null; n: number }>; por_tipo: Array<{ tipo: string; score: number | null; n: number }>; ids: string[];
+};
+export type RiObjection = {
+  sub: string; categoria: string; n: number; reunioes: number; incidencia_pct: number | null; resolvidas: number; parciais: number; abertas: number; taxa_resolucao: number | null; ganhos: number; perdidos: number; taxa: number | null;
+  momentos: Record<string, number>; tipos: Record<string, number>; especificas: string[]; recomendacoes: string[];
+  argumentos: Array<{ texto: string; situacao: string; outcome: RiOutcome; id: string }>; evidencias: Array<{ fala: string; interlocutor: string; timestamp: string; id: string; cliente: string }>; ids: string[];
+};
+export type RiGroup = { n: number; score_medio: number | null; cobertura_media: number | null; objecoes_media: number | null; com_objecao_aberta: number; roi_discutido: number; sinais_compra_media: number | null };
+export type RiOverview = {
+  me: { is_admin: boolean; name: string }; labels: RiLabels; categorias: string[]; sellers: Array<{ id: string; nome: string }>; registros: RiRecord[]; filtrados: string[];
+  min_amostra: number; amostra_ok: boolean;
+  processamento: { transcricoes: number; unicas: number; fragmentos: number; completas: number; analisadas: number; elegiveis: number; nao_comerciais: number; pendentes: number; erros: number; motor_anterior: number; vinculadas: number; cobertura_pct: number | null; por_tipo: RiBucket[]; evidencias: { total: number; verificadas: number } };
+  qualidade: { liberado: boolean; comerciais_aprovadas: number; comerciais_necessarias: number; exclusao_aprovadas: number; exclusao_necessarias: number; vendedores: number; reprovadas: number; aguardando_revisao: number; pode_analisar: boolean };
+  executiva: {
+    apresentacoes: { n: number; ids: string[] }; conversao: { ganhos: number; perdidos: number; taxa: number | null; abertos: number; sem_vinculo: number; ids_ganhos: string[]; ids_perdidos: string[] };
+    prioritarias: Array<{ id: string; cliente: string; vendedor: string; classificacao: string; score: number | null; proximo_passo: string; objecao_aberta: boolean; deal_id: string | null; pipeline_id: number | null }>;
+    cross_sell: { oportunidades: number; fundamentadas: number; reunioes: number; ids: string[] }; barreiras: Array<{ sub: string; categoria: string; abertas: number; reunioes: number; ids: string[] }>;
+    qualificacao: Array<{ k: string; n: number; ids: string[] }>; evolucao: Array<{ mes: string; reunioes: number; ganhos: number; perdidos: number; objecoes: number; qualificadas: number }>;
+    recomendacoes: Array<{ titulo: string; texto: string; base: string; ids: string[] }>; receita_potencial: { total: number; n: number; ids: string[] };
   };
-  objecoes: Array<{ categoria: string; fala: string; tratada: "sim" | "parcial" | "nao"; resposta_vendedor: string; resposta_sugerida: string }>;
-  follow_up: Array<{ acao: string; quando: string; canal: string; mensagem: string }>;
-  proximo_passo: string;
+  compradores: {
+    n: number; perfis: RiBucket[]; motivadores: RiBucket[]; dores_tipo: RiBucket[]; dores: RiQuote[]; aplicacoes: RiBucket[]; sinais_compra: RiQuote[]; sinais_risco: RiQuote[]; maturidade: RiBucket[]; equipamentos: RiBucket[];
+    dimensoes_desconhecidas: Array<{ dimensao: string; n: number }>; comparacao: { ganhos: RiGroup; perdidos: RiGroup }; conversao_interesse: RiBucket[]; conversao_perfil: RiBucket[];
+  };
+  vendedores: RiSeller[];
+  objecoes: { total: number; reunioes_com: number; n_reunioes: number; pareto: RiObjection[]; evolucao: Array<{ mes: string; total: number }>; heat: Record<string, Record<string, number>> };
+  portfolio: {
+    matriz: { aplicacoes: string[]; categorias: string[]; cells: Record<string, { elegiveis: number; explorados: number; ids: string[] }> };
+    cobertura: Array<{ categoria: string; elegiveis: number; explorados: number; pct: number | null; ids: string[] }>; por_vendedor: Array<{ nome: string; cats: Record<string, { elegiveis: number; explorados: number }> }>;
+    cross_sell: Array<{ produto: string; categoria: string; n: number; fundamentadas: number; base_instalada: number; ja_no_crm: number; ids: string[] }>;
+    solicitados: Array<{ produto: string; categoria: string; n: number; ids: string[] }>; menos_explorados: Array<{ produto: string; categoria: string; elegiveis: number; explorados: number; ids: string[] }>;
+    base_instalada: Array<{ produto: string; categoria: string; n: number; ids: string[] }>;
+    tecnica: { afirmacoes: Record<string, number>; conflitos: Array<{ afirmacao: string; justificativa: string; fonte: string; id: string; vendedor: string }>; lacunas: Array<{ texto: string; id: string }> };
+  };
+  concorrencia: {
+    marcas: Array<RiBucket & { produtos: string[]; cenarios: Record<string, number>; espontaneas: number; motivos: string[]; comparacoes: Array<{ texto: string; id: string }> }>;
+    instalados: RiBucket[]; negociacao: Array<{ marca: string; produto: string; cliente: string; vendedor: string; id: string }>; objecoes_competitivas: { n: number; ids: string[] }; perdas: RiBucket[]; cenarios: RiBucket[];
+  };
 };
-export type RiMeetingFull = RiMeeting & {
-  transcript: string; analysis: RiAnalysis | null; rag_sources: { consultas: string[]; fontes: Array<{ title: string; type: string; query: string }> } | null;
+type Txt = { texto: string; evidencia: RiEvidence };
+export type RiAnalysis = {
+  versao: number; tipo: string; tipo_confianca: number | null; tipo_justificativa: string; elegivel: boolean; resumo: string; cliente_nome: string; vendedor_nome: string; participantes: Array<{ nome: string; papel: string }>;
+  interesse_original: string; interesse_ampliado: string[]; evidencias: { total: number; verificadas: number };
+  comprador: null | {
+    perfil: { estilo: string; descricao: string }; contexto: string; estrutura: string; maturidade: string; maturidade_evidencia: string; equipamentos: Array<{ tipo: string; marca: string; modelo: string; concorrente: boolean }>;
+    aplicacoes: Array<{ aplicacao: string; descricao: string; realiza_hoje: boolean; volume: string; evidencia: RiEvidence }>; custos: Array<{ item: string; valor: string; evidencia: RiEvidence }>;
+    dores: Array<Txt & { tipo: string }>; motivadores: Array<{ motivador: string; texto: string }>; barreiras: string[]; decisores: Array<{ nome: string; papel: string }>; sinais_compra: Txt[]; sinais_risco: Txt[];
+  };
+  lead: null | { score: number | null; score_parcial: number | null; cobertura: number; classificacao: string; dimensoes: Array<{ dimensao: string; conhecida: boolean; nota: number | null; criterios: string; evidencias: RiEvidence[]; desconhecido: string[] }> };
+  objecoes: Array<{ categoria: string; sub: string; especifica: string; tipo: string; evidencia: RiEvidence; momento: string; argumento_vendedor: string; reacao_cliente: string; situacao: string; resposta_sugerida: string }>;
+  concorrentes: Array<{ marca: string; produto: string; cenario: string; mencionado_por: string; espontanea: boolean; motivo_preferencia: string; comparacao: string; evidencia: RiEvidence }>;
+  financeiro: null | { investimento_discutido: string; forma_pagamento: string; capacidade_declarada: string; roi_discutido: boolean; roi_resumo: string; receita_potencial_brl: number | null; receita_base: string };
+  marketing: null | Record<string, string[]>;
+  vendedor: null | { score: number | null; avaliadas: number; fala_pct: number | null; competencias: Array<{ competencia: string; avaliada: boolean; nota: number | null; justificativa: string; evidencia: RiEvidence }>; pontos_fortes: string[]; gargalos: string[]; coaching: Array<{ tema: string; recomendacao: string; exemplo: string }> };
+  tecnica: null | { afirmacoes: Array<{ afirmacao: string; classificacao: string; justificativa: string; fonte: string; evidencia: RiEvidence }>; argumentos: Array<{ argumento: string; produto: string; efeito: string }>; lacunas: string[] };
+  portfolio: null | { produtos: Array<{ produto: string; categoria: string; status: string; aplicacoes: string[]; base_instalada: boolean; justificativa: string; evidencia: string; fonte: string; ja_no_crm: boolean }> };
+  acoes: null | { proximo_passo: string; proximas: Array<{ acao: string; responsavel: string; quando: string; canal: string }>; materiais: Array<{ titulo: string; tipo: string; motivo: string }>; follow_up: { canal: string; mensagem: string } };
+};
+export type RiRagAudit = { consultas: string[]; entidades: Array<{ nome: string; tipo: string; citado: string; fatos: number }>; fatos: number; fatos_revisados: number; relacoes: number; regras: number; conflitos: number; fontes: Array<{ title: string; type: string; query: string }>; consultas_sem_resultado: string[]; produtos_sem_cadastro: string[] };
+export type RiMeetingFull = {
+  id: string; source: string; title: string; happened_at: string | null; lead_id: string | null; deal_id: string | null; team_member_id: string | null; seller_name: string | null; client_name: string | null; link_status: string; status: string;
+  engine_version: number; meeting_type: string | null; eligible: boolean | null; review_status: "pendente" | "aprovada" | "reprovada"; review_note: string | null; reviewed_by: string | null; model: string | null; analyzed_at: string | null; error: string | null;
+  transcript: string; analysis: RiAnalysis | null; rag_sources: RiRagAudit | null; history: Array<{ versao: number; model: string | null; analyzed_at: string | null; lead_score: number | null; seller_score: number | null }>;
   lead: { id: string; nome: string | null; email: string | null; cidade: string | null; uf: string | null } | null;
   deal: { id: string; deal_title: string | null; pipeline_id: number | null; pipeline_name: string | null; stage_name: string | null; status: string | null } | null;
-};
-export type RiOverview = {
-  me: { is_admin: boolean; name: string };
-  counts: { total: number; analisadas: number; pendentes: number; erros: number; sem_vinculo: number };
-  dashboard: {
-    total: number; analisadas: number; lead_score_medio: number | null; vendedor_score_medio: number | null; temperaturas: Record<string, number>;
-    vendedores: Array<{ nome: string; reunioes: number; score: number | null; tecnica: number | null; comportamento: number | null; lead_score: number | null }>;
-    objecoes: Array<{ categoria: string; total: number; tratadas: number; parciais: number; taxa_tratamento: number }>;
-    cross_sell: Array<{ produto: string; n: number; alta: number }>;
-    cobertura: Array<{ categoria: string; reunioes: number; pct: number }>;
-    follow_ups: Array<{ meeting_id: string; title: string; cliente: string; vendedor: string; acao: string; quando: string; canal: string }>;
-  };
-  sellers: Array<{ id: string; nome: string }>;
 };
 export type RiLeadHit = { id: string; nome: string | null; email: string | null; cidade: string | null; uf: string | null; deals: Array<{ id: string; deal_title: string | null; pipeline_name: string | null; stage_name: string | null; status: string | null; owner_name: string | null }> };
 
 export const RI_SOURCE: Record<string, string> = { upload: "Importada", historico: "Histórico", meet: "Google Meet" };
 export const RI_STATUS: Record<string, string> = { importada: "Aguardando análise", analisando: "Analisando…", analisada: "Analisada", erro: "Erro na análise" };
 export const RI_LINK: Record<string, string> = { pendente: "Sem vínculo", sugerido: "Vínculo sugerido", confirmado: "Vinculada" };
-export const RI_CRITERIA: Record<string, string> = { aderencia: "Aderência à solução", necessidade: "Necessidade", autoridade: "Poder de decisão", orcamento: "Orçamento", prazo: "Prazo de compra", engajamento: "Engajamento" };
-export const RI_OBJECTION: Record<string, string> = { preco: "Preço", prazo: "Prazo", confianca: "Confiança", tecnica: "Técnica", concorrencia: "Concorrência", necessidade: "Necessidade", decisor: "Decisor", outro: "Outra" };
-export const RI_TEMP: Record<string, string> = { quente: "Quente", morno: "Morno", frio: "Frio" };
-export const RI_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", ligacao: "Ligação", reuniao: "Reunião", outro: "Outro" };
-export const RI_TREATED: Record<string, string> = { sim: "Tratada", parcial: "Tratada em parte", nao: "Não tratada" };
+export const RI_REVIEW: Record<string, string> = { pendente: "Aguardando revisão", aprovada: "Aprovada", reprovada: "Reprovada" };
+
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+/** "2026-11" → "nov/26". */
+export const monthLabel = (m: string) => /^\d{4}-\d{2}$/.test(m) ? `${MONTHS[Number(m.slice(5)) - 1]}/${m.slice(2, 4)}` : m;
+
+/** Onde uma fala citada começa na transcrição (sem diferenciar maiúsculas); tenta um trecho menor antes de desistir. -1 quando não está lá. */
+export function findQuote(transcript: string, quote: string): number {
+  const t = transcript.toLowerCase(), q = quote.trim().toLowerCase();
+  for (const len of [60, 30, 18]) {
+    if (q.length < Math.min(len, 12)) continue;
+    const i = t.indexOf(q.slice(0, len));
+    if (i >= 0) return i;
+  }
+  return -1;
+}
 
 /** Texto de um arquivo de legenda (.vtt/.srt) sem numeração nem marcas de tempo; texto comum passa igual. */
 export function cleanTranscriptFile(raw: string): string {

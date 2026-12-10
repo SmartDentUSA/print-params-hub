@@ -1,13 +1,14 @@
-// Revenue Intelligence do CRM — ações (banco, Product RAG V3 e IA).
+// Revenue Intelligence do CRM — ações (banco, Product RAG V3 e IA), motor v2.
 // A tabela `crm_ri_meetings` é só do servidor: administrador vê tudo, vendedor só as próprias reuniões.
 // deno-lint-ignore-file no-explicit-any
 import { z } from "npm:zod@3.23.8";
 import { streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import {
-  RI_ANALYSIS_SCHEMA, RI_MAX_CHARS, RI_MIN_CHARS, RI_MODEL, RI_MODEL_CHARS, RI_TOPICS_PROMPT, RI_TOPICS_SCHEMA,
-  analysisPrompt, matchSeller, normalizeAnalysis, ragContext, riDashboard, type RagHit, type RiRow,
+  ELIGIBLE_STATUS, PORTFOLIO_CATEGORIES, RI_BUYER_SCHEMA, RI_ENGINE_VERSION, RI_FRAGMENT_CHARS, RI_LABELS, RI_MAX_CHARS, RI_MIN_CHARS, RI_MODEL, RI_MODEL_CHARS, RI_SELLER_SCHEMA, RI_TRIAGE_PROMPT, RI_TRIAGE_SCHEMA,
+  buildAnalysis, buyerPrompt, matchEntities, matchSeller, meetingOutcome, normName, qualityGate, ragContext, sellerPrompt, type RagClaim, type RagHit,
 } from "./revenue-intel.ts";
+import { record, riAggregate, type RiRow } from "./revenue-intel-dashboard.ts";
 
 type Ctx = { userId: string; tm: { id: string; nome_completo: string } | null; actor: { isAdmin: boolean }; displayName: string };
 type Deps = {
@@ -19,8 +20,11 @@ type Deps = {
 };
 
 const uuid = z.string().uuid();
-const ListIn = z.object({ status: z.enum(["todas", "importada", "analisada", "erro", "sem_vinculo"]).optional(), q: z.string().max(120).optional().nullable(), page: z.number().int().min(0).max(500).optional() });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const OverviewIn = z.object({ from: day.optional().nullable(), to: day.optional().nullable(), seller: uuid.optional().nullable(), categoria: z.enum([...PORTFOLIO_CATEGORIES, "Outra"]).optional().nullable(), produto: z.string().trim().max(80).optional().nullable(), resultado: z.enum(["ganho", "perdido", "aberto", "sem_vinculo"]).optional().nullable() }).optional();
 const IdIn = z.object({ id: uuid });
+const AnalyzeIn = z.object({ id: uuid, batch: z.boolean().optional() });
+const ReviewIn = z.object({ id: uuid, status: z.enum(["pendente", "aprovada", "reprovada"]), note: z.string().trim().max(1000).optional().nullable() });
 const ImportIn = z.object({
   title: z.string().trim().min(3).max(200), happened_at: z.string().datetime().optional().nullable(),
   transcript: z.string().min(RI_MIN_CHARS, "A transcrição está curta demais.").max(RI_MAX_CHARS, "A transcrição passa do limite de 400 mil caracteres."),
@@ -29,8 +33,9 @@ const ImportIn = z.object({
 const LinkIn = z.object({ id: uuid, lead_id: uuid.nullable(), deal_id: uuid.optional().nullable(), team_member_id: uuid.optional().nullable() });
 const SearchIn = z.object({ q: z.string().trim().min(3).max(120) });
 
-const LIST_COLS = "id, source, title, happened_at, lead_id, deal_id, team_member_id, seller_name, client_name, link_status, status, lead_score, seller_score, interest, analyzed_at, error, created_at";
-const PAGE = 40;
+const LIST_COLS = "id, source, title, happened_at, lead_id, deal_id, team_member_id, seller_name, client_name, link_status, status, lead_score, seller_score, interest, analyzed_at, error, created_at, meeting_type, eligible, engine_version, review_status, chars";
+const ROW_COLS = LIST_COLS + ", content_hash, analysis";
+const chunk = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 async function sha256(text: string) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -71,42 +76,60 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     return { lead, deal, seller };
   }
 
-  async function overview(ctx: Ctx) {
-    const { data, error } = await scoped(ctx, sb.from("crm_ri_meetings").select("id, title, happened_at, team_member_id, seller_name, client_name, lead_score, seller_score, interest, status, link_status, analysis")).order("happened_at", { ascending: false, nullsFirst: false }).limit(2000);
-    if (error) throw new HttpError("Não foi possível carregar o painel.", 500);
-    const rows = (data ?? []) as Array<RiRow & { status: string; link_status: string }>;
-    return {
-      me: { is_admin: ctx.actor.isAdmin, name: ctx.displayName },
-      counts: {
-        total: rows.length, analisadas: rows.filter((r) => r.status === "analisada").length, pendentes: rows.filter((r) => r.status === "importada").length,
-        erros: rows.filter((r) => r.status === "erro").length, sem_vinculo: rows.filter((r) => r.link_status !== "confirmado").length,
-      },
-      dashboard: riDashboard(rows.map((r) => ({ ...r, analysis: r.status === "analisada" ? r.analysis : null }))),
-      sellers: ctx.actor.isAdmin ? (await team()).map((t) => ({ id: t.id, nome: t.nome_completo })) : [],
-    };
+  /** Reuniões do escopo com o resultado comercial real do CRM (negócio vinculado ou negócios do cliente depois da reunião). */
+  async function loadRows(ctx: Ctx): Promise<RiRow[]> {
+    const { data, error } = await scoped(ctx, sb.from("crm_ri_meetings").select(ROW_COLS)).order("happened_at", { ascending: false, nullsFirst: false }).limit(3000);
+    if (error) throw new HttpError("Não foi possível carregar o Revenue Intelligence.", 500);
+    const rows = (data ?? []) as any[];
+    const dealIds = [...new Set(rows.map((r) => r.deal_id).filter(Boolean))], leadIds = [...new Set(rows.map((r) => r.lead_id).filter(Boolean))];
+    const [linked, leadDeals, leads] = await Promise.all([
+      Promise.all(chunk(dealIds, 150).map((ids) => sb.from("deals").select("id, status, pipeline_id, loss_reason").in("id", ids))).then((rs) => rs.flatMap((r: any) => r.data ?? [])),
+      Promise.all(chunk(leadIds, 150).map((ids) => sb.from("deals").select("lead_id, status, closed_at, piperun_created_at, loss_reason").in("lead_id", ids).eq("is_deleted", false).limit(2000))).then((rs) => rs.flatMap((r: any) => r.data ?? [])),
+      Promise.all(chunk(leadIds, 150).map((ids) => sb.from("lia_attendances").select("id, area_atuacao").in("id", ids).is("merged_into", null))).then((rs) => rs.flatMap((r: any) => r.data ?? [])),
+    ]);
+    const dealById = new Map(linked.map((d: any) => [d.id, d])), perfil = new Map(leads.map((l: any) => [l.id, l.area_atuacao]));
+    return rows.map((r) => {
+      const d: any = r.deal_id ? dealById.get(r.deal_id) ?? null : null;
+      const mine = r.lead_id ? leadDeals.filter((x: any) => x.lead_id === r.lead_id) : [];
+      const outcome = meetingOutcome(r.happened_at, d, mine.map((x: any) => ({ status: x.status, closed_at: x.closed_at, created_at: x.piperun_created_at })));
+      return { ...r, chars: r.chars ?? 0, pipeline_id: d?.pipeline_id ?? null, outcome, loss_reason: d?.loss_reason ?? (outcome === "perdido" ? mine.find((x: any) => x.loss_reason)?.loss_reason ?? null : null), perfil: (r.lead_id && perfil.get(r.lead_id)) || null } as RiRow;
+    });
   }
 
-  async function list(ctx: Ctx, raw: unknown) {
-    const input = parse(ListIn, raw);
-    let q = scoped(ctx, sb.from("crm_ri_meetings").select(LIST_COLS, { count: "exact" }));
-    const st = input.status ?? "todas";
-    if (st === "sem_vinculo") q = q.neq("link_status", "confirmado"); else if (st !== "todas") q = q.eq("status", st);
-    const term = (input.q ?? "").replace(/[%,()]/g, " ").trim();
-    if (term) q = q.or(`title.ilike.%${term}%,client_name.ilike.%${term}%,seller_name.ilike.%${term}%`);
-    const page = input.page ?? 0;
-    const { data, count, error } = await q.order("happened_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
-    if (error) throw new HttpError("Não foi possível listar as reuniões.", 500);
-    return { meetings: data ?? [], total: count ?? 0, page_size: PAGE };
+  async function overview(ctx: Ctx, raw: unknown) {
+    const f = parse(OverviewIn, raw ?? {}) ?? {};
+    const all = await loadRows(ctx);
+    const term = normName(f.produto);
+    const filtered = all.filter((r) => {
+      if (f.from && !(r.happened_at && r.happened_at.slice(0, 10) >= f.from)) return false;
+      if (f.to && !(r.happened_at && r.happened_at.slice(0, 10) <= f.to)) return false;
+      if (f.seller && r.team_member_id !== f.seller) return false;
+      if (f.resultado && r.outcome !== f.resultado) return false;
+      const prods = r.analysis?.portfolio?.produtos ?? [];
+      if (f.categoria && !prods.some((p) => p.categoria === f.categoria && ELIGIBLE_STATUS.includes(p.status))) return false;
+      if (term && !normName([r.analysis?.interesse_original, ...(r.analysis?.interesse_ampliado ?? []), ...prods.filter((p) => p.status === "interesse_confirmado").map((p) => p.produto)].join(" ")).includes(term)) return false;
+      return true;
+    });
+    const dash = riAggregate(filtered);
+    return {
+      me: { is_admin: ctx.actor.isAdmin, name: ctx.displayName }, labels: RI_LABELS, categorias: [...PORTFOLIO_CATEGORIES, "Outra"],
+      // Cobertura do processamento é sempre do conjunto inteiro, sem os filtros da tela.
+      ...dash, processamento: riAggregate(all).processamento, qualidade: qualityGate(all),
+      registros: (ctx.actor.isAdmin ? all : filtered).map(record), filtrados: filtered.map((r) => r.id),
+      sellers: ctx.actor.isAdmin ? (await team()).map((t) => ({ id: t.id, nome: t.nome_completo })) : [],
+    };
   }
 
   async function get(ctx: Ctx, raw: unknown) {
     const { id } = parse(IdIn, raw);
     const row = await loadRow(ctx, id);
     const [{ data: lead }, { data: deal }] = await Promise.all([
-      row.lead_id ? sb.from("lia_attendances").select("id, nome, email, cidade, uf").eq("id", row.lead_id).maybeSingle() : Promise.resolve({ data: null }),
+      row.lead_id ? sb.from("lia_attendances").select("id, nome, email, cidade, uf").eq("id", row.lead_id).is("merged_into", null).maybeSingle() : Promise.resolve({ data: null }),
       row.deal_id ? sb.from("deals").select("id, deal_title, pipeline_id, pipeline_name, stage_name, status").eq("id", row.deal_id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
-    return { meeting: { ...row, lead, deal } };
+    const history = (Array.isArray(row.analysis_history) ? row.analysis_history : []).map((h: any) => ({ versao: h.versao ?? 1, model: h.model ?? null, analyzed_at: h.analyzed_at ?? null, lead_score: h.lead_score ?? null, seller_score: h.seller_score ?? null }));
+    const { analysis_history: _h, ...rest } = row;
+    return { meeting: { ...rest, history, lead, deal }, labels: RI_LABELS };
   }
 
   async function importOne(ctx: Ctx, raw: unknown) {
@@ -190,6 +213,18 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     return { meeting: data };
   }
 
+
+  /** Revisão de qualidade: o administrador aprova ou reprova a análise; as aprovações liberam o processamento em lote. */
+  async function review(ctx: Ctx, raw: unknown) {
+    admin(ctx);
+    const input = parse(ReviewIn, raw);
+    const row = await loadRow(ctx, input.id, "id, status, engine_version");
+    if (row.status !== "analisada" || row.engine_version < RI_ENGINE_VERSION) throw new HttpError("Só análises feitas pelo motor atual podem ser revisadas.", 409);
+    const { error } = await sb.from("crm_ri_meetings").update({ review_status: input.status, review_note: input.note ?? null, reviewed_by: input.status === "pendente" ? null : ctx.displayName, reviewed_at: input.status === "pendente" ? null : new Date().toISOString() }).eq("id", input.id);
+    if (error) throw new HttpError("Não foi possível salvar a revisão.", 500);
+    return { ok: true };
+  }
+
   async function ask(instructions: string, input: string, name: string, schema: unknown) {
     const stream = await streamResponse({ model: RI_MODEL, reasoning: { effort: "low" }, instructions, input, text: { format: { type: "json_schema", name, strict: true, schema: schema as any } } });
     let text = "";
@@ -200,58 +235,107 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     return JSON.parse(text);
   }
 
-  /** Consulta efetiva à Product RAG V3: busca oficial por assunto + regras de governança das entidades encontradas. */
-  async function consultRag(queries: string[]) {
-    const hits: RagHit[] = [], sourceIds = new Set<string>();
-    await Promise.all(queries.slice(0, 8).map(async (query) => {
-      const { data, error } = await sb.rpc("rag_v3_exact_search", { query_text: query, match_count: 6, filter_language: "pt", min_authority: 30 });
-      if (error) { console.warn("[revenue-intel] rag", error.message); return; }
-      for (const r of data ?? []) { hits.push({ title: r.title, source_type: r.source_type, text: r.chunk_text, authority: r.authority_level ?? 0, query }); sourceIds.add(r.source_id); }
-    }));
-    let rules: string[] = [];
-    if (sourceIds.size) {
-      const { data: ents } = await sb.from("rag_v3_source_entities").select("entity_id").in("source_id", [...sourceIds]).limit(200);
-      const ids = [...new Set((ents ?? []).map((e: any) => e.entity_id))].slice(0, 40);
-      const [{ data: byEntity }, { data: global }] = await Promise.all([
-        ids.length ? sb.from("rag_v3_rules").select("rule_text, priority").in("entity_id", ids).eq("active", true).order("priority", { ascending: false }).limit(20) : Promise.resolve({ data: [] }),
-        sb.from("rag_v3_rules").select("rule_text").eq("scope_type", "global").eq("active", true).in("rule_type", ["block", "warn"]).limit(6),
-      ]);
-      rules = [...(global ?? []), ...(byEntity ?? [])].map((r: any) => String(r.rule_text ?? ""));
-    }
-    return ragContext(hits, rules);
+  /** Consulta efetiva à Product RAG V3: entidades e apelidos dos produtos citados, seus fatos, relações, regras e conflitos, mais a busca nos documentos por assunto. */
+  async function consultRag(queries: string[], products: string[]) {
+    const [{ data: ents }, { data: aliases }] = await Promise.all([
+      sb.from("rag_v3_entities").select("id, entity_type, canonical_name").eq("active", true).limit(3000),
+      sb.from("rag_v3_entity_aliases").select("entity_id, alias").limit(5000),
+    ]);
+    const entities = matchEntities(products, ents ?? [], aliases ?? []).slice(0, 14);
+    const ids = entities.map((e) => e.id), name = new Map<string, string>((ents ?? []).map((e: any) => [e.id as string, String(e.canonical_name)]));
+    const hits: RagHit[] = [];
+    const search = [...new Set([...queries, ...entities.map((e) => e.canonical_name)])].slice(0, 16);
+    const [claims, relations, rules, globalRules, conflicts] = await Promise.all([
+      ids.length ? sb.from("rag_v3_claims").select("subject_entity_id, predicate, object_text, numeric_value, unit, validation_status, effective_to").in("subject_entity_id", ids).eq("active", true).limit(500) : { data: [] },
+      ids.length ? sb.from("rag_v3_relations").select("subject_entity_id, relation_type, object_entity_id, object_text").in("subject_entity_id", ids).eq("active", true).in("relation_type", ["requires", "must_not_confuse", "belongs_to"]).limit(300) : { data: [] },
+      ids.length ? sb.from("rag_v3_rules").select("entity_id, rule_type, rule_text, priority").in("entity_id", ids).eq("active", true).order("priority", { ascending: false }).limit(40) : { data: [] },
+      sb.from("rag_v3_rules").select("rule_type, rule_text").eq("scope_type", "global").eq("active", true).in("rule_type", ["block", "warn", "abstain", "require_source"]).limit(8),
+      ids.length ? sb.from("rag_v3_conflicts").select("entity_id, status, resolution_note").in("entity_id", ids).limit(40) : { data: [] },
+      ...search.map(async (query) => {
+        const { data, error } = await sb.rpc("rag_v3_exact_search", { query_text: query, match_count: 5, filter_language: "pt", min_authority: 30 });
+        if (error) { console.warn("[revenue-intel] rag", error.message); return; }
+        for (const r of data ?? []) hits.push({ title: r.title, source_type: r.source_type, text: r.chunk_text, authority: r.authority_level ?? 0, query });
+      }),
+    ]) as any[];
+    const now = Date.now();
+    return ragContext({
+      queries: search, products, entities,
+      claims: (claims.data ?? []).map((c: any): RagClaim => ({ entity: name.get(c.subject_entity_id) ?? "", predicate: String(c.predicate ?? ""), value: String(c.object_text ?? (c.numeric_value != null ? `${c.numeric_value} ${c.unit ?? ""}`.trim() : "")).slice(0, 300), status: String(c.validation_status ?? ""), expired: !!c.effective_to && Date.parse(c.effective_to) < now })).filter((c: RagClaim) => c.entity && c.value),
+      relations: (relations.data ?? []).map((r: any) => ({ entity: name.get(r.subject_entity_id) ?? "", type: r.relation_type, object: name.get(r.object_entity_id) ?? String(r.object_text ?? "") })).filter((r: any) => r.entity && r.object),
+      rules: [...(globalRules.data ?? []).map((r: any) => ({ entity: null, type: r.rule_type, text: String(r.rule_text ?? "") })), ...(rules.data ?? []).map((r: any) => ({ entity: name.get(r.entity_id) ?? null, type: r.rule_type, text: String(r.rule_text ?? "") }))],
+      conflicts: (conflicts.data ?? []).map((c: any) => ({ entity: name.get(c.entity_id) ?? "", status: String(c.status ?? ""), note: String(c.resolution_note ?? "").slice(0, 300) })).filter((c: any) => c.entity),
+      hits,
+    });
   }
 
+  /** O que o CRM já sabe do cliente: cadastro, negócio, propostas, compras e oportunidades abertas (para não duplicar). */
   async function crmContext(row: any) {
-    const out: string[] = [];
+    const out: string[] = [], open: string[] = [];
     if (row.lead_id) {
-      const { data: l } = await sb.from("lia_attendances").select("nome, cidade, uf, area_atuacao, especialidade, produto_interesse, produto_interesse_auto, equip_scanner, equip_impressora").eq("id", row.lead_id).is("merged_into", null).maybeSingle();
-      if (l) out.push(`Cliente: ${l.nome ?? "—"} · ${[l.cidade, l.uf].filter(Boolean).join("/") || "cidade não informada"} · área: ${l.area_atuacao ?? "—"} · especialidade: ${l.especialidade ?? "—"} · interesse registrado: ${l.produto_interesse ?? l.produto_interesse_auto ?? "—"} · scanner: ${l.equip_scanner ?? "—"} · impressora: ${l.equip_impressora ?? "—"}`);
+      const [{ data: l }, { data: opps }, { data: deals }] = await Promise.all([
+        sb.from("lia_attendances").select("nome, cidade, uf, area_atuacao, especialidade, produto_interesse, produto_interesse_auto, equip_scanner, equip_impressora, origem_campanha").eq("id", row.lead_id).is("merged_into", null).maybeSingle(),
+        sb.from("lead_opportunities").select("product_name, opportunity_type").eq("lead_id", row.lead_id).in("status", ["aberta", "em_andamento"]).limit(40),
+        sb.from("deals").select("id, status").eq("lead_id", row.lead_id).eq("is_deleted", false).limit(60),
+      ]);
+      if (l) out.push(`Cliente: ${l.nome ?? "—"} · ${[l.cidade, l.uf].filter(Boolean).join("/") || "cidade não informada"} · área: ${l.area_atuacao ?? "—"} · especialidade: ${l.especialidade ?? "—"} · interesse registrado: ${l.produto_interesse ?? l.produto_interesse_auto ?? "—"} · scanner: ${l.equip_scanner ?? "—"} · impressora: ${l.equip_impressora ?? "—"} · campanha: ${l.origem_campanha ?? "—"}`);
+      for (const o of opps ?? []) if (o.product_name) open.push(String(o.product_name));
+      if (open.length) out.push(`Oportunidades já abertas no CRM: ${[...new Set(open)].slice(0, 20).join("; ")}`);
+      const wonIds = (deals ?? []).filter((d: any) => /ganh|won/i.test(String(d.status ?? ""))).map((d: any) => d.id);
+      if (wonIds.length) {
+        const { data: items } = await sb.from("deal_items").select("product_name, nome_produto").in("deal_id", wonIds.slice(0, 40)).limit(200);
+        const bought = [...new Set((items ?? []).map((i: any) => String(i.product_name ?? i.nome_produto ?? "").trim()).filter(Boolean))].slice(0, 40);
+        if (bought.length) out.push(`Histórico de compras (negócios ganhos): ${bought.join("; ")}`);
+      }
     }
     if (row.deal_id) {
-      const { data: d } = await sb.from("deals").select("deal_title, pipeline_name, stage_name, status, product").eq("id", row.deal_id).maybeSingle();
-      if (d) out.push(`Negócio: ${d.deal_title ?? "—"} · ${d.pipeline_name ?? ""} / ${d.stage_name ?? ""} · situação: ${d.status ?? "—"} · produto: ${d.product ?? "—"}`);
+      const [{ data: d }, { data: props }] = await Promise.all([
+        sb.from("deals").select("deal_title, pipeline_name, stage_name, status, product, origin_name, loss_reason").eq("id", row.deal_id).maybeSingle(),
+        sb.from("crm_proposals").select("number, status, items").eq("deal_id", row.deal_id).order("created_at", { ascending: false }).limit(3),
+      ]);
+      if (d) out.push(`Negócio: ${d.deal_title ?? "—"} · ${d.pipeline_name ?? ""} / ${d.stage_name ?? ""} · situação: ${d.status ?? "—"} · produto: ${d.product ?? "—"} · origem: ${d.origin_name ?? "—"}${d.loss_reason ? ` · motivo de perda: ${d.loss_reason}` : ""}`);
+      for (const p of props ?? []) {
+        const names = (Array.isArray(p.items) ? p.items : []).map((i: any) => String(i?.name ?? i?.product ?? i?.product_name ?? i?.title ?? "").trim()).filter(Boolean).slice(0, 20);
+        if (names.length) out.push(`Proposta ${p.number ?? ""} (${p.status ?? "—"}): ${names.join("; ")}`);
+      }
     }
-    return out.join("\n");
+    return { text: out.join("\n"), open };
   }
 
   async function analyze(ctx: Ctx, raw: unknown) {
     admin(ctx);
-    const { id } = parse(IdIn, raw);
+    const { id, batch } = parse(AnalyzeIn, raw);
     const row = await loadRow(ctx, id);
+    if (String(row.transcript).length < RI_FRAGMENT_CHARS) throw new HttpError("Este texto é um trecho curto (menos de 3 mil caracteres), não uma reunião completa. Trechos não são analisados.", 422);
+    const { data: gateRows } = await sb.from("crm_ri_meetings").select("engine_version, status, review_status, eligible, team_member_id").limit(5000);
+    const gate = qualityGate(gateRows ?? []);
+    if (batch && !gate.liberado) throw new HttpError("O processamento em lote só é liberado depois de aprovar 5 reuniões comerciais (de pelo menos 2 vendedores) e 1 não comercial.", 409);
+    const reanalysis = row.status === "analisada" && row.engine_version >= RI_ENGINE_VERSION && row.review_status === "pendente";
+    if (!gate.pode_analisar && !reanalysis) throw new HttpError("Há muitas análises aguardando revisão. Aprove ou reprove as já feitas antes de analisar mais.", 409);
     // Trava: só uma análise por reunião de cada vez (uma análise presa há mais de 10 min pode ser refeita).
     const stale = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: claimed } = await sb.from("crm_ri_meetings").update({ status: "analisando", error: null }).eq("id", id).or(`status.neq.analisando,updated_at.lt."${stale}"`).select("id");
     if (!claimed?.length) throw new HttpError("Esta reunião já está sendo analisada.", 409);
     try {
       const transcript = String(row.transcript).slice(0, RI_MODEL_CHARS);
-      const topics = await ask(RI_TOPICS_PROMPT, transcript, "ri_topics", RI_TOPICS_SCHEMA);
-      const queries = (Array.isArray(topics?.consultas) ? topics.consultas : []).map((q: unknown) => String(q).trim()).filter((q: string) => q.length >= 3);
-      const rag = await consultRag(queries);
-      const cliente = row.client_name || String(topics?.cliente_nome ?? ""), vendedor = row.seller_name || String(topics?.vendedor_nome ?? "");
-      const analysis = normalizeAnalysis(await ask(analysisPrompt({ cliente, vendedor, rag: rag.text, contexto: await crmContext(row) }), transcript, "ri_analysis", RI_ANALYSIS_SCHEMA));
+      const triage = await ask(RI_TRIAGE_PROMPT, transcript, "ri_triage", RI_TRIAGE_SCHEMA);
+      const clean = (v: unknown, max: number) => (Array.isArray(v) ? v : []).map((q: unknown) => String(q).trim()).filter((q: string) => q.length >= 3).slice(0, max);
+      const queries = clean(triage?.consultas, 10), products = clean(triage?.produtos_citados, 20);
+      const cliente = row.client_name || String(triage?.cliente_nome ?? ""), vendedor = row.seller_name || String(triage?.vendedor_nome ?? "");
+      let analysis, audit: unknown = null;
+      const probe = buildAnalysis(triage, null, null, transcript);
+      if (probe.elegivel) {
+        const [rag, crm] = await Promise.all([consultRag(queries, products), crmContext(row)]);
+        const pc = { cliente, vendedor, tipo: RI_LABELS.tipo[probe.tipo], contexto: crm.text, rag: "" };
+        // A base técnica só entra na avaliação técnica e de portfólio; a leitura do cliente usa só a reunião e o CRM.
+        const [a, b] = await Promise.all([ask(buyerPrompt(pc), transcript, "ri_buyer", RI_BUYER_SCHEMA), ask(sellerPrompt({ ...pc, rag: rag.text }), transcript, "ri_seller", RI_SELLER_SCHEMA)]);
+        analysis = buildAnalysis({ ...triage, cliente_nome: cliente || triage?.cliente_nome, vendedor_nome: vendedor || triage?.vendedor_nome }, a, b, transcript, { openOpportunities: crm.open });
+        audit = rag.audit;
+      } else analysis = probe;
+      const history = [...(Array.isArray(row.analysis_history) ? row.analysis_history : []), ...(row.analysis ? [{ versao: row.engine_version ?? 1, model: row.model, analyzed_at: row.analyzed_at, lead_score: row.lead_score, seller_score: row.seller_score, review_status: row.review_status, analysis: row.analysis, rag_sources: row.rag_sources }] : [])].slice(-5);
       const patch: Record<string, unknown> = {
-        status: "analisada", analysis, lead_score: analysis.lead.score, seller_score: analysis.vendedor.score, interest: analysis.lead.temperatura,
-        rag_sources: { consultas: queries, fontes: rag.sources }, model: RI_MODEL, analyzed_at: new Date().toISOString(), error: null,
+        status: "analisada", analysis, analysis_history: history, engine_version: RI_ENGINE_VERSION, meeting_type: analysis.tipo, eligible: analysis.elegivel,
+        lead_score: analysis.lead?.score ?? null, seller_score: analysis.vendedor?.score ?? null, qualification_coverage: analysis.lead?.cobertura ?? null, interest: analysis.lead?.classificacao ?? null,
+        rag_sources: audit, model: RI_MODEL, analyzed_at: new Date().toISOString(), error: null, review_status: "pendente", review_note: null, reviewed_by: null, reviewed_at: null,
         client_name: row.client_name || analysis.cliente_nome || null,
       };
       if (!row.team_member_id) {
@@ -261,11 +345,13 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
       }
       const { data: saved, error } = await sb.from("crm_ri_meetings").update(patch).eq("id", id).select(LIST_COLS).single();
       if (error) throw new Error(error.message);
-      if (row.deal_id && row.link_status === "confirmado") {
+      // Alimenta a linha do tempo do negócio a cada versão da análise (o histórico do CRM continua sendo o lugar da ficha).
+      if (row.deal_id && row.link_status === "confirmado" && analysis.elegivel && analysis.lead) {
         const { data: deal } = await sb.from("deals").select("id, piperun_deal_id, lead_id, deal_title").eq("id", row.deal_id).maybeSingle();
-        if (deal) await logTimeline(deal, "crm_ri_analysis", id, { title: row.title, lead_score: analysis.lead.score, temperatura: analysis.lead.temperatura, seller_score: analysis.vendedor.score, resumo: analysis.resumo.slice(0, 600), proximo_passo: analysis.proximo_passo, ri_meeting_id: id }, ctx);
+        if (deal) await logTimeline(deal, "crm_ri_analysis", `${id}:v${history.length + 1}`, { title: row.title, versao: history.length + 1, motor: RI_ENGINE_VERSION, classificacao: analysis.lead.classificacao, lead_score: analysis.lead.score, cobertura: analysis.lead.cobertura, temperatura: analysis.lead.classificacao, seller_score: analysis.vendedor?.score ?? null, resumo: analysis.resumo.slice(0, 600), proximo_passo: analysis.acoes?.proximo_passo ?? "", ri_meeting_id: id }, ctx);
       }
-      return { meeting: saved, rag_sources: rag.sources.length };
+      const r = audit as ReturnType<typeof ragContext>["audit"] | null;
+      return { meeting: saved, tipo: analysis.tipo, elegivel: analysis.elegivel, rag: r ? { entidades: r.entidades.length, fatos: r.fatos, fontes: r.fontes.length } : null, evidencias: analysis.evidencias };
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha na análise.";
       await sb.from("crm_ri_meetings").update({ status: "erro", error: msg.slice(0, 500) }).eq("id", id);
@@ -274,7 +360,7 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   }
 
   return {
-    ri_overview: (ctx: Ctx) => overview(ctx), ri_list: list, ri_get: get, ri_import: importOne, ri_import_existing: (ctx: Ctx) => importExisting(ctx),
-    ri_lead_search: leadSearch, ri_link: link, ri_analyze: analyze,
+    ri_overview: overview, ri_get: get, ri_import: importOne, ri_import_existing: (ctx: Ctx) => importExisting(ctx),
+    ri_lead_search: leadSearch, ri_link: link, ri_analyze: analyze, ri_review: review,
   } as Record<string, (ctx: any, data: unknown) => Promise<unknown>>;
 }

@@ -28,7 +28,11 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
   const preview = text(d.preview_texto);
 
   switch (t) {
-    case "crm_ri_analysis": return out(`🧠 Revenue Intelligence — score do cliente ${d.lead_score ?? "—"}`, text(d.resumo) || text(d.title), ["CRM", "Reunião"], { Reunião: text(d.title), "Score do cliente": d.lead_score != null ? String(d.lead_score) : "", Temperatura: text(d.temperatura), "Score do vendedor": d.seller_score != null ? String(d.seller_score) : "", "Próximo passo": text(d.proximo_passo) });
+    case "crm_ri_analysis": {
+      // Motor atual grava a classificação (com "incompleta" quando faltou informação); eventos antigos só têm o score.
+      const cls = ({ quente: "cliente quente", morno: "cliente morno", frio: "cliente frio", incompleta: "qualificação incompleta" } as Record<string, string>)[text(d.classificacao)] ?? `score do cliente ${d.lead_score ?? "—"}`;
+      return out(`🧠 Revenue Intelligence — ${cls}`, text(d.resumo) || text(d.title), ["CRM", "Reunião"], { Reunião: text(d.title), Qualificação: d.lead_score != null ? String(d.lead_score) : "", "Informação conhecida": d.cobertura != null ? `${d.cobertura}%` : "", "Nota do vendedor": d.seller_score != null ? String(d.seller_score) : "", "Próximo passo": text(d.proximo_passo), Versão: d.versao != null ? String(d.versao) : "" });
+    }
     case "crm_note_added": {
       const body = text(d.transcricao) || text(d.note);
       return out(d.voice ? "🎙️ Nota por voz" : "🗒️ Nota adicionada", body, ["CRM", "Nota"], { [d.voice ? "Transcrição" : "Nota"]: body });

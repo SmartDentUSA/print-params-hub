@@ -28,7 +28,7 @@ export function CrmHome() {
   const select = (id: string) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (id === "funil") n.delete("crm_tab"); else n.set("crm_tab", id);
-    n.delete("crm_deal"); n.delete("crm_dash"); n.delete("crm_agent"); n.delete("crm_agent_tab"); n.delete("crm_ri"); n.delete("crm_ri_meeting");
+    n.delete("crm_deal"); n.delete("crm_dash"); n.delete("crm_agent"); n.delete("crm_agent_tab"); n.delete("crm_ri"); n.delete("crm_ri_meeting"); n.delete("crm_ri_admin"); ["ri_from", "ri_to", "ri_seller", "ri_cat", "ri_prod", "ri_res"].forEach((k) => n.delete(k));
     return n;
   }, { replace: true });
 
