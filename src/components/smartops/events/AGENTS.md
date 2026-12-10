@@ -1,0 +1,1 @@
+- Internal editor indicators reuse event audience selections and unique types/products from scheduled sessions through `eventInternalIndicators`; never expose these internal bindings on public booking pages.

@@ -1102,6 +1102,8 @@ export function SmartOpsEvents() {
 
               <EventSpeakersFields
                 speakers={(editing.speakers as EventSpeaker[]) || []}
+                audienceAreas={editing.audience_areas || []}
+                audienceSpecialties={editing.audience_specialties || []}
                 rules={normalizeSpeakerRules(editing.speaker_rules)}
                 partnerBrands={(editing.partner_brands as EventPartnerBrand[]) || []}
                 instagramHandle={editing.instagram_handle}

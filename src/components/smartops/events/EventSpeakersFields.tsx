@@ -7,6 +7,7 @@ import { Plus, X, Trash2 } from "lucide-react";
 import CoverImageUpload from "@/components/smartops/CoverImageUpload";
 import PersonPicker from "@/components/smartops/PersonPicker";
 import EventProductPicker from "@/components/smartops/events/EventProductPicker";
+import EventInternalIndicators from "@/components/smartops/events/EventInternalIndicators";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   FIXED_DURATION_OPTIONS,
@@ -63,12 +64,16 @@ export default function EventSpeakersFields({
   rules,
   partnerBrands,
   instagramHandle,
+  audienceAreas = [],
+  audienceSpecialties = [],
   onChange,
 }: {
   speakers: EventSpeaker[];
   rules: SpeakerRules;
   partnerBrands: EventPartnerBrand[];
   instagramHandle?: string | null;
+  audienceAreas?: string[];
+  audienceSpecialties?: string[];
   onChange: (patch: {
     speakers?: EventSpeaker[];
     speaker_rules?: SpeakerRules;
@@ -89,6 +94,7 @@ export default function EventSpeakersFields({
 
   return (
     <div className="space-y-4 border rounded-md p-3">
+      <EventInternalIndicators speakers={list} areas={audienceAreas} specialties={audienceSpecialties} />
       <div>
         <Label className="text-sm font-semibold">Instagram do evento</Label>
         <Input
