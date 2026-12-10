@@ -22,6 +22,7 @@ import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonom
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { DEFAULT_GAP_MINUTES, minutesLabel, normalizeSpeakerRules, talkStartTimes } from "@/lib/eventSpeakerRules";
+import { eventSpeakerSummary } from "@/lib/eventSpeakerSummary";
 import {
   CalendarDays,
   Check,
@@ -32,6 +33,8 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Users,
+  Mic,
 } from "lucide-react";
 
 type Session = { date?: string; start_time?: string; end_time?: string; theme?: string };
@@ -255,6 +258,11 @@ export default function EventSpeakerBooking() {
   }, [eventId]);
 
   const SLOTS = useMemo(() => buildSlots(event?.start_time, event?.end_time), [event?.start_time, event?.end_time]);
+  const summary = useMemo(() => {
+    const start = hourOf(event?.start_time, SLOT_START_HOUR);
+    const end = Math.max(start + 1, hourOf(event?.end_time, SLOT_END_HOUR));
+    return eventSpeakerSummary(days, start * 60, end * 60, rules, speakers);
+  }, [days, event?.start_time, event?.end_time, rules, speakers]);
 
   const person = useMemo(() => professionals.find((p) => p.id === personId) ?? null, [professionals, personId]);
 
@@ -652,6 +660,34 @@ export default function EventSpeakerBooking() {
             )}
           </CardContent>
         </Card>
+
+        <section aria-label="Resumo das palestras" className="space-y-3 border-y py-4">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
+            {[
+              { label: "Total de palestras disponíveis", value: summary.totalTalks, icon: Mic },
+              { label: "Horas totais de palestras", value: minutesLabel(summary.totalMinutes), icon: Clock },
+              { label: "Profissionais com palestras", value: summary.professionals, icon: Users },
+              { label: "Horários disponíveis", value: summary.availableCount, icon: CalendarDays },
+            ].map(({ label, value, icon: Icon }) => (
+              <div key={label} className="min-w-0">
+                <dt className="flex items-start gap-1.5 text-xs text-muted-foreground"><Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />{label}</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-muted-foreground">Capacidade de todos os dias, sem os intervalos · {summary.totalTalks - summary.availableCount} horários ocupados ou bloqueados</p>
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium text-primary">Ver horários disponíveis por dia</summary>
+            <div className="mt-3 space-y-2">
+              {summary.available.map(({ date, times }) => (
+                <div key={date} className="flex flex-wrap gap-x-3 gap-y-1">
+                  <span className="font-semibold">{date.split("-").reverse().join("/")}</span>
+                  <span className="text-muted-foreground">{times.length ? times.join(" · ") : "Nenhum horário disponível"}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        </section>
 
         {/* Calendário de demonstrações */}
         <div>
