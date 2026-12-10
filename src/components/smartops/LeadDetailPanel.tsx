@@ -12,6 +12,7 @@ import LeadFieldsInventory from "./LeadFieldsInventory";
 import { useCaptureEvents } from "@/hooks/useCaptureEvents";
 import { resolveCaptureEventName } from "@/lib/lead-event-name";
 import { crmTimelineEntry, isCrmTouch } from "@/lib/crm/leadTimelineEvent";
+import { nativeDetailedProposals } from "@/lib/crm/detailedProposals";
 
 // ─── Constants ───
 const API_BASE = "https://okeogjgqijbfkudfjadz.supabase.co/functions/v1";
@@ -1275,6 +1276,14 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
         status: "aberta",
       });
     });
+  }
+
+  // CRM-native proposals are timeline snapshots, not PipeRun history; include them independently.
+  const shownProposals = new Set(flatProposals.map((p) => String(p.sigla)));
+  for (const proposal of nativeDetailedProposals(detail.activity_log ?? [], formatBRLFull)) {
+    if (shownProposals.has(proposal.sigla)) continue;
+    flatProposals.push(proposal);
+    shownProposals.add(proposal.sigla);
   }
 
   // ── Product Mix Intelligence (CRM won deals + E-commerce approved) ──

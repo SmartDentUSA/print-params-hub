@@ -46,3 +46,5 @@
 - A CRM proposal writes two timeline rows: `crm_proposal` in the PipeRun proposal shape with the items (`proposalTimelineRow`, `fonte: "crm_nativo"`, real creation date) so briefing/analysis read both sources alike, and the `crm_proposal_created` notice; client actions log `crm_proposal_opened/accepted/change_requested/refused`.
 
 - Proposal revisions reuse the proposal editor and ownership-checked save action, conditionally update the existing document, rotate the public token and reset response/PDF tracking; old timeline snapshots stay immutable and accepted/cancelled documents cannot be edited. Public writes must match the token read so an old version never accepts a revision.
+
+- LeadDetailPanel's detailed proposal table combines PipeRun history with native `crm_proposal` timeline snapshots through `nativeDetailedProposals`; latest revision per proposal ID wins, so CRM-generated proposals appear without changing PipeRun snapshots, deal revenue or data access.
