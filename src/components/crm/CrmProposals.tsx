@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { paymentSection } from "@/lib/crm/paymentSection";
 import { supabase } from "@/integrations/supabase/client";
 import {
   CRM_FILES_BUCKET, crmCall, ENTITY_LABEL, paymentTermsLines, PROPOSAL_STATUS_LABEL, type ContractEntity, type CrmDealDetail, type CrmFile,
@@ -66,6 +68,10 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
   const [freightType, setFreightType] = useState(proposalEdit?.freight_type ?? editing?.freight_type ?? "");
   const [ps, setPs] = useState(() => (proposalEdit ? { ...psOf(proposalEdit), method: proposalEdit.payment_terms?.ps?.method ?? proposalEdit.payment_method ?? "", installments: str(proposalEdit.payment_terms?.ps?.installments ?? proposalEdit.installments) } : editing ? psOf(editing) : { ...EMPTY_PS }));
   const [mrr, setMrr] = useState(() => (proposalEdit ? mrrOf(proposalEdit) : editing ? mrrOf(editing) : { ...EMPTY_MRR }));
+  const [psEnabled, setPsEnabled] = useState(() => proposalEdit || editing ? Object.values(ps).some((v) => v !== "") : true);
+  const [mrrEnabled, setMrrEnabled] = useState(() => proposalEdit || editing ? Object.values(mrr).some((v) => v !== "") : true);
+  const activePs = paymentSection(psEnabled, ps, EMPTY_PS);
+  const activeMrr = paymentSection(mrrEnabled, mrr, EMPTY_MRR);
   const [carrier, setCarrier] = useState(proposalEdit?.payment_terms?.carrier ?? editing?.payment_terms?.carrier ?? "");
   const [tplName, setTplName] = useState(editing?.name ?? "");
   const [tplDescription, setTplDescription] = useState(editing?.description ?? "");
@@ -80,6 +86,8 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
     if (!t) return;
     setLines(templateLines(t.items, catalog.data?.products ?? []));
     setPs(psOf(t)); setMrr(mrrOf(t)); setCarrier(t.payment_terms?.carrier ?? "");
+    setPsEnabled(Object.values(psOf(t)).some((v) => v !== ""));
+    setMrrEnabled(Object.values(mrrOf(t)).some((v) => v !== ""));
     setFreight(t.freight_value ? String(t.freight_value) : ""); setFreightType(t.freight_type ?? "");
     if (t.valid_days) setValidUntil(validUntilFromDays(t.valid_days));
     setNotes(t.notes ?? ""); setIntro(t.intro_text ?? ""); setTermsText(t.terms_text ?? "");
@@ -149,7 +157,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
 
   const freightValue = money(Number(freight.replace(",", ".")) || 0);
   const itemsTotal = money(lines.reduce((a, l) => a + l.quantity * money(l.unit_price), 0));
-  const psDiscount = numOrNull(ps.discount_pct) ?? 0;
+  const psDiscount = numOrNull(activePs.discount_pct) ?? 0;
   const subtotal = money(itemsTotal - money(itemsTotal * psDiscount / 100));
   const listTotal = money(lines.reduce((a, l) => a + l.quantity * Math.max(l.list_price, l.table_price), 0));
   const total = money(subtotal + freightValue);
@@ -159,8 +167,8 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
       const r = await crmCall<{ proposal: CrmProposal; seller: CrmSeller }>("proposal_save", {
         deal_id: dealId, proposal_id: proposalEdit?.id, expected_updated_at: proposalEdit?.updated_at, contract_entity: entity,
         items: lines.map((l) => ({ name: l.name, sku: l.sku, group: l.group, quantity: l.quantity, unit_price: money(l.unit_price), list_price: Math.max(l.list_price, money(l.table_price)) })),
-        freight_value: freightValue, freight_type: freightType || null, payment_method: ps.method || null,
-        installments: numOrNull(ps.installments), valid_until: validity || null, notes: notes || null,
+        freight_value: freightValue, freight_type: freightType || null, payment_method: activePs.method || null,
+        installments: numOrNull(activePs.installments), valid_until: validity || null, notes: notes || null,
         payment_terms: paymentTerms(),
         price_table_id: proposalEdit?.price_table_id ?? catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
         intro_text: intro || null, terms_text: termsText || null, template_name: appliedTemplate,
@@ -176,9 +184,9 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
     onError: (e: Error) => toast.error(e.message),
   });
   const paymentTerms = () => ({
-    ps: { method: ps.method || null, entry_date: ps.entry_date || null, entry_pct: numOrNull(ps.entry_pct), discount_pct: numOrNull(ps.discount_pct), installments: numOrNull(ps.installments),
-      first_term_days: numOrNull(ps.first_term_days), interval_days: numOrNull(ps.interval_days), due_day: numOrNull(ps.due_day) },
-    mrr: { method: mrr.method || null, first_date: mrr.first_date || null, due_day: numOrNull(mrr.due_day), comment: mrr.comment || null },
+    ps: { method: activePs.method || null, entry_date: activePs.entry_date || null, entry_pct: numOrNull(activePs.entry_pct), discount_pct: numOrNull(activePs.discount_pct), installments: numOrNull(activePs.installments),
+      first_term_days: numOrNull(activePs.first_term_days), interval_days: numOrNull(activePs.interval_days), due_day: numOrNull(activePs.due_day) },
+    mrr: { method: activeMrr.method || null, first_date: activeMrr.first_date || null, due_day: numOrNull(activeMrr.due_day), comment: activeMrr.comment || null },
     carrier: carrier || null,
   });
   const saveTemplate = useMutation({
@@ -192,10 +200,10 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
     onError: (e: Error) => toast.error(e.message),
   });
   const busy = create.isPending || saveTemplate.isPending;
-  const termsInvalid = [ps.entry_pct, ps.discount_pct].some((v) => v !== "" && !(Number(v) >= 0 && Number(v) <= 100))
-    || [ps.due_day, mrr.due_day].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 31))
-    || (ps.installments !== "" && !(Number.isInteger(Number(ps.installments)) && Number(ps.installments) >= 1 && Number(ps.installments) <= 60))
-    || [ps.first_term_days, ps.interval_days].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365));
+  const termsInvalid = [activePs.entry_pct, activePs.discount_pct].some((v) => v !== "" && !(Number(v) >= 0 && Number(v) <= 100))
+    || [activePs.due_day, activeMrr.due_day].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 31))
+    || (activePs.installments !== "" && !(Number.isInteger(Number(activePs.installments)) && Number(activePs.installments) >= 1 && Number(activePs.installments) <= 60))
+    || [activePs.first_term_days, activePs.interval_days].some((v) => v !== "" && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365));
   const linesInvalid = lines.some((l) => !(l.quantity > 0) || !(l.table_price >= 0) || !(l.discount_pct >= 0 && l.discount_pct <= 100));
   const invalid = isTemplate
     ? termsInvalid || linesInvalid || !tplName.trim() || (validDays !== "" && !(Number.isInteger(Number(validDays)) && Number(validDays) >= 1 && Number(validDays) <= 365))
@@ -374,8 +382,8 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
 
             <div className="grid gap-3 sm:grid-cols-2">
               <fieldset className="rounded-lg border p-3 sm:col-span-2">
-                <legend className="px-1 text-sm font-semibold">Forma de pagamento de P&amp;S</legend>
-                <div className="grid gap-3 sm:grid-cols-4">
+                <legend className="px-1 text-sm font-semibold"><span className="inline-flex items-center gap-3"><Label htmlFor="crm-ps-enabled">Forma de pagamento de P&amp;S</Label><Switch id="crm-ps-enabled" checked={psEnabled} onCheckedChange={setPsEnabled} disabled={busy} /><span className="text-xs font-normal text-muted-foreground">{psEnabled ? "Ligado" : "Desligado"}</span></span></legend>
+                {psEnabled && <div className="grid gap-3 sm:grid-cols-4">
                   <div className="sm:col-span-2">
                     <Label htmlFor="crm-ps-method">Forma de pagamento</Label>
                     <Select value={ps.method || undefined} onValueChange={pickPs}>
@@ -391,11 +399,11 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
                   <div><Label htmlFor="crm-ps-interval">Intervalo entre as parcelas (dias)</Label><Input id="crm-ps-interval" type="number" min={0} max={365} value={ps.interval_days} onChange={(e) => setPs((v) => ({ ...v, interval_days: e.target.value }))} /></div>
                   <div><Label htmlFor="crm-ps-due">Dia de vencimento</Label><Input id="crm-ps-due" type="number" min={1} max={31} value={ps.due_day} onChange={(e) => setPs((v) => ({ ...v, due_day: e.target.value }))} /></div>
                   <div className="flex items-end justify-end sm:col-span-3"><Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPs({ ...EMPTY_PS })}>Limpar pagamento de P&amp;S</Button></div>
-                </div>
+                </div>}
               </fieldset>
               <fieldset className="rounded-lg border p-3 sm:col-span-2">
-                <legend className="px-1 text-sm font-semibold">Forma de pagamento de MRR</legend>
-                <div className="grid gap-3 sm:grid-cols-4">
+                <legend className="px-1 text-sm font-semibold"><span className="inline-flex items-center gap-3"><Label htmlFor="crm-mrr-enabled">Forma de pagamento de MRR</Label><Switch id="crm-mrr-enabled" checked={mrrEnabled} onCheckedChange={setMrrEnabled} disabled={busy} /><span className="text-xs font-normal text-muted-foreground">{mrrEnabled ? "Ligado" : "Desligado"}</span></span></legend>
+                {mrrEnabled && <div className="grid gap-3 sm:grid-cols-4">
                   <div className="sm:col-span-2">
                     <Label htmlFor="crm-mrr-method">Forma de pagamento</Label>
                     <Select value={mrr.method || undefined} onValueChange={(v) => setMrr((m) => ({ ...m, method: v }))}>
@@ -407,7 +415,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
                   <div><Label htmlFor="crm-mrr-due">Dia de vencimento</Label><Input id="crm-mrr-due" type="number" min={1} max={31} value={mrr.due_day} onChange={(e) => setMrr((m) => ({ ...m, due_day: e.target.value }))} /></div>
                   <div className="sm:col-span-4"><Label htmlFor="crm-mrr-comment">Comentário da forma de pagamento MRR</Label><Textarea id="crm-mrr-comment" rows={2} maxLength={1000} value={mrr.comment} onChange={(e) => setMrr((m) => ({ ...m, comment: e.target.value }))} /></div>
                   <div className="flex justify-end sm:col-span-4"><Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setMrr({ ...EMPTY_MRR })}>Limpar pagamento de MRR</Button></div>
-                </div>
+                </div>}
               </fieldset>
               <div className="sm:col-span-2">
                 <div className="flex items-center justify-between"><Label htmlFor="crm-prop-carrier">Transportadora</Label>{carrier && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setCarrier("")}>Limpar transportadora</button>}</div>
