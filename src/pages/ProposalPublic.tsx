@@ -47,11 +47,12 @@ const DIALOG: Record<Decision, { title: string; text: string; confirm: string }>
   recusar: { title: "Recusar a proposta", text: "Se quiser, conte o motivo. Isso ajuda o seu consultor a entender o que faltou.", confirm: "Confirmar recusa" },
 };
 
-/** Página do cliente: lê a proposta e aceita, pede alteração ou recusa. `?preview=1` é a visão do vendedor e não conta como abertura. */
+/** Preview allows inspecting decisions but never submits a customer response. */
 export default function ProposalPublic() {
   const { token = "" } = useParams();
   const [params] = useSearchParams();
   const preview = params.get("preview") === "1";
+  const clientUrl = `/proposta/${encodeURIComponent(token)}`;
   const qc = useQueryClient();
   const key = ["proposal-public", token, preview];
   const q = useQuery({ queryKey: key, retry: false, refetchOnWindowFocus: true, staleTime: 0, refetchInterval: 15000, queryFn: () => call({ action: "view", token, preview, refresh: true }) });
@@ -89,7 +90,7 @@ export default function ProposalPublic() {
   return (
     <div className="proposal-public min-h-screen bg-background font-brand-body text-foreground">
       <main className="mx-auto max-w-[826px] space-y-4 px-3 py-6 sm:px-4">
-        {preview && <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">Pré-visualização do vendedor: esta abertura não é registrada e os botões de resposta ficam desligados.</p>}
+        {preview && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground"><p>Prévia do vendedor · nenhuma abertura ou resposta será registrada aqui.</p><Button variant="outline" asChild><a href={clientUrl} target="_blank" rel="noopener noreferrer">Abrir link do cliente</a></Button></div>}
         {q.isLoading && <div className="flex items-center justify-center gap-2 py-24 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Abrindo a proposta…</div>}
         {q.isError && <div role="alert" className="rounded-2xl border bg-card p-8 text-center"><p className="font-brand-heading text-lg font-semibold">Não foi possível abrir a proposta</p><p className="mt-2 text-sm text-muted-foreground">{(q.error as Error).message}</p></div>}
 
@@ -113,9 +114,9 @@ export default function ProposalPublic() {
                 <h2 className="font-brand-heading text-base font-semibold">O que você decide?</h2>
                 {p.expired && <p className="mt-1 text-sm text-muted-foreground">A validade terminou: você pode pedir uma alteração para receber uma proposta atualizada.</p>}
                 <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                  <Button size="lg" disabled={preview || p.expired} onClick={() => open("aceitar")}><CheckCircle2 className="h-4 w-4" /> Aceitar proposta</Button>
-                  <Button size="lg" variant="outline" disabled={preview} onClick={() => open("alterar")}><PencilLine className="h-4 w-4" /> Solicitar alteração</Button>
-                  <Button size="lg" variant="outline" disabled={preview} onClick={() => open("recusar")}><XCircle className="h-4 w-4" /> Recusar</Button>
+                  <Button size="lg" disabled={p.expired} onClick={() => open("aceitar")}><CheckCircle2 className="h-4 w-4" /> Aceitar proposta</Button>
+                  <Button size="lg" variant="outline" onClick={() => open("alterar")}><PencilLine className="h-4 w-4" /> Solicitar alteração</Button>
+                  <Button size="lg" variant="outline" onClick={() => open("recusar")}><XCircle className="h-4 w-4" /> Recusar</Button>
                 </div>
               </section>
             )}
@@ -138,6 +139,7 @@ export default function ProposalPublic() {
                 <DialogTitle className="font-brand-heading">{DIALOG[decision].title}</DialogTitle>
                 <DialogDescription>{DIALOG[decision].text}</DialogDescription>
               </DialogHeader>
+              {preview && <p className="text-sm text-muted-foreground">Esta é a prévia. A resposta deve ser confirmada pelo cliente no link público.</p>}
               <div className="space-y-3">
                 {decision === "aceitar" && (
                   <>
@@ -158,9 +160,9 @@ export default function ProposalPublic() {
               </div>
               <DialogFooter>
                 <Button variant="outline" disabled={respond.isPending} onClick={() => setDecision(null)}>Voltar</Button>
-                <Button disabled={invalid || respond.isPending} onClick={() => respond.mutate(decision)}>
+                {preview ? <Button asChild><a href={clientUrl} target="_blank" rel="noopener noreferrer">Abrir link do cliente</a></Button> : <Button disabled={invalid || respond.isPending} onClick={() => respond.mutate(decision)}>
                   {respond.isPending && <Loader2 className="h-4 w-4 animate-spin" />} {DIALOG[decision].confirm}
-                </Button>
+                </Button>}
               </DialogFooter>
             </>
           )}

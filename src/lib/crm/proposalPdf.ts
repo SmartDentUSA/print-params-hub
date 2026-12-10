@@ -1,6 +1,6 @@
 import type { CrmProposal, CrmSeller } from "./api";
 import { ENTITY_LABEL, paymentTermsLines } from "./api";
-import { formatBRL, formatDate, formatDay, formatDocument } from "./format";
+import { formatBRL, formatDate, formatDay, formatDocument, formatItemDiscount } from "./format";
 
 export const proposalFileName = (p: Pick<CrmProposal, "number">) => `Proposta-${p.number}.pdf`;
 
@@ -82,10 +82,10 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
   let lastGroup: string | null = null;
   for (const it of p.items) {
     if (it.group && it.group !== lastGroup) {
-      body.push([{ content: it.group, colSpan: 6, styles: { fillColor: [235, 237, 242], fontStyle: "bold", textColor: [54, 62, 86] } }]);
+      body.push([{ content: it.group, colSpan: 7, styles: { fillColor: [235, 237, 242], fontStyle: "bold", textColor: [54, 62, 86] } }]);
     }
     lastGroup = it.group ?? null;
-    body.push([it.name, it.sku ?? "", String(it.quantity), it.list_price > it.unit_price ? formatBRL(it.list_price) : "—", formatBRL(it.unit_price), formatBRL(it.total)]);
+    body.push([it.name, it.sku ?? "", String(it.quantity), it.list_price > it.unit_price ? formatBRL(it.list_price) : "—", formatItemDiscount(it.list_price, it.unit_price), formatBRL(it.unit_price), formatBRL(it.total)]);
   }
   // Texto de apresentação (vem do template): entre os dados do cliente e a tabela de itens.
   let tableY = boxY + boxH + 14;
@@ -98,11 +98,11 @@ export async function buildProposalPdf(p: CrmProposal, seller?: CrmSeller | null
   autoTable(doc, {
     startY: tableY,
     margin: { top: 142, bottom: pageH - bottomLimit, left, right },
-    head: [["Produto", "SKU", "Qtd", "Preço de tabela", "Preço unitário", "Total"]],
+    head: [["Produto", "SKU", "Qtd", "Preço de tabela", "% Desconto", "Preço unitário", "Total"]],
     body,
     styles: { fontSize: 8.5, cellPadding: 5, overflow: "linebreak", lineColor: [220, 220, 220], lineWidth: 0.3, valign: "middle", textColor: [35, 35, 35] },
     headStyles: { fillColor: [54, 62, 86], textColor: 255, fontSize: 8, fontStyle: "bold" },
-    columnStyles: { 1: { cellWidth: 52 }, 2: { cellWidth: 34, halign: "center" }, 3: { cellWidth: 78, halign: "right" }, 4: { cellWidth: 78, halign: "right" }, 5: { cellWidth: 82, halign: "right" } },
+    columnStyles: { 1: { cellWidth: 44 }, 2: { cellWidth: 28, halign: "center" }, 3: { cellWidth: 72, halign: "right" }, 4: { cellWidth: 48, halign: "right" }, 5: { cellWidth: 72, halign: "right" }, 6: { cellWidth: 72, halign: "right" } },
     theme: "grid",
     willDrawPage: chrome,
   });

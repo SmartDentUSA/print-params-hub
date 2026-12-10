@@ -1,7 +1,7 @@
 import letterhead from "@/assets/proposal-bg.png.asset.json";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { paymentTermsLines, type CrmPaymentTerms } from "@/lib/crm/api";
-import { formatBRL, formatDay } from "@/lib/crm/format";
+import { formatBRL, formatDay, formatItemDiscount } from "@/lib/crm/format";
 
 type DocumentProposal = {
   number: string; created_at: string; valid_until: string | null; client_name: string | null; entity: "pf" | "pj";
@@ -34,8 +34,8 @@ export function ProposalDocument({ proposal: p }: { proposal: DocumentProposal }
         {p.intro_text && <p className="mt-5 whitespace-pre-line leading-relaxed">{p.intro_text}</p>}
         <div className="proposal-table-scroll" tabIndex={0} role="region" aria-label="Itens da proposta">
           <table className="proposal-document-table">
-            <thead><tr>{["Produto", "SKU", "Qtd", "Preço de tabela", "Preço unitário", "Total"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-            <tbody>{p.items.map((i, index) => <tr key={index}><td>{i.name}</td><td>{i.sku ?? ""}</td><td>{i.quantity}</td><td>{i.list_price > i.unit_price ? formatBRL(i.list_price) : "—"}</td><td>{formatBRL(i.unit_price)}</td><td>{formatBRL(i.total)}</td></tr>)}</tbody>
+            <thead><tr>{["Produto", "SKU", "Qtd", "Preço de tabela", "% Desconto", "Preço unitário", "Total"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>{p.items.map((i, index) => <tr key={index}><td>{i.name}</td><td>{i.sku ?? ""}</td><td>{i.quantity}</td><td>{i.list_price > i.unit_price ? formatBRL(i.list_price) : "—"}</td><td>{formatItemDiscount(i.list_price, i.unit_price)}</td><td>{formatBRL(i.unit_price)}</td><td>{formatBRL(i.total)}</td></tr>)}</tbody>
           </table>
         </div>
         <dl className="proposal-document-totals">{totals.map(([label, value, strong]) => <div key={label} className={strong ? "font-bold" : undefined}><dt>{label}</dt><dd>{value < 0 ? `- ${formatBRL(-value)}` : formatBRL(value)}</dd></div>)}</dl>

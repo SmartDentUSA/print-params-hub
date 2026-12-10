@@ -48,6 +48,15 @@ export function discountedPrice(tablePrice: number, discountPct: number): number
   return Math.round((Number(tablePrice) || 0) * (100 - pct)) / 100;
 }
 
+/** Desconto do item salvo; não inclui o desconto adicional da forma de pagamento. */
+export function itemDiscountPct(listPrice: number, unitPrice: number): number {
+  if (!Number.isFinite(listPrice) || listPrice <= 0 || !Number.isFinite(unitPrice)) return 0;
+  return Math.round(Math.min(100, Math.max(0, (listPrice - unitPrice) / listPrice * 100)) * 100) / 100;
+}
+
+export const formatItemDiscount = (listPrice: number, unitPrice: number) =>
+  `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(itemDiscountPct(listPrice, unitPrice))}%`;
+
 /** Variação em % contra o período anterior; sem base (anterior zerado) devolve null. */
 export function deltaPct(current: number, previous: number): number | null {
   const prev = Number(previous) || 0;

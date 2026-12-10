@@ -1,8 +1,16 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { conversionRate, deltaPct, discountedPrice, initials, phoneDigits } from "./format.ts";
+import { conversionRate, deltaPct, discountedPrice, initials, phoneDigits, itemDiscountPct } from "./format.ts";
 
 describe("CRM — formatação", () => {
+  test("percentual do item usa os preços salvos: 19.900 para 17.910 é 10%", () => {
+    assert.equal(itemDiscountPct(19900, 17910), 10);
+    assert.equal(itemDiscountPct(100, 87.5), 12.5);
+    assert.equal(itemDiscountPct(100, 100), 0);
+    assert.equal(itemDiscountPct(100, 0), 100);
+    assert.equal(itemDiscountPct(0, 50), 0);
+    assert.equal(itemDiscountPct(100, 110), 0);
+  });
   test("telefone brasileiro sem DDI recebe 55; com DDI fica como está; curto é recusado", () => {
     assert.equal(phoneDigits("(19) 99261-2348"), "5519992612348");
     assert.equal(phoneDigits("5519992612348"), "5519992612348");
