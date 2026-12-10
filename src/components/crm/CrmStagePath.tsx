@@ -47,7 +47,7 @@ export function CrmStagePath({ d, isOpen, pending, onMoveStage, onMovePipeline }
           const passed = !other && current != null && s.position < current.position;
           const chosen = other && s.id === picked;
           return (
-            <li key={s.id} className="relative flex min-w-[76px] flex-1 flex-col items-center gap-2 px-1 text-center">
+            <li key={s.id} className="relative flex min-w-[84px] flex-1 flex-col items-center gap-2 px-1.5 text-center">
               {i < stages.length - 1 && (
                 <span aria-hidden className={cn("absolute left-1/2 top-[18px] h-0.5 w-full", passed ? "bg-primary/50" : "bg-border")} />
               )}
@@ -61,7 +61,7 @@ export function CrmStagePath({ d, isOpen, pending, onMoveStage, onMovePipeline }
                   "disabled:cursor-default")}>
                 {active || passed || chosen ? <Check className="h-4 w-4" /> : i + 1}
               </button>
-              <span className={cn("text-[11px] leading-tight", active || chosen ? "font-semibold text-foreground" : "text-muted-foreground")}>{s.display_name}</span>
+              <span className={cn("w-full text-[11px] leading-tight [overflow-wrap:anywhere]", active || chosen ? "font-semibold text-foreground" : "text-muted-foreground")}>{s.display_name}</span>
             </li>
           );
         })}
