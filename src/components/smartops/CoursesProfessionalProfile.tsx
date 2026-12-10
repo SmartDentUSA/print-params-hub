@@ -21,6 +21,7 @@ import KolAccessActions from "./courses/KolAccessActions";
 import KolContractPanel from "./courses/KolContractPanel";
 import ProfessionalCrmOverview from "./ProfessionalCrmOverview";
 import ProfessionalSmartDentTrainings from "./ProfessionalSmartDentTrainings";
+import { professionalNameFields } from "@/lib/professionalName";
 
 type LeadRow = Record<string, any>;
 
@@ -47,6 +48,7 @@ const DDI_OPTIONS = [
 
 const emptyForm = {
   nome: "",
+  prof_display_name: "",
   email: "",
   area_atuacao: "",
   especialidade: "",
@@ -167,8 +169,6 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
         merged.prof_kol_coupons = [{ code: String((data as any).prof_kol_coupon).toUpperCase(), active_from: null, active_to: null }];
       }
       delete (merged as any).prof_kol_coupon;
-      if ((data as any).prof_display_name) merged.nome = (data as any).prof_display_name;
-      delete (merged as any).prof_display_name;
       merged.email = data.email ?? email;
       setForm(merged);
       setLocked(!startEditing);
@@ -267,13 +267,14 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
     }
     setSaving(true);
     try {
+      const { nome, prof_display_name, ...profileFields } = form;
       const payload: any = {
-        ...form,
+        ...profileFields,
+        ...professionalNameFields(nome, prof_display_name, !!leadId),
         pessoa_nascimento: form.pessoa_nascimento || null,
         prof_marketing_consent_at: form.prof_marketing_consent ? new Date().toISOString() : null,
         prof_kol_coupons: (form.prof_kol_coupons || []).filter((c: KolCoupon) => (c.code || "").trim()),
         prof_updated_at: new Date().toISOString(),
-        prof_display_name: (form.nome || "").trim() || null,
       };
 
       // Guarda do contrato KOL: se as comissões não mudaram de fato, não enviar
@@ -290,6 +291,7 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
         const { data: cur } = await supabase
           .from("lia_attendances")
           .select("prof_kol_commissions")
+          .is("merged_into", null)
           .eq("id", leadId)
           .maybeSingle();
         const sameCommissions =
@@ -300,7 +302,7 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
 
       let savedId = leadId;
       if (leadId) {
-        const { error } = await supabase.from("lia_attendances").update(payload).eq("id", leadId);
+        const { error } = await supabase.from("lia_attendances").update(payload).is("merged_into", null).eq("id", leadId);
         if (error) throw error;
         onSaved?.(leadId);
       } else {
@@ -328,7 +330,7 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
             event_timestamp: new Date().toISOString(),
             source_channel: "smartops",
             entity_type: "kol_profile",
-            entity_name: form.nome || form.email || "KOL",
+            entity_name: form.prof_display_name || form.nome || form.email || "KOL",
             event_data: {
               is_kol: isKol,
               cupons_loja_integrada: cupons.map((c) => ({ cupom: c.code, inicio: c.active_from, fim: c.active_to })),
@@ -436,7 +438,7 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
       </Card>
 
       {leadId && <ProfessionalCrmOverview key={leadId} leadId={leadId} disabled={disabled} />}
-      {leadId && <ProfessionalSmartDentTrainings key={`t-${leadId}`} leadId={leadId} leadName={form.nome || null} disabled={disabled} />}
+      {leadId && <ProfessionalSmartDentTrainings key={`t-${leadId}`} leadId={leadId} leadName={form.prof_display_name || form.nome || null} disabled={disabled} />}
 
       {/* Foto + Dados básicos */}
       <Card>
@@ -474,8 +476,12 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
               <div>
-                <Label>Nome completo</Label>
-                <Input value={form.nome} onChange={(e) => setField("nome", e.target.value)} disabled={disabled} />
+                <Label htmlFor="professional-original-name">Nome no cadastro</Label>
+                <Input id="professional-original-name" value={form.nome} onChange={(e) => setField("nome", e.target.value)} disabled={disabled || !!leadId} />
+              </div>
+              <div>
+                <Label htmlFor="professional-display-name">Nome artístico / Nome público</Label>
+                <Input id="professional-display-name" value={form.prof_display_name} onChange={(e) => setField("prof_display_name", e.target.value)} placeholder="Nome para cursos e formulários" disabled={disabled} />
               </div>
               <div>
                 <Label>E-mail</Label>
@@ -639,7 +645,7 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
       {leadId && (
         <ProfessionalCouponsGenerator
           leadId={leadId}
-          nome={form.nome || form.email || "Profissional"}
+          nome={form.prof_display_name || form.nome || form.email || "Profissional"}
           kolCoupons={form.prof_kol_coupons}
           onKolCouponsChange={(v) => setField("prof_kol_coupons", v)}
           commissions={form.prof_kol_commissions}
