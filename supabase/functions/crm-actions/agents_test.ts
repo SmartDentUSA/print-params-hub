@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { agentSystemPrompt, defaultAgent, fillVariables, greeting, segmentReply, toolsPrompt } from "../_shared/crm-agents.ts";
+import { agentInstances, officialInstanceRows, instanceConflicts, agentSystemPrompt, defaultAgent, fillVariables, greeting, segmentReply, toolsPrompt } from "../_shared/crm-agents.ts";
 
 Deno.test("saudação segue o horário de São Paulo", () => {
   assertEquals(greeting(new Date("2026-12-09T12:00:00Z")), "Bom dia"); // 09h
@@ -60,4 +60,20 @@ Deno.test("instâncias: só ativas e conectadas entram; uma instância pertence 
   eq(instanceConflicts(["a", "c"], agents, "ag1"), [{ id: "c", agent: "CS" }]);
   eq(instanceConflicts(["a"], agents, "ag1"), []);
   eq(instanceConflicts(["a"], agents, null), [{ id: "a", agent: "Comercial" }]);
+});
+
+Deno.test("API oficial ativa aparece com telefone e identidade próprios no seletor", () => {
+  const rows = officialInstanceRows([{ id: "oficial", zernio_account_id: "conta", platform: "whatsapp", handle: "+55 16 3419-4735", display_name: "Smart Dent", active: true, raw: { isActive: true } }]);
+  assertEquals(agentInstances(rows, []), [{ id: "oficial", owner: "Smart Dent", instance: "API oficial", phone: "551634194735", connected: true, used_by: null }]);
+});
+
+Deno.test("API oficial inativa ou desconectada não é oferecida como ativa", () => {
+  const base = { id: "oficial", zernio_account_id: "conta", platform: "whatsapp", handle: "+55 16 3419-4735", display_name: "Smart Dent", active: true };
+  const rows = officialInstanceRows([{ ...base, active: false }, { ...base, id: "desconectada", raw: { isActive: false } }]);
+  assertEquals(agentInstances(rows, []), []);
+  assertEquals(agentInstances(rows, [{ id: "ag1", name: "Comercial", instance_ids: ["desconectada"] }])[0]?.connected, false);
+});
+
+Deno.test("API oficial não pode pertencer a dois agentes", () => {
+  assertEquals(instanceConflicts(["oficial"], [{ id: "ag1", name: "Comercial", instance_ids: ["oficial"] }], "ag2"), [{ id: "oficial", agent: "Comercial" }]);
 });

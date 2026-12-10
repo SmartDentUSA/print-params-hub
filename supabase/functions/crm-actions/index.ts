@@ -23,7 +23,7 @@ import { GatewayError, streamResponse, transcribeAudio } from "npm:@lovable.dev/
 import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./voice-note.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
-import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow } from "../_shared/crm-agents.ts";
+import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -1158,9 +1158,12 @@ const agentRow = (a: AgentConfig) => ({
 });
 const INSTANCE_COLS = "id, nome_completo, ativo, messaging_provider, evolution_instance_name, evolution_phone, evolution_enabled, evolution_status, evo_go_status";
 async function instanceRows(): Promise<InstanceRow[]> {
-  const { data, error } = await sb.from("team_members").select(INSTANCE_COLS).eq("ativo", true).not("evolution_instance_name", "is", null);
-  if (error) throw new HttpError("Não foi possível carregar as instâncias de WhatsApp.", 500);
-  return (data ?? []) as InstanceRow[];
+  const [team, official] = await Promise.all([
+    sb.from("team_members").select(INSTANCE_COLS).eq("ativo", true).not("evolution_instance_name", "is", null),
+    sb.from("social_zernio_accounts").select("id,zernio_account_id,platform,handle,display_name,active,raw").eq("platform", "whatsapp"),
+  ]);
+  if (team.error || official.error) throw new HttpError("Não foi possível carregar as instâncias de WhatsApp.", 500);
+  return [...(team.data ?? []) as InstanceRow[], ...officialInstanceRows((official.data ?? []) as OfficialInstanceRow[])];
 }
 // ── Vendedores habilitados (só administrador) ──
 const SellerSetIn = z.object({ team_member_id: uuid, enabled: z.boolean() });
@@ -1219,7 +1222,7 @@ async function actionAgentSave(ctx: Ctx, raw: unknown) {
   if (row.instance_ids.length) {
     const [rows, others] = await Promise.all([instanceRows(), sb.from("crm_agents").select("id, name, instance_ids").overlaps("instance_ids", row.instance_ids)]);
     if (others.error) throw new HttpError("Não foi possível conferir as instâncias.", 500);
-    const known = new Map(rows.map((r) => [r.id, r]));
+    const known = new Map(rows.filter((r) => r.ativo).map((r) => [r.id, r]));
     if (row.instance_ids.some((id) => !known.has(id))) throw new HttpError("Uma das instâncias escolhidas não existe mais ou está inativa. Atualize a tela.", 400);
     const taken = instanceConflicts(row.instance_ids, others.data ?? [], input.id);
     if (taken.length) throw new HttpError(`Instância já usada por outro agente: ${taken.map((t) => `${known.get(t.id)?.nome_completo ?? "instância"} (${t.agent})`).join(", ")}.`, 409);

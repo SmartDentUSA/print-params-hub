@@ -39,11 +39,24 @@ export type InstanceRow = {
   id: string; nome_completo: string | null; ativo: boolean | null; messaging_provider: string | null;
   evolution_instance_name: string | null; evolution_phone: string | null; evolution_enabled: boolean | null;
   evolution_status: string | null; evo_go_status: string | null;
+  official_account_id?: string | null;
 };
+export type OfficialInstanceRow = { id: string; zernio_account_id: string; platform: string; handle: string | null; display_name: string | null; active: boolean; raw?: { isActive?: boolean } | null };
+/** Mantém a identidade da conta oficial separada das instâncias Evolution do mesmo telefone. */
+export function officialInstanceRows(rows: OfficialInstanceRow[]): InstanceRow[] {
+  return rows.filter((r) => r.platform === "whatsapp").map((r) => ({
+    id: r.id, nome_completo: r.display_name ?? r.handle ?? "WhatsApp oficial", ativo: r.active,
+    messaging_provider: "zernio_cloud_api", official_account_id: r.zernio_account_id,
+    evolution_instance_name: "API oficial", evolution_phone: r.handle?.replace(/\D/g, "") || null,
+    evolution_enabled: r.active && r.raw?.isActive !== false,
+    evolution_status: r.active && r.raw?.isActive !== false ? "connected" : "disconnected", evo_go_status: null,
+  }));
+}
 export type AgentInstance = { id: string; owner: string; instance: string; phone: string | null; connected: boolean; used_by: { id: string; name: string } | null };
 type AgentRef = { id: string; name: string; instance_ids?: string[] | null };
 /** Instância ativa: membro ativo, instância habilitada e conectada no provedor que ele usa (Evolution ou Evolution Go). */
 export function instanceConnected(r: InstanceRow): boolean {
+  if (r.messaging_provider === "zernio_cloud_api") return !!(r.ativo && r.official_account_id && r.evolution_enabled && r.evolution_status === "connected");
   if (!r.ativo || !r.evolution_instance_name || !r.evolution_enabled) return false;
   if (r.messaging_provider === "evolution_go") return r.evo_go_status === "connected";
   return r.messaging_provider === "evolution" && r.evolution_status === "connected";
@@ -54,7 +67,7 @@ export function agentInstances(rows: InstanceRow[], agents: AgentRef[]): AgentIn
   for (const a of agents) for (const id of a.instance_ids ?? []) if (!owner.has(id)) owner.set(id, { id: a.id, name: a.name });
   return rows
     .filter((r) => r.evolution_instance_name && (instanceConnected(r) || owner.has(r.id)))
-    .map((r) => ({ id: r.id, owner: r.nome_completo ?? "", instance: r.evolution_instance_name!, phone: r.evolution_phone, connected: instanceConnected(r), used_by: owner.get(r.id) ?? null }))
+    .map((r) => ({ id: r.id, owner: r.nome_completo ?? "", instance: r.evolution_instance_name ?? "API oficial", phone: r.evolution_phone, connected: instanceConnected(r), used_by: owner.get(r.id) ?? null }))
     .sort((a, b) => a.owner.localeCompare(b.owner, "pt-BR"));
 }
 /** Uma instância atende por um agente só: devolve as escolhidas que já pertencem a outro agente. */
