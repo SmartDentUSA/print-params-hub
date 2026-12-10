@@ -20,7 +20,7 @@ const admin = createClient(
 
 const BUCKET = "knowledge-images";
 
-import { carryInternalFields, minutesLabel, normalizeSpeakerRules, publicSession, windowsConflict } from "./rules.ts";
+import { carryInternalFields, minutesLabel, talkStartTimes, normalizeSpeakerRules, publicSession, windowsConflict } from "./rules.ts";
 
 type Caller = { kind: "staff"; userId: string } | { kind: "kol"; leadId: string } | { kind: "blocked"; until: string } | null;
 
@@ -633,6 +633,22 @@ Deno.serve(async (req) => {
       if (rawSlots.length > 12) return json({ error: "Máximo de 12 horários por palestrante." }, 400);
       if (rawSupport.length > 60) return json({ error: "Máximo de 60 horários de apoio." }, 400);
 
+      const hourOf = (v: unknown, fb: number) => {
+        const h = Number(String(v ?? "").slice(0, 2));
+        return String(v ?? "").includes(":") && Number.isFinite(h) ? h : fb;
+      };
+      const gridStart = hourOf(event.start_time, 8);
+      const gridEnd = Math.max(gridStart + 1, hourOf(event.end_time, 20));
+      const talkGrid = new Set(talkStartTimes(gridStart * 60, gridEnd * 60, rules));
+      const alreadyMine = new Set(
+        ((event.speakers || []) as Speaker[])
+          .filter((sp) =>
+            (professionalId && sp.professional_id === professionalId) ||
+            (instagram && handleOf(sp.instagram) === instagram) ||
+            (!instagram && !professionalId && normName(sp.name) === normName(name)))
+          .flatMap((sp) => (sp.sessions || []).map((x) => `${String(x?.date).slice(0, 10)}|${String(x?.start_time).slice(0, 5)}`)),
+      );
+
       const slots: Session[] = [];
       for (const s of rawSlots) {
         const date = String(s?.date ?? "");
@@ -640,8 +656,10 @@ Deno.serve(async (req) => {
         const theme = String(s?.theme ?? "").trim();
         if (!isDate(date) || !isTime(start)) return json({ error: "Horário inválido." }, 400);
         if (days.length && !days.includes(date)) return json({ error: "Data fora do período do evento." }, 400);
-        const [, mi] = start.split(":").map(Number);
-        if (mi !== 0) return json({ error: "Os horários são de 1 em 1 hora." }, 400);
+        // A grade segue as regras do evento; horário já agendado antes da regra continua válido.
+        if (!talkGrid.has(start) && !alreadyMine.has(`${date}|${start}`)) {
+          return json({ error: "Este horário não faz parte da grade do evento. Atualize a página." }, 400);
+        }
         if (theme.length < 3) return json({ error: "Informe o tema de cada horário." }, 400);
         // Tempo fixo definido no evento vence o que vier da página.
         const dur = rules.duration_minutes ?? Number(s?.duration_minutes ?? 60);

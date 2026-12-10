@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonomy";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { DEFAULT_GAP_MINUTES, minutesLabel, normalizeSpeakerRules } from "@/lib/eventSpeakerRules";
+import { DEFAULT_GAP_MINUTES, minutesLabel, normalizeSpeakerRules, talkStartTimes } from "@/lib/eventSpeakerRules";
 import {
   CalendarDays,
   Check,
@@ -292,6 +292,18 @@ export default function EventSpeakerBooking() {
   const mySlotAt = (date: string, time: string) =>
     mySessions.find((s) => s.date === date && String(s.start_time).slice(0, 5) === time) ?? null;
 
+  /** Grade das apresentações: segue tempo + intervalo do evento; horários já agendados continuam visíveis. */
+  const TALK_SLOTS = useMemo(() => {
+    const s = hourOf(event?.start_time, SLOT_START_HOUR);
+    const e = Math.max(s + 1, hourOf(event?.end_time, SLOT_END_HOUR));
+    const base = talkStartTimes(s * 60, e * 60, rules);
+    const extra = speakers
+      .flatMap((sp) => sp.sessions || [])
+      .filter((x) => x.date === activeDay && x.start_time)
+      .map((x) => String(x.start_time).slice(0, 5));
+    return Array.from(new Set([...base, ...extra])).sort();
+  }, [event?.start_time, event?.end_time, rules, speakers, activeDay]);
+
   /** Sessão própria que cobre este horário (duração maior que 1 hora). */
   const myCoverAt = (date: string, time: string) => {
     const cell = toMin(time)!;
@@ -313,17 +325,17 @@ export default function EventSpeakerBooking() {
         const start = toMin(ses.start_time);
         if (!ses.date || start === null) continue;
         const end = toMin(ses.end_time) ?? start + 60;
-        for (const t of SLOTS) {
+        for (const t of TALK_SLOTS) {
           const cell = toMin(t)!;
           const key = `${ses.date}|${t}`;
-          if (cell < end && cell + 60 > start) map.set(key, { name: s.name || "", reason: "busy" });
+          if (cell < end && cell + newDur > start) map.set(key, { name: s.name || "", reason: "busy" });
           else if (cell < end + GAP_MIN && cell + newDur + GAP_MIN > start && !map.has(key))
             map.set(key, { name: s.name || "", reason: "gap" });
         }
       }
     }
     return map;
-  }, [speakers, mine, SLOTS, GAP_MIN, newDur]);
+  }, [speakers, mine, TALK_SLOTS, GAP_MIN, newDur]);
 
   /** Intervalo em volta das próprias demonstrações. */
   const myGap = (date: string, time: string) => {
@@ -680,7 +692,7 @@ export default function EventSpeakerBooking() {
         <Card>
           <CardContent className="p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-semibold">
-              <Clock className="h-4 w-4" /> Horários de 1 em 1 hora
+              <Clock className="h-4 w-4" /> {fixedDuration ? `Horários a cada ${minutesLabel(fixedDuration + GAP_MIN)}` : "Horários de 1 em 1 hora"}
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
             </div>
             <p className="mb-3 text-[11px] text-muted-foreground">
@@ -690,7 +702,7 @@ export default function EventSpeakerBooking() {
               {gapText ? ` e há ${gapText} obrigatório entre demonstrações.` : "."}
             </p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {(activeDay ? SLOTS : []).map((t) => {
+              {(activeDay ? TALK_SLOTS : []).map((t) => {
                 const key = `${activeDay}|${t}`;
                 const other = blocked.get(key);
                 const own = mySlotAt(activeDay, t);

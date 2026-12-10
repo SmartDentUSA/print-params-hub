@@ -29,6 +29,20 @@ export function minutesLabel(m: number): string {
   return m % 60 === 0 ? `${m / 60} horas` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 }
 
+/**
+ * Grade de inícios das apresentações. Com tempo fixo, cada início fica a
+ * (tempo + intervalo) do anterior, para a grade refletir as regras do evento;
+ * sem tempo fixo, continua de 1 em 1 hora.
+ */
+export function talkStartTimes(startMin: number, endMin: number, rules: SpeakerRules): string[] {
+  const fmt = (t: number) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+  const dur = rules.duration_minutes;
+  const step = dur ? Math.max(10, dur + rules.gap_minutes) : 60;
+  const out: string[] = [];
+  for (let t = startMin; t + (dur ?? 60) <= endMin && out.length < 200; t += step) out.push(fmt(t));
+  return out;
+}
+
 export const PRESENTATION_TYPES = [
   { value: "hands_on", label: "Hands On" },
   { value: "demonstracao_ao_vivo", label: "Demonstração ao vivo" },
