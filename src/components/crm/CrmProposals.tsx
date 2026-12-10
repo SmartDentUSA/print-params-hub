@@ -165,7 +165,7 @@ export function ProposalDialog({ d, open, onClose, templateEdit, proposalEdit }:
         price_table_id: proposalEdit?.price_table_id ?? catalog.data?.table?.id ?? null, price_table_name: ([...new Set(lines.map((l) => l.source ?? "Valor digitado pelo vendedor"))].join(" · ").slice(0, 200)) || null,
         intro_text: intro || null, terms_text: termsText || null, template_name: appliedTemplate,
       });
-      // O PDF não é gerado aqui: primeiro o cliente recebe o link, abre e responde.
+      // Criação e edição retornam o link para revisão; o PDF continua sob demanda.
       const copied = r.proposal.link ? await navigator.clipboard.writeText(r.proposal.link).then(() => true, () => false) : false;
       return { ...r, copied };
     },
