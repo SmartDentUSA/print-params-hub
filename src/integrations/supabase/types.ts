@@ -5558,11 +5558,15 @@ export type Database = {
       crm_ri_meetings: {
         Row: {
           analysis: Json | null
+          analysis_history: NonNullable<Json>
           analyzed_at: string | null
           client_name: string | null
+          content_hash: string | null
           created_at: string
           created_by: string | null
           deal_id: string | null
+          eligible: boolean | null
+          engine_version: number
           error: string | null
           happened_at: string | null
           id: string
@@ -5570,8 +5574,14 @@ export type Database = {
           lead_id: string | null
           lead_score: number | null
           link_status: string
+          meeting_type: string | null
           model: string | null
+          qualification_coverage: number | null
           rag_sources: Json | null
+          review_note: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           seller_name: string | null
           seller_score: number | null
           source: string
@@ -5585,11 +5595,15 @@ export type Database = {
         ComputedFields: never
         Insert: {
           analysis?: Json | null
+          analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
           client_name?: string | null
+          content_hash?: never
           created_at?: string
           created_by?: string | null
           deal_id?: string | null
+          eligible?: boolean | null
+          engine_version?: number
           error?: string | null
           happened_at?: string | null
           id?: string
@@ -5597,8 +5611,14 @@ export type Database = {
           lead_id?: string | null
           lead_score?: number | null
           link_status?: string
+          meeting_type?: string | null
           model?: string | null
+          qualification_coverage?: number | null
           rag_sources?: Json | null
+          review_note?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           seller_name?: string | null
           seller_score?: number | null
           source: string
@@ -5611,11 +5631,15 @@ export type Database = {
         }
         Update: {
           analysis?: Json | null
+          analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
           client_name?: string | null
+          content_hash?: never
           created_at?: string
           created_by?: string | null
           deal_id?: string | null
+          eligible?: boolean | null
+          engine_version?: number
           error?: string | null
           happened_at?: string | null
           id?: string
@@ -5623,8 +5647,14 @@ export type Database = {
           lead_id?: string | null
           lead_score?: number | null
           link_status?: string
+          meeting_type?: string | null
           model?: string | null
+          qualification_coverage?: number | null
           rag_sources?: Json | null
+          review_note?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           seller_name?: string | null
           seller_score?: number | null
           source?: string
