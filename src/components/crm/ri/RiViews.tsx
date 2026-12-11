@@ -49,6 +49,14 @@ export function ExecutiveView({ d }: P) {
             </ComposedChart></ResponsiveContainer></div>
           ) : <Empty>Sem reuniões com data neste recorte.</Empty>}
         </Viz>
+        {!!e.qualificacao_sdr?.n && (
+          <Viz title="Qualificação do SDR: antes × depois" decision="O que a qualificação pelo WhatsApp antecipou e quais perguntas e conteúdos melhorar. Mudanças no agente só com aprovação." ids={e.qualificacao_sdr.ids} method={{ calculo: "Compara o briefing guardado no agendamento com o que apareceu na reunião. O que só dava para descobrir na demonstração não conta contra o SDR.", populacao: "Apresentações analisadas que foram agendadas com briefing pré-reunião." }}>
+            <p className="text-sm">{e.qualificacao_sdr.n} reunião(ões) com briefing · {e.qualificacao_sdr.objecoes_antecipadas} objeção(ões) antecipada(s) · {e.qualificacao_sdr.objecoes_novas} nova(s) na reunião</p>
+            {([["Perguntas que cabiam antes", e.qualificacao_sdr.perguntas], ["Melhorias sugeridas", e.qualificacao_sdr.melhorias]] as const).map(([title, items]) => !!items.length && (
+              <div key={title} className="mt-3"><p className="text-xs font-semibold text-muted-foreground">{title}</p><ul className="mt-1 space-y-1 text-sm">{items.map((x, i) => <li key={i}><button type="button" className="text-left hover:text-primary" onClick={() => open(x.id)}>{x.texto}</button></li>)}</ul></div>
+            ))}
+          </Viz>
+        )}
         <Viz title="Principais barreiras comerciais" decision="Quais objeções estão travando negócios e pedem argumento ou material." method={{ calculo: "Objeções sem resolução confirmada pelo cliente (não resolvida, não respondida ou sem confirmação). Resposta do vendedor sozinha não conta como resolução.", populacao: POP }}>
           <Bars title="Barreira" items={e.barreiras.map((b) => ({ key: b.sub, label: label(labels, "objecao_sub", b.sub), value: b.abertas, right: `${b.abertas} em aberto · ${b.reunioes} reuniões`, ids: b.ids, hint: label(labels, "objecao_categoria", b.categoria) }))} />
         </Viz>

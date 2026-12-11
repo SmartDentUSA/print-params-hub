@@ -1,0 +1,2 @@
+ALTER TABLE public.crm_ri_meetings ADD COLUMN IF NOT EXISTS metadata jsonb;
+COMMENT ON COLUMN public.crm_ri_meetings.metadata IS 'Ficha da reunião (schema meeting-metadata): identificadores, briefing pré-reunião imutável, agenda, integrações e situação no Revenue Intelligence.';

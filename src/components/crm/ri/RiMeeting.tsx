@@ -156,6 +156,26 @@ export function RiMeetingDialog({ id, isAdmin, onClose, onChanged, onOpenDeal }:
                   {a.concorrentes.map((c, i) => <div key={i} className="rounded-md border p-2 text-sm"><p className="font-medium">{c.marca} {c.produto} <span className="text-xs font-normal text-muted-foreground">· {label(L, "cenario", c.cenario)} · citado pelo {c.mencionado_por}{c.espontanea ? " (espontâneo)" : ""}</span></p>{c.motivo_preferencia && <p className="text-xs">Motivo de preferência: {c.motivo_preferencia}</p>}{c.comparacao && <p className="text-xs">Comparação: {c.comparacao}</p>}<Ev e={c.evidencia} onJump={goTo} /></div>)}
                 </Sec>
               )}
+              {m.metadata?.qualificacao?.briefing_comercial && (
+                <Sec v="prepos" title="Antes × depois da reunião (qualificação do SDR)">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground">Briefing registrado antes da reunião{m.metadata.qualificacao.capturado_em ? ` · ${formatDate(m.metadata.qualificacao.capturado_em)}` : ""}{m.metadata.identificacao?.agente_agendamento?.nome ? ` · ${m.metadata.identificacao.agente_agendamento.nome}` : ""}</p>
+                    <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-line rounded-md border bg-muted/30 p-2 text-xs">{m.metadata.qualificacao.briefing_comercial}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Este texto é a fotografia do agendamento e não muda depois da reunião.</p>
+                  </div>
+                  {current && a.pre_pos ? (
+                    <>
+                      <dl className="grid gap-2 sm:grid-cols-2">
+                        <Field k="Nota do cadastro antes da reunião">{a.pre_pos.lead_score_pre != null ? String(a.pre_pos.lead_score_pre) : "Não registrada"}</Field>
+                        <Field k="Qualificação depois da reunião">{a.lead ? `${label(L, "classificacao", a.lead.classificacao)}${a.lead.score != null ? ` · ${a.lead.score}` : ""} (escala própria da reunião)` : ""}</Field>
+                        <Field k="Mudança de interesse">{a.pre_pos.mudanca_interesse}</Field>
+                        <Field k="Produtos adicionais discutidos">{a.pre_pos.produtos_adicionais.join(" · ")}</Field>
+                      </dl>
+                      {([["Antecipado corretamente pelo SDR", a.pre_pos.antecipado], ["Objeções já identificadas antes", a.pre_pos.objecoes_ja_identificadas], ["Objeções novas na reunião", a.pre_pos.objecoes_novas.map((o) => `${o.objecao} (${o.momento === "inicio" ? "início" : o.momento})`)], ["Perguntas que cabiam antes", a.pre_pos.perguntas_que_cabiam.map((q) => `${q.pergunta}${q.motivo ? ` — ${q.motivo}` : ""}`)], ["Só dava para saber na reunião (não conta contra o SDR)", a.pre_pos.nao_identificavel_antes], ["Melhorias sugeridas para a qualificação", a.pre_pos.melhorias_qualificacao]] as Array<[string, string[]]>).map(([title, items]) => !!items.length && <div key={title}><p className="text-xs font-semibold text-muted-foreground">{title}</p><List items={items} /></div>)}
+                    </>
+                  ) : <p className="text-xs text-muted-foreground">A comparação aparece depois que a reunião for analisada.</p>}
+                </Sec>
+              )}
               {current && a.acoes && (
                 <Sec v="acoes" title="Próximos passos">
                   {a.acoes.proximo_passo && <p className="text-sm"><span className="font-semibold">Combinado:</span> {a.acoes.proximo_passo}</p>}

@@ -9,6 +9,8 @@ import {
   buildAnalysis, buyerPrompt, matchEntities, matchSeller, meetingOutcome, normName, qualityGate, ragContext, sellerPrompt, type RagClaim, type RagHit,
 } from "./revenue-intel.ts";
 import { record, riAggregate, type RiRow } from "./revenue-intel-dashboard.ts";
+import { patchMeetingMetadata, riMeetKnown, riMeetRow } from "../_shared/meeting-metadata.ts";
+import { saveMetadataFile } from "../_shared/meeting-metadata-drive.ts";
 
 type Ctx = { userId: string; tm: { id: string; nome_completo: string } | null; actor: { isAdmin: boolean }; displayName: string };
 type Deps = {
@@ -154,21 +156,24 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   async function importExisting(ctx: Ctx) {
     admin(ctx);
     const started = Date.now();
-    const { data: have } = await sb.from("crm_ri_meetings").select("source, source_ref").in("source", ["meet", "historico"]).limit(5000);
+    const { data: have } = await sb.from("crm_ri_meetings").select("source, source_ref, happened_at").in("source", ["meet", "historico"]).limit(5000);
     const known = new Set((have ?? []).map((r: any) => `${r.source}:${r.source_ref}`));
+    const meetKnown = riMeetKnown((have ?? []).filter((r: any) => r.source === "meet"));
     let meet = 0, hist = 0, remaining = 0;
     const { data: evs } = await sb.from("lead_activity_log").select("id, lead_id, event_timestamp, event_data").eq("event_type", "reuniao_analisada").order("event_timestamp", { ascending: false }).limit(500);
+    // Ficha da reunião (identificadores e briefing pré-reunião), guardada na linha do agendamento do CRM.
+    const acts = (evs ?? []).map((e: any) => e.event_data?.crm_activity_id).filter(Boolean).map((id: string) => `meet:crm:${id}`);
+    const metaBy = new Map<string, any>();
+    for (const part of chunk(acts, 100)) {
+      const { data: st } = await sb.from("lead_activity_log").select("dedupe_hash, event_data").eq("event_type", "reuniao_agendada").in("dedupe_hash", part);
+      for (const r of st ?? []) if (r.event_data?.metadata) metaBy.set(String(r.dedupe_hash).replace("meet:crm:", ""), r.event_data.metadata);
+    }
     for (const e of evs ?? []) {
       const d = (e.event_data ?? {}) as Record<string, any>;
-      const ref = String(d.dedupe_key ?? e.id);
-      const transcript = typeof d.notes_text === "string" ? d.notes_text.trim() : "";
-      if (known.has(`meet:${ref}`) || transcript.length < RI_MIN_CHARS) continue;
-      const { error } = await sb.from("crm_ri_meetings").insert({
-        source: "meet", source_ref: ref, title: String(d.title ?? "Reunião do Meet").slice(0, 200), happened_at: d.scheduled_start ?? e.event_timestamp, transcript: transcript.slice(0, RI_MAX_CHARS),
-        lead_id: e.lead_id, deal_id: z.string().uuid().safeParse(d.crm_deal_uuid).success ? d.crm_deal_uuid : null,
-        team_member_id: z.string().uuid().safeParse(d.seller_team_member_id).success ? d.seller_team_member_id : null,
-        seller_name: d.seller_name ?? null, client_name: d.lead_name ?? null, link_status: e.lead_id && d.seller_team_member_id ? "confirmado" : "sugerido", created_by: ctx.displayName,
-      });
+      if (meetKnown(d, e.id, d.scheduled_start ?? e.event_timestamp)) continue;
+      const row = riMeetRow(e as any, { minChars: RI_MIN_CHARS, maxChars: RI_MAX_CHARS, createdBy: ctx.displayName, metadata: metaBy.get(String(d.crm_activity_id ?? "")) ?? null });
+      if (!row) continue;
+      const { error } = await sb.from("crm_ri_meetings").insert(row);
       if (!error) meet++;
     }
     const { data: srcs } = await sb.from("rag_v3_sources").select("id, metadata, created_at").eq("source_type", "transcricao_vendas").eq("active", true).order("created_at").limit(2000);
@@ -325,10 +330,13 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
       const probe = buildAnalysis(triage, null, null, transcript);
       if (probe.elegivel) {
         const [rag, crm] = await Promise.all([consultRag(queries, products), crmContext(row)]);
-        const pc = { cliente, vendedor, tipo: RI_LABELS.tipo[probe.tipo], contexto: crm.text, rag: "" };
+        // Fotografia pré-reunião guardada na ficha (nunca reescrita depois da reunião).
+        const q = row.metadata?.qualificacao ?? null;
+        const briefing = q?.briefing_comercial ? [`Produto de interesse registrado: ${row.metadata?.produto?.principal ?? "não informado"}`, String(q.briefing_comercial)].join("\n").slice(0, 8000) : "";
+        const pc = { cliente, vendedor, tipo: RI_LABELS.tipo[probe.tipo], contexto: crm.text, rag: "", briefing };
         // A base técnica só entra na avaliação técnica e de portfólio; a leitura do cliente usa só a reunião e o CRM.
         const [a, b] = await Promise.all([ask(buyerPrompt(pc), transcript, "ri_buyer", RI_BUYER_SCHEMA), ask(sellerPrompt({ ...pc, rag: rag.text }), transcript, "ri_seller", RI_SELLER_SCHEMA)]);
-        analysis = buildAnalysis({ ...triage, cliente_nome: cliente || triage?.cliente_nome, vendedor_nome: vendedor || triage?.vendedor_nome }, a, b, transcript, { openOpportunities: crm.open });
+        analysis = buildAnalysis({ ...triage, cliente_nome: cliente || triage?.cliente_nome, vendedor_nome: vendedor || triage?.vendedor_nome }, a, b, transcript, { openOpportunities: crm.open, preBriefing: briefing ? { lead_score_pre: q?.lead_score_pre ?? null } : null });
         audit = rag.audit;
       } else analysis = probe;
       const history = [...(Array.isArray(row.analysis_history) ? row.analysis_history : []), ...(row.analysis ? [{ versao: row.engine_version ?? 1, model: row.model, analyzed_at: row.analyzed_at, lead_score: row.lead_score, seller_score: row.seller_score, review_status: row.review_status, analysis: row.analysis, rag_sources: row.rag_sources }] : [])].slice(-5);
@@ -342,6 +350,13 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
         const m = matchSeller(analysis.vendedor_nome, await team());
         if (m) { patch.team_member_id = m.id; patch.seller_name = m.nome_completo; if (row.link_status === "pendente") patch.link_status = "sugerido"; }
         else if (!row.seller_name && analysis.vendedor_nome) patch.seller_name = analysis.vendedor_nome;
+      }
+      // A ficha recebe a situação no Revenue Intelligence (banco e arquivo do Drive); a parte pré-reunião não muda.
+      if (row.metadata?.identificacao?.meeting_id) {
+        let md = patchMeetingMetadata(row.metadata, { revenue_intelligence: { status: analysis.elegivel ? "analisada" : "nao_elegivel", ri_meeting_id: id, analysis_id: `${id}:v${history.length + 1}`, versao_motor: RI_ENGINE_VERSION, versao_playbook: null, processado_em: String(patch.analyzed_at) } }, String(patch.analyzed_at));
+        try { await saveMetadataFile(md, md.integracoes?.metadata_file_id ?? null); }
+        catch (e) { console.warn("[revenue-intel] ficha no Drive", (e as Error)?.message ?? e); md = patchMeetingMetadata(md, { integracoes: { metadata_file_status: "falha_drive" } }, String(patch.analyzed_at)); }
+        patch.metadata = md;
       }
       const { data: saved, error } = await sb.from("crm_ri_meetings").update(patch).eq("id", id).select(LIST_COLS).single();
       if (error) throw new Error(error.message);

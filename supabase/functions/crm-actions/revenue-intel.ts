@@ -132,7 +132,7 @@ export type RiAnalysis = ReturnType<typeof buildAnalysis>;
 
 /** Junta a triagem e as duas análises num único registro, valida os valores e confere cada fala na transcrição. Scores nunca vêm prontos do modelo. */
 // deno-lint-ignore no-explicit-any
-export function buildAnalysis(triage: any, a: any, b: any, transcript: string, opts: { openOpportunities?: string[] } = {}) {
+export function buildAnalysis(triage: any, a: any, b: any, transcript: string, opts: { openOpportunities?: string[]; preBriefing?: { lead_score_pre: number | null } | null } = {}) {
   const tn = normName(transcript);
   let evTotal = 0, evOk = 0;
   const ev = (e: unknown): Evidence => {
@@ -149,7 +149,7 @@ export function buildAnalysis(triage: any, a: any, b: any, transcript: string, o
     resumo: text(a?.resumo_executivo || triage?.resumo, 3000), cliente_nome: text(triage?.cliente_nome, 160), vendedor_nome: text(triage?.vendedor_nome, 160),
     participantes: rows(triage?.participantes, 12).map((p) => ({ nome: text(p?.nome, 120), papel: pick(p?.papel, ["vendedor", "cliente", "equipe_smartdent", "fornecedor", "outro"] as const, "outro") })).filter((p) => p.nome),
   };
-  if (!elegivel || !a || !b) return { ...base, comprador: null, lead: null, objecoes: [], concorrentes: [], financeiro: null, marketing: null, vendedor: null, tecnica: null, portfolio: null, acoes: null, interesse_original: "", interesse_ampliado: [] as string[], evidencias: { total: 0, verificadas: 0 } };
+  if (!elegivel || !a || !b) return { ...base, comprador: null, lead: null, objecoes: [], concorrentes: [], financeiro: null, marketing: null, vendedor: null, tecnica: null, portfolio: null, acoes: null, interesse_original: "", interesse_ampliado: [] as string[], evidencias: { total: 0, verificadas: 0 }, pre_pos: null as PrePos | null };
 
   const dimensoes: LeadDim[] = LEAD_DIMS.map((k) => {
     const d = rows(a.lead_dimensoes, 12).find((x) => x?.dimensao === k);
@@ -227,6 +227,22 @@ export function buildAnalysis(triage: any, a: any, b: any, transcript: string, o
       follow_up: { canal: pick(b.follow_up?.canal, ["whatsapp", "email"] as const, "whatsapp"), mensagem: text(b.follow_up?.mensagem, 1500) },
     },
     evidencias: { total: evTotal, verificadas: evOk },
+    // Antes × depois: só existe quando a reunião tem briefing pré-reunião guardado na ficha (fotografia do agendamento).
+    pre_pos: opts.preBriefing ? prePos(a.pre_pos, opts.preBriefing.lead_score_pre) : null,
+  };
+}
+
+export type PrePos = ReturnType<typeof prePos>;
+/** Comparação entre o que o SDR sabia antes e o que apareceu na reunião. A nota anterior é a do cadastro (outra escala): fica lado a lado, sem subtração. */
+// deno-lint-ignore no-explicit-any
+function prePos(x: any, leadScorePre: number | null) {
+  return {
+    antecipado: list(x?.antecipado, 10, 300), objecoes_ja_identificadas: list(x?.objecoes_ja_identificadas, 10, 300),
+    objecoes_novas: rows(x?.objecoes_novas, 12).map((o) => ({ objecao: text(o?.objecao, 300), momento: pick(o?.momento, ["inicio", "meio", "fim"] as const, "meio") })).filter((o) => o.objecao),
+    perguntas_que_cabiam: rows(x?.perguntas_que_cabiam, 8).map((q) => ({ pergunta: text(q?.pergunta, 300), motivo: text(q?.motivo, 400) })).filter((q) => q.pergunta),
+    nao_identificavel_antes: list(x?.nao_identificavel_antes, 10, 300), mudanca_interesse: text(x?.mudanca_interesse, 600),
+    produtos_adicionais: list(x?.produtos_adicionais, 10, 200), melhorias_qualificacao: list(x?.melhorias_qualificacao, 6, 400),
+    lead_score_pre: leadScorePre,
   };
 }
 
@@ -264,6 +280,10 @@ export const RI_BUYER_SCHEMA = obj({
   concorrentes: arr(obj({ marca: str, produto: str, cenario: en(COMP_SCENARIOS), mencionado_por: en(["cliente", "vendedor"]), espontanea: bool, motivo_preferencia: str, comparacao: str, evidencia: EV })),
   financeiro: obj({ investimento_discutido: str, forma_pagamento: str, capacidade_declarada: str, roi_discutido: bool, roi_resumo: str, receita_potencial_brl: numN, receita_base: str }),
   marketing: obj({ duvidas: arr(str), linguagem_cliente: arr(str), demandas_nao_atendidas: arr(str), materiais_cientificos: arr(str), videos: arr(str), demonstracoes: arr(str), oportunidades_campanha: arr(str), problemas_campanha: arr(str) }),
+  pre_pos: obj({
+    antecipado: arr(str), objecoes_ja_identificadas: arr(str), objecoes_novas: arr(obj({ objecao: str, momento: en(["inicio", "meio", "fim"]) })),
+    perguntas_que_cabiam: arr(obj({ pergunta: str, motivo: str })), nao_identificavel_antes: arr(str), mudanca_interesse: str, produtos_adicionais: arr(str), melhorias_qualificacao: arr(str),
+  }),
 });
 
 export const RI_SELLER_SCHEMA = obj({
@@ -277,7 +297,7 @@ export const RI_SELLER_SCHEMA = obj({
   materiais: arr(obj({ titulo: str, tipo: str, motivo: str })), follow_up: obj({ canal: en(["whatsapp", "email"]), mensagem: str }), proximo_passo: str,
 });
 
-type PromptCtx = { cliente: string; vendedor: string; tipo: string; contexto: string; rag: string };
+type PromptCtx = { cliente: string; vendedor: string; tipo: string; contexto: string; rag: string; briefing?: string };
 const COMMON = (c: PromptCtx) => `Você é analista de Revenue Intelligence da Smart Dent (odontologia digital: scanners, impressoras 3D, resinas, softwares e insumos). Responda em português do Brasil, só com o JSON pedido.
 
 REGRAS GERAIS
@@ -305,7 +325,11 @@ O QUE EXTRAIR (cliente e negócio)
 - objecoes: cada pergunta, dúvida, objeção, condição ou recusa do CLIENTE. Escolha a subcategoria mais específica da lista; "especifica" é o rótulo em 3 a 6 palavras do ponto exato; "tipo" diferencia pergunta (pede informação), duvida (incerteza), objecao (resistência), condicao (só compra se…) e recusa. situacao: "resolvida" SOMENTE se o cliente confirmou que ficou satisfeito; se o vendedor respondeu e o cliente não confirmou, use "indeterminada"; "parcial", "nao_resolvida" ou "nao_respondida" conforme o caso. Registre o argumento do vendedor, a reação do cliente e uma resposta sugerida.
 - concorrentes: marcas e produtos de outras empresas — cenário (equipamento_instalado, negociacao_ativa com proposta em andamento, comparacao, mencao), quem citou, se foi espontâneo do cliente, motivo de preferência e a comparação feita.
 - financeiro: investimento discutido, forma de pagamento, capacidade declarada, se o retorno (ROI) foi discutido. receita_potencial_brl só quando um valor de proposta ou investimento foi DITO na reunião (informe em receita_base de onde veio); caso contrário, nulo.
-- marketing: dúvidas recorrentes, expressões usadas pelo cliente (linguagem_cliente, literais), demandas não atendidas, materiais científicos, vídeos e demonstrações que ajudariam, oportunidades e problemas de campanha percebidos.`;
+- marketing: dúvidas recorrentes, expressões usadas pelo cliente (linguagem_cliente, literais), demandas não atendidas, materiais científicos, vídeos e demonstrações que ajudariam, oportunidades e problemas de campanha percebidos.
+- pre_pos: compare a reunião com o BRIEFING PRÉ-REUNIÃO abaixo (o que o SDR registrou ANTES da reunião). antecipado: informações do briefing que a reunião confirmou. objecoes_ja_identificadas: objeções do briefing que reapareceram. objecoes_novas: objeções que só surgiram na reunião, com o momento (inicio, meio, fim). perguntas_que_cabiam: perguntas simples que o SDR poderia ter feito no WhatsApp e que teriam antecipado algo relevante (com o motivo). nao_identificavel_antes: o que só era possível descobrir na demonstração ou em conversa aprofundada — NÃO conte isso como falha do SDR. mudanca_interesse: se o interesse mudou em relação ao briefing (texto vazio se não mudou). produtos_adicionais: produtos discutidos além do interesse do briefing. melhorias_qualificacao: até 4 melhorias práticas para as perguntas e conteúdos da qualificação. Sem briefing, devolva todas as listas vazias e os textos vazios.
+
+BRIEFING PRÉ-REUNIÃO (SDR)
+${c.briefing || "Esta reunião não tem briefing pré-reunião."}`;
 }
 
 export function sellerPrompt(c: PromptCtx): string {

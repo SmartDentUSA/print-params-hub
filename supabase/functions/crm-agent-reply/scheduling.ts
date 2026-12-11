@@ -5,7 +5,8 @@
 // deno-lint-ignore-file no-explicit-any
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { calendarEventIdFor, scheduleCrmMeeting, type MeetingEnv } from "../_shared/crm-meeting.ts";
-import { loadProductGroup, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
+import { loadProductGroup, loadProductRef, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
+import { BRIEFING_TITLES, demoTitle } from "../_shared/meeting-metadata.ts";
 import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
 
 const VENDAS = 18784;
@@ -53,14 +54,21 @@ async function timeline(sb: any, leadId: string | null, type: string, key: strin
 }
 const optionsText = (options: SchedOption[]) => options.map((o) => { const l = slotLabel(o.start); return `Opção ${o.n}: ${l.day}, às ${l.time}`; });
 
+/** Resumo da conversa de qualificação, feito ANTES de criar a reunião: é a fotografia pré-reunião guardada na ficha. */
+async function briefingSummary(d: SchedDeps): Promise<string> {
+  return await d.aiText(
+    `Você resume, para o vendedor, a conversa de qualificação que um assistente teve com um contato no WhatsApp. Escreva em português do Brasil, em tópicos curtos, só com o que foi dito na conversa (sem inventar e sem opinar). Use exatamente estes títulos, um por linha, seguidos do conteúdo; quando não houver informação escreva "não informado": ${BRIEFING_TITLES}.`,
+    [{ role: "user", content: d.history.slice(-60).map((m) => `${m.role === "user" ? "Contato" : "Assistente"}: ${m.content}`).join("\n").slice(-24_000) }],
+  ).catch(() => "");
+}
+const briefingBody = (d: SchedDeps, product: string | null, summary: string, facts: string[]) =>
+  [`Briefing do SDR (${d.agent.assistant_name || d.agent.name})`, `Produto de interesse: ${product || "não informado"}`, ...(summary ? [summary] : []), ...facts, `Origem: ${d.origin || "não informada"}`].join("\n").slice(0, 6000);
+
 /** Resumo da qualificação para o vendedor: nota no negócio (CRM e PipeRun) e na timeline do lead. Falha aqui não desfaz o agendamento. */
-async function writeBriefing(d: SchedDeps, deal: any, leadId: string, product: string | null, facts: string[], key: string) {
+async function writeBriefing(d: SchedDeps, deal: any, leadId: string, product: string | null, facts: string[], key: string, ready?: string) {
   try {
-    const summary = await d.aiText(
-      "Você resume, para o vendedor, a conversa de qualificação que um assistente teve com um contato no WhatsApp. Escreva em português do Brasil, em tópicos curtos, só com o que foi dito na conversa (sem inventar e sem opinar). Use exatamente estes títulos, um por linha, seguidos do conteúdo; quando não houver informação escreva \"não informado\": Resumo da conversa / Informações coletadas / Necessidades / Equipamentos existentes / Objeções / Conteúdos enviados.",
-      [{ role: "user", content: d.history.slice(-60).map((m) => `${m.role === "user" ? "Contato" : "Assistente"}: ${m.content}`).join("\n").slice(-24_000) }],
-    ).catch(() => "");
-    const body = [`Briefing do SDR (${d.agent.assistant_name || d.agent.name})`, `Produto de interesse: ${product || "não informado"}`, ...(summary ? [summary] : []), ...facts, `Origem: ${d.origin || "não informada"}`].join("\n").slice(0, 6000);
+    const summary = ready ?? await briefingSummary(d);
+    const body = briefingBody(d, product, summary, facts);
     const pid = Number(deal.piperun_deal_id);
     let synced = false;
     if (Number.isFinite(pid) && pid > 0 && d.env.piperunKey) synced = (await addDealNote(d.env.piperunKey, pid, `<b>${esc(d.agent.assistant_name || d.agent.name)}</b> (agente do CRM Smart Dent)<br>${esc(body).replace(/\n/g, "<br>")}`)).success;
@@ -200,14 +208,25 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
     await d.sb.from("crm_agent_meeting_offers").update({ status: "conflict", selected_option: hit.n, booked_start: null, result: "horario_ocupado_apos_oferta", updated_at: new Date().toISOString() }).eq("id", open.id);
     return await offer(d, product, null, lead, "Esse horário acabou de ser ocupado na agenda. Consultei de novo e encontrei estas opções:");
   }
+  const l = slotLabel(option.start);
+  const facts = [`Horários oferecidos: ${optionsText(open.options).join("; ")}`, `Horário escolhido: ${l.day}, às ${l.time} (opção ${hit.n})`];
+  // Fotografia pré-reunião: resumo da qualificação e produto oficial, lidos antes de criar a reunião e guardados na ficha.
+  const [summary, productRef] = await Promise.all([briefingSummary(d), loadProductRef(d.sb, product).catch(() => null)]);
+  const title = demoTitle(d.contactName, productRef?.name ?? product, seller.nome_completo);
   let meeting;
   try {
     meeting = await scheduleCrmMeeting(d.sb, d.env, {
-      deal, title: `Demonstração ${product || "Smart Dent"}`.slice(0, 300), start: new Date(option.start), durationMin: SCHED_DURATION_MIN,
+      deal, title, calendarTitle: title, start: new Date(option.start), durationMin: SCHED_DURATION_MIN,
       seller: { id: seller.id, nome_completo: seller.nome_completo, email: seller.email }, byName: `${d.agent.assistant_name || d.agent.name} (agente)`, createdBy: null,
       fonte: "crm-agent-reply", description: `Demonstração agendada pelo agente ${d.agent.name} do CRM Smart Dent para ${d.contactName || "o contato"} com ${seller.nome_completo}.`,
       calendarEventId: calendarEventIdFor("sdsdr", open.id), notifySeller: true,
       extra: { sdr_offer_id: open.id, sdr_option: hit.n, origin: d.origin, agent: d.agent.name, product },
+      meta: {
+        product: productRef ? { id: productRef.id, name: productRef.name, form_id: productRef.form_id, form_name: productRef.form_name } : { name: product },
+        agent: { id: d.agent.id, name: d.agent.name }, origin: d.origin,
+        qualification: summary ? { briefing: briefingBody(d, product, summary, facts) } : null,
+        offer: { id: open.id, offeredAt: open.consulted_at ?? open.created_at ?? null, options: ((open.options ?? []) as SchedOption[]).map((o) => ({ n: o.n, start: o.start })), selected: hit.n, rulesVersion: open.rules_version ?? null },
+      },
     });
   } catch (e) {
     console.error("[crm-agent-reply] criação da reunião", e);
@@ -217,12 +236,11 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
   // Falha parcial (agenda, PipeRun ou timeline) fica registrada na oferta; a reunião do CRM já existe e não é recriada.
   await d.sb.from("crm_agent_meeting_offers").update({
     status: "booked", result: meeting.problems.length ? "agendada_com_pendencias" : "agendada", crm_activity_id: meeting.activity.id, calendar_event_id: meeting.calendarEventId, meeting_url: meeting.meetUrl,
-    result_detail: { ...(open.result_detail ?? {}), problems: meeting.problems, piperun_activity_id: meeting.piperunActivityId }, updated_at: new Date().toISOString(),
+    result_detail: { ...(open.result_detail ?? {}), problems: meeting.problems, piperun_activity_id: meeting.piperunActivityId, meeting_id: meeting.meetingId, metadata_file_id: meeting.metadata?.integracoes.metadata_file_id ?? null }, updated_at: new Date().toISOString(),
   }).eq("id", open.id);
   await d.sendText(confirmationMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start, meetUrl: meeting.meetUrl }));
   const sent = await sendSellerAndGroup(d, seller, product, lead.ticket);
-  const l = slotLabel(option.start);
-  await timeline(d.sb, lead.leadId, "sdr_meeting_booked", open.id, { offer_id: open.id, seller_name: seller.nome_completo, product, options: optionsText(open.options), chosen: `Opção ${hit.n}: ${l.day}, às ${l.time}`, meeting_url: meeting.meetUrl, origin: d.origin, problems: meeting.problems, seller_link_sent: sent.sellerSent, group_link: sent.groupSent, deal_id: deal.piperun_deal_id, crm_deal_uuid: deal.id, crm_activity_id: meeting.activity.id });
-  await writeBriefing(d, deal, lead.leadId, product, [`Horários oferecidos: ${optionsText(open.options).join("; ")}`, `Horário escolhido: ${l.day}, às ${l.time} (opção ${hit.n})`], open.id);
+  await timeline(d.sb, lead.leadId, "sdr_meeting_booked", open.id, { offer_id: open.id, seller_name: seller.nome_completo, product, options: optionsText(open.options), chosen: `Opção ${hit.n}: ${l.day}, às ${l.time}`, meeting_url: meeting.meetUrl, origin: d.origin, problems: meeting.problems, seller_link_sent: sent.sellerSent, group_link: sent.groupSent, deal_id: deal.piperun_deal_id, crm_deal_uuid: deal.id, crm_activity_id: meeting.activity.id, meeting_id: meeting.meetingId });
+  await writeBriefing(d, deal, lead.leadId, product, facts, open.id, summary);
   return { leadId: lead.leadId, pause: true, events: [{ kind: "meeting_scheduled", reason: `${l.day}, às ${l.time}`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_criada: ${l.day} ${l.time}${meeting.problems.length ? ` (pendências: ${meeting.problems.join(", ")})` : ""}` };
 }

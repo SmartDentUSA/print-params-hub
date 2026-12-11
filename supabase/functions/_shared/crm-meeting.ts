@@ -3,6 +3,8 @@
 // `reuniao_agendada` na timeline e mesmo disparo do briefing: a reunião do agente aparece nos mesmos lugares.
 // deno-lint-ignore-file no-explicit-any
 import { addDealNote, piperunPost } from "./piperun-field-map.ts";
+import { buildMeetingMetadata, eventPrivateProps, patchMeetingMetadata, type MeetingMetadata, type MetadataInput } from "./meeting-metadata.ts";
+import { saveMetadataFile } from "./meeting-metadata-drive.ts";
 
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -31,16 +33,20 @@ export type MeetingInput = {
   /** Envia o convite da agenda ao vendedor por e-mail (agendamento automático). */
   notifySeller?: boolean;
   extra?: Record<string, unknown>;
+  /** Nome do evento na agenda (leitura humana); o código único da reunião é acrescentado ao final. */
+  calendarTitle?: string;
+  /** Contexto conhecido antes da reunião, para a ficha (produto, agente, origem, qualificação e oferta). */
+  meta?: Pick<MetadataInput, "product" | "agent" | "origin" | "qualification" | "offer">;
 };
-export type MeetingResult = { activity: any; meetUrl: string | null; calendarEventId: string | null; piperunActivityId: number | null; timelineOk: boolean; problems: string[] };
+export type MeetingResult = { activity: any; meetUrl: string | null; calendarEventId: string | null; piperunActivityId: number | null; timelineOk: boolean; problems: string[]; meetingId: string; metadata: MeetingMetadata | null };
 
-async function createMeet(env: MeetingEnv, o: { summary: string; description: string; startIso: string; endIso: string; attendees: string[]; id?: string; notify?: boolean; fonte: string }): Promise<{ url: string; eventId: string } | null> {
+async function createMeet(env: MeetingEnv, o: { summary: string; description: string; startIso: string; endIso: string; attendees: string[]; id?: string; notify?: boolean; props: Record<string, string> }): Promise<{ url: string; eventId: string; conferenceId: string | null } | null> {
   if (!env.lovableKey || !env.calendarKey) return null;
   const headers = { Authorization: `Bearer ${env.lovableKey}`, "X-Connection-Api-Key": env.calendarKey, "Content-Type": "application/json" };
   const read = (ev: any) => {
     const ep = ev?.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video");
     const url = ep?.uri ?? ev?.hangoutLink ?? null;
-    return url && ev?.id ? { url: String(url), eventId: String(ev.id) } : null;
+    return url && ev?.id ? { url: String(url), eventId: String(ev.id), conferenceId: ev?.conferenceData?.conferenceId ? String(ev.conferenceData.conferenceId) : null } : null;
   };
   try {
     const r = await fetch(`${CAL}/calendars/primary/events?conferenceDataVersion=1&sendUpdates=${o.notify ? "all" : "none"}`, {
@@ -53,7 +59,8 @@ async function createMeet(env: MeetingEnv, o: { summary: string; description: st
         // O vendedor entra como convidado da agenda para não precisar pedir entrada na sala.
         attendees: o.attendees.map((email) => ({ email })),
         conferenceData: { createRequest: { requestId: o.id ?? crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
-        extendedProperties: { private: { source: o.fonte } },
+        // Identificadores internos, visíveis só para quem tem a agenda: dizem de qual vendedor, lead e negócio é o compromisso.
+        extendedProperties: { private: o.props },
       }),
     });
     const ev = await r.json().catch(() => null);
@@ -62,7 +69,11 @@ async function createMeet(env: MeetingEnv, o: { summary: string; description: st
     if (r.status === 409 && o.id) {
       const g = await fetch(`${CAL}/calendars/primary/events/${encodeURIComponent(o.id)}`, { headers });
       const existing = await g.json().catch(() => null);
-      if (g.ok && existing?.status !== "cancelled") return read(existing);
+      if (g.ok && existing?.status !== "cancelled") {
+        // A nova tentativa mantém o evento e atualiza os identificadores para os desta reunião.
+        await fetch(`${CAL}/calendars/primary/events/${encodeURIComponent(o.id)}?sendUpdates=none`, { method: "PATCH", headers, body: JSON.stringify({ extendedProperties: { private: o.props } }) }).catch(() => {});
+        return read(existing);
+      }
     }
     console.warn("[crm-meeting] calendar", r.status, JSON.stringify(ev).slice(0, 300));
     return null;
@@ -85,9 +96,12 @@ export async function scheduleCrmMeeting(sb: any, env: MeetingEnv, i: MeetingInp
   const { deal } = i;
   const problems: string[] = [];
   const start = i.start, end = new Date(start.getTime() + i.durationMin * 60_000);
-  const calendarTitle = meetingCalendarTitle(i.title, deal.deal_title, i.calendarEventId ?? crypto.randomUUID());
+  // Identificador interno da reunião: é o da atividade do CRM, definido antes para ir junto no evento da agenda.
+  const meetingId = crypto.randomUUID();
+  const leadId = await canonicalLeadId(sb, deal.lead_id);
+  const calendarTitle = i.calendarTitle ? meetingCalendarTitle(i.calendarTitle, null, meetingId) : meetingCalendarTitle(i.title, deal.deal_title, i.calendarEventId ?? meetingId);
   const sellerEmail = i.seller?.email && /@/.test(i.seller.email) ? [i.seller.email] : [];
-  const meet = await createMeet(env, { summary: calendarTitle, description: i.description, startIso: start.toISOString(), endIso: end.toISOString(), attendees: sellerEmail, id: i.calendarEventId, notify: i.notifySeller, fonte: i.fonte });
+  const meet = await createMeet(env, { summary: calendarTitle, description: i.description, startIso: start.toISOString(), endIso: end.toISOString(), attendees: sellerEmail, id: i.calendarEventId, notify: i.notifySeller, props: eventPrivateProps({ source: i.fonte, meetingId, leadId, dealId: deal.id, piperunDealId: deal.piperun_deal_id, sellerId: i.seller?.id, sellerEmail: sellerEmail[0] }) });
   const meetUrl = meet?.url ?? null;
   if (!meet) problems.push("agenda_google_sem_evento");
   const n = Number(deal.piperun_deal_id);
@@ -102,16 +116,36 @@ export async function scheduleCrmMeeting(sb: any, env: MeetingEnv, i: MeetingInp
     if (!piperunActivityId) problems.push("piperun_sem_atividade");
     if (meetUrl) await addDealNote(env.piperunKey, pid, `<b>Reunião agendada</b> por ${esc(i.byName)} (CRM Smart Dent)<br>${esc(i.title)}<br>Google Meet: <a href="${esc(meetUrl)}">${esc(meetUrl)}</a>`);
   }
-  const leadId = await canonicalLeadId(sb, deal.lead_id);
   const { data: activity, error } = await sb.from("crm_activities").insert({
-    deal_id: deal.id, lead_id: leadId, kind: "reuniao", title: i.title,
+    id: meetingId, deal_id: deal.id, lead_id: leadId, kind: "reuniao", title: i.title,
     due_at: start.toISOString(), meeting_url: meetUrl, assigned_team_member_id: i.seller?.id ?? null, assigned_name: i.seller?.nome_completo ?? null,
     created_by: i.createdBy, created_by_name: i.byName, piperun_activity_id: piperunActivityId,
   }).select("*").single();
   if (error) throw new Error(`crm_activities: ${error.message}`);
   // Uma linha por reunião na timeline: é também o estado que a análise pós-reunião acompanha (data do evento = início da reunião).
   let timelineOk = false;
+  let metadata: MeetingMetadata | null = null;
   if (leadId) {
+    // Ficha da reunião: fotografia do que se sabe agora (antes da reunião) + identificadores. Vai para o banco e para o Drive.
+    try {
+      const { data: lead } = await sb.from("lia_attendances").select("id, nome, especialidade, area_atuacao, cidade, uf, produto_interesse, intelligence_score_total, pessoa_piperun_id, equip_scanner, equip_impressora").eq("id", leadId).is("merged_into", null).maybeSingle();
+      metadata = buildMeetingMetadata({
+        meetingId, createdAt: new Date().toISOString(), source: i.fonte, lead, deal, seller: i.seller, ...(i.meta ?? {}),
+        meeting: { title: i.title, start: start.toISOString(), end: end.toISOString(), durationMin: i.durationMin },
+        calendar: { calendarId: meet ? "primary" : null, eventId: meet?.eventId ?? null, meetUrl, conferenceId: meet?.conferenceId ?? null, title: calendarTitle }, piperunActivityId,
+      });
+      try {
+        const file = await saveMetadataFile(metadata);
+        metadata = patchMeetingMetadata(metadata, { integracoes: { metadata_file_id: file.fileId, metadata_folder_id: file.folderId, metadata_file_status: "gravado" } }, metadata.atualizado_em);
+        // O arquivo passa a conter o próprio identificador (nova gravação curta; falha aqui não muda o vínculo).
+        await saveMetadataFile(metadata, file.fileId).catch(() => {});
+      } catch (e) {
+        // Falha no Drive não desfaz o agendamento: a ficha fica no banco e a rotina de reuniões tenta gravar de novo.
+        console.warn("[crm-meeting] ficha no Drive", (e as Error)?.message ?? e);
+        metadata = patchMeetingMetadata(metadata, { integracoes: { metadata_file_status: "falha_drive" } }, metadata.atualizado_em);
+        problems.push("ficha_sem_arquivo_no_drive");
+      }
+    } catch (e) { console.warn("[crm-meeting] ficha", (e as Error)?.message ?? e); problems.push("ficha_nao_gerada"); }
     const { error: tlErr } = await sb.from("lead_activity_log").insert({
       lead_id: leadId, event_type: "reuniao_agendada", event_timestamp: start.toISOString(),
       entity_type: "deal", entity_id: String(deal.piperun_deal_id ?? deal.id), entity_name: i.title,
@@ -120,7 +154,8 @@ export async function scheduleCrmMeeting(sb: any, env: MeetingEnv, i: MeetingInp
         status: meet ? "created" : "no_meet", title: i.title, start_at: start.toISOString(), meeting_url: meetUrl, meet_url: meetUrl,
         calendar_event_id: meet?.eventId ?? null, calendar_title: calendarTitle, scheduled_start: start.toISOString(), scheduled_end: end.toISOString(),
         deal_id: pid, crm_deal_uuid: deal.id, crm_activity_id: activity.id,
-        seller_name: i.seller?.nome_completo ?? i.byName, seller_team_member_id: i.seller?.id ?? null, by: i.byName, fonte: i.fonte, ...(i.extra ?? {}),
+        seller_name: i.seller?.nome_completo ?? i.byName, seller_team_member_id: i.seller?.id ?? null, seller_email: sellerEmail[0] ?? null, by: i.byName, fonte: i.fonte, ...(i.extra ?? {}),
+        meeting_id: meetingId, metadata,
       },
     });
     if (tlErr) { console.warn("[crm-meeting] timeline reuniao_agendada", tlErr.message); problems.push("timeline_sem_registro"); }
@@ -129,5 +164,5 @@ export async function scheduleCrmMeeting(sb: any, env: MeetingEnv, i: MeetingInp
     const ping = fetch(`${env.supabaseUrl}/functions/v1/crm-meeting-briefing`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.text()).catch(() => {});
     (globalThis as any).EdgeRuntime?.waitUntil?.(ping);
   } else problems.push("negocio_sem_lead");
-  return { activity, meetUrl, calendarEventId: meet?.eventId ?? null, piperunActivityId, timelineOk, problems };
+  return { activity, meetUrl, calendarEventId: meet?.eventId ?? null, piperunActivityId, timelineOk, problems, meetingId, metadata };
 }

@@ -188,9 +188,19 @@ export function riAggregate(all: RiRow[]) {
     if (neg && neg.n >= 2) recomendacoes.push({ titulo: "Concorrente mais presente", texto: `Citado em ${neg.n} de ${N} apresentações. Revisar a argumentação competitiva e os comparativos.`, base: `marca:${neg.k}`, ids: neg.ids });
   }
 
+  // Qualificação do SDR (antes × depois): só reuniões com briefing pré-reunião guardado na ficha.
+  const sdr = rows.filter((r) => r.analysis!.pre_pos);
+  const sdrList = (pickFn: (p: NonNullable<RiAnalysis["pre_pos"]>) => string[]) => sdr.flatMap((r) => pickFn(r.analysis!.pre_pos!).map((texto) => ({ texto, id: r.id }))).slice(0, 12);
+  const qualificacao_sdr = {
+    n: sdr.length, ids: sdr.map((r) => r.id),
+    objecoes_antecipadas: sdr.reduce((s, r) => s + r.analysis!.pre_pos!.objecoes_ja_identificadas.length, 0), objecoes_novas: sdr.reduce((s, r) => s + r.analysis!.pre_pos!.objecoes_novas.length, 0),
+    perguntas: sdrList((p) => p.perguntas_que_cabiam.map((q) => q.pergunta)), melhorias: sdrList((p) => p.melhorias_qualificacao),
+  };
+
   return {
     min_amostra: RI_MIN_SAMPLE, amostra_ok: N >= RI_MIN_SAMPLE, processamento,
     executiva: {
+      qualificacao_sdr,
       apresentacoes: { n: N, ids: rows.map((r) => r.id) },
       conversao: { ...conv(rows), abertos: rows.filter((r) => r.outcome === "aberto").length, sem_vinculo: rows.filter((r) => r.outcome === "sem_vinculo").length, ids_ganhos: won.map((r) => r.id), ids_perdidos: lost.map((r) => r.id) },
       prioritarias, cross_sell: { oportunidades: crossN, fundamentadas: crossFund, reunioes: cross.size, ids: [...cross] }, barreiras,

@@ -12,6 +12,9 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { gatherMeetingContext, renderMeetingContext } from "../_shared/meeting-context.ts";
 import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, normalizeCoverage, normalizeProcedures, PORTFOLIO_CATEGORIES, PROCEDURES, type Analysis, type DriveDoc } from "./rules.ts";
 import type { MeetingSupport } from "../_shared/meeting-support.ts";
+import { patchMeetingMetadata, riMeetKnown, riMeetRef, riMeetRow, transcriptStatus, type MetadataPatch } from "../_shared/meeting-metadata.ts";
+import { metadataFolderInfo, saveMetadataFile } from "../_shared/meeting-metadata-drive.ts";
+const RI_MIN_CHARS = 200, RI_MAX_CHARS = 400_000;
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -51,15 +54,17 @@ async function gw(connector: string, key: string, path: string): Promise<{ ok: b
 
 async function findDoc(eventId: string, attachmentsOnly = false) {
   const ev = await gw("google_calendar", CAL_KEY, `/calendar/v3/calendars/primary/events/${eventId}`);
+  // Evento apagado da agenda conta como reunião cancelada.
+  if (ev.status === 404 || ev.status === 410) return { docs: [], summary: "", event: { status: "cancelled" } as any };
   if (!ev.ok) throw new Error(`calendar_${ev.status}: ${ev.text.slice(0, 200)}`);
   const event = JSON.parse(ev.text);
   // Antes do horário marcado só vale o anexo do próprio evento (reunião feita mais cedo); a pasta fica para depois.
-  if (attachmentsOnly) return { docs: pickNotesDocs({ attachments: event.attachments ?? [], folderDocs: [], eventSummary: "" }), summary: String(event.summary ?? "") };
+  if (attachmentsOnly) return { docs: pickNotesDocs({ attachments: event.attachments ?? [], folderDocs: [], eventSummary: "" }), summary: String(event.summary ?? ""), event };
   const q = encodeURIComponent(`'${MEET_NOTES_FOLDER_ID}' in parents and mimeType='${DOC_MIME}' and trashed=false and createdTime > '${new Date(Date.now() - 4 * 86400000).toISOString()}'`);
   const fl = await gw("google_drive", DRIVE_KEYS[DRIVE_KEYS.length - 1], `/drive/v3/files?q=${q}&fields=files(id,name,mimeType,createdTime,modifiedTime)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`);
   if (!fl.ok) throw new Error(`drive_list_${fl.status}: ${fl.text.slice(0, 200)}`);
   const folderDocs = (JSON.parse(fl.text).files ?? []) as DriveDoc[];
-  return { docs: pickNotesDocs({ attachments: event.attachments ?? [], folderDocs, eventSummary: String(event.summary ?? "") }), summary: String(event.summary ?? "") };
+  return { docs: pickNotesDocs({ attachments: event.attachments ?? [], folderDocs, eventSummary: String(event.summary ?? "") }), summary: String(event.summary ?? ""), event };
 }
 
 /** Exporta o texto com a primeira conexão que tiver acesso; null se nenhuma consegue abrir. */
@@ -167,13 +172,52 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
   if (!st.calendar_event_id) return { status: "skipped", reason: "no_calendar_event" };
   const due = force ? "search" : dueState(st.scheduled_start, st.scheduled_end);
   if (due === "wait") return { status: "waiting" };
+  // Ficha da reunião (quando existe): recebe só os vínculos técnicos; o arquivo do Drive é regravado quando algo muda
+  // ou quando a gravação anterior falhou. Reunião sem ficha (agendada antes desta versão) segue como sempre.
+  const syncMeta = async (patch: MetadataPatch) => {
+    if (!st.metadata?.identificacao?.meeting_id) return;
+    const key = (m: any) => JSON.stringify([m.agendamento?.situacao, m.agendamento?.inicio, m.integracoes?.transcript_status, m.integracoes?.transcript_file_id, m.revenue_intelligence?.status]);
+    const before = key(st.metadata), stamp = new Date().toISOString();
+    st.metadata = patchMeetingMetadata(st.metadata, patch, stamp);
+    if (before === key(st.metadata) && st.metadata.integracoes?.metadata_file_status === "gravado") return;
+    try {
+      const f = await saveMetadataFile(st.metadata, st.metadata.integracoes?.metadata_file_id ?? null);
+      st.metadata = patchMeetingMetadata(st.metadata, { integracoes: { metadata_file_id: f.fileId, metadata_file_status: "gravado", ...(f.folderId ? { metadata_folder_id: f.folderId } : {}) } }, stamp);
+    } catch (e) {
+      console.warn("[blueprint-analyzer] ficha no Drive", String((e as Error)?.message ?? e).slice(0, 200));
+      st.metadata = patchMeetingMetadata(st.metadata, { integracoes: { metadata_file_status: "falha_drive" } }, stamp);
+    }
+  };
   const save = async (patch: Record<string, unknown>) => {
+    if (typeof patch.status === "string") await syncMeta({ integracoes: { transcript_status: transcriptStatus(patch.status), ...(patch.doc_id ? { transcript_file_id: String(patch.doc_id) } : {}), ...(Array.isArray(patch.found_docs) ? { transcript_candidatos: patch.found_docs as string[] } : {}) } });
     st.analysis = { ...a, ...patch, checked_at: new Date().toISOString(), checks: (a.checks ?? 0) + 1 };
     const { error } = await sb.from("lead_activity_log").update({ event_data: st, updated_at: new Date().toISOString() }).eq("id", row.id);
     if (error) throw new Error(`state_update: ${error.message}`);
   };
   const early = due === "early";
-  const { docs, summary } = await findDoc(st.calendar_event_id, early);
+  const { docs, summary, event } = await findDoc(st.calendar_event_id, early);
+  // Reunião cancelada na agenda: sai da rotina e libera o horário do vendedor; nenhuma transcrição é procurada.
+  if (event?.status === "cancelled") {
+    st.status = "cancelled";
+    await syncMeta({ situacao: "cancelada", integracoes: { transcript_status: "reuniao_cancelada" }, revenue_intelligence: { status: "nao_se_aplica" } });
+    st.analysis = { ...a, status: "cancelled", reason: "Evento cancelado ou apagado na agenda", checked_at: new Date().toISOString() };
+    const { error } = await sb.from("lead_activity_log").update({ event_data: st, updated_at: new Date().toISOString() }).eq("id", row.id);
+    if (error) throw new Error(`state_update: ${error.message}`);
+    return { status: "cancelled" };
+  }
+  // Reunião remarcada na agenda: a mesma reunião (mesmo evento e mesma ficha) passa a valer no novo horário.
+  const newStart = event?.start?.dateTime ? new Date(event.start.dateTime).toISOString() : null;
+  const newEnd = event?.end?.dateTime ? new Date(event.end.dateTime).toISOString() : null;
+  if (!force && newStart && newEnd && st.scheduled_start && Math.abs(new Date(newStart).getTime() - new Date(st.scheduled_start).getTime()) > 60_000) {
+    const from = String(st.scheduled_start);
+    st.scheduled_start = newStart; st.scheduled_end = newEnd; st.start_at = newStart;
+    st.reschedules = [...(Array.isArray(st.reschedules) ? st.reschedules : []), { from, to: newStart, detected_at: new Date().toISOString() }].slice(-10);
+    await syncMeta({ reagendado: { de: from, para: newStart, fim: newEnd } });
+    const { error } = await sb.from("lead_activity_log").update({ event_data: st, event_timestamp: newStart, updated_at: new Date().toISOString() }).eq("id", row.id);
+    if (error) throw new Error(`state_update: ${error.message}`);
+    if (st.crm_activity_id) await sb.from("crm_activities").update({ due_at: newStart }).eq("id", st.crm_activity_id).is("done_at", null);
+    return { status: "rescheduled" };
+  }
   if (early && !docs.length) return { status: "waiting" };
   let doc: { id: string; name: string; via: string } | null = null;
   let text = "";
@@ -223,6 +267,24 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     const { data: old } = await sb.from("lead_activity_log").select("id, event_data").eq("lead_id", row.lead_id).eq("event_type", "reuniao_analisada").eq("dedupe_hash", analysisDedupe(st)).maybeSingle();
     if (old) await sb.from("lead_activity_log").update({ event_data: { ...((old as any).event_data ?? {}), analysis, notes_text: text, lead_name: leadName, doc_id: doc.id, doc_url: docUrl, doc_name: doc.name } } as never).eq("id", (old as any).id);
   }
+  // Revenue Intelligence: a reunião transcrita entra na mesma base (crm_ri_meetings) com a ficha e o briefing pré-reunião.
+  // Uma linha por reunião; repetir a rotina não duplica. A análise continua passando pela triagem e elegibilidade do RI.
+  try {
+    const d = { crm_activity_id: st.crm_activity_id ?? null, dedupe_key: `meetanalysis:${st.deal_id}`, title: st.title ?? null, scheduled_start: st.scheduled_start ?? null, crm_deal_uuid: st.crm_deal_uuid ?? null, seller_team_member_id: st.seller_team_member_id ?? null, seller_name: st.seller_name ?? null, lead_name: leadName, notes_text: text, doc_id: doc.id };
+    const { ref, legacy } = riMeetRef(d, row.id);
+    const { data: have } = await sb.from("crm_ri_meetings").select("id, source_ref, happened_at").eq("source", "meet").in("source_ref", [ref, legacy]);
+    let riId: string | null = (have ?? []).find((r: any) => r.source_ref === ref)?.id ?? null;
+    if (!riId && !riMeetKnown((have ?? []) as any)(d, row.id, st.scheduled_start ?? null)) {
+      if (st.metadata) st.metadata = patchMeetingMetadata(st.metadata, { integracoes: { transcript_file_id: doc.id, transcript_status: "transcript_linked" } }, now);
+      const riRow = riMeetRow({ id: row.id, lead_id: row.lead_id, event_timestamp: now, event_data: d }, { minChars: RI_MIN_CHARS, maxChars: RI_MAX_CHARS, createdBy: "Importação automática", metadata: st.metadata ?? null, now });
+      if (riRow) {
+        const ins = await sb.from("crm_ri_meetings").upsert(riRow as never, { onConflict: "source,source_ref", ignoreDuplicates: true }).select("id").maybeSingle();
+        if (ins.error) console.warn("[blueprint-analyzer] revenue intelligence", ins.error.message);
+        riId = (ins.data as any)?.id ?? null;
+      }
+    }
+    await syncMeta({ revenue_intelligence: riId ? { status: "importada", ri_meeting_id: riId } : { status: "nao_importada" } });
+  } catch (e) { console.warn("[blueprint-analyzer] revenue intelligence", String((e as Error)?.message ?? e).slice(0, 200)); }
   // Tarefas no negócio (uma vez por reunião, mesmo quando a análise é refeita).
   let tasksCreated: number = a.tasks_created ?? -1;
   if (tasksCreated < 0) {
@@ -250,6 +312,13 @@ Deno.serve(async (req) => {
   const authed = await authorize(req, sb);
   if (wantsTarget && !authed) return json({ error: "unauthorized" }, 401);
   if (!LOVABLE_API_KEY || !CAL_KEY || !DRIVE_KEYS.length) return json({ error: "connectors_not_configured" }, 500);
+  // Conferência da pasta das fichas no Drive (cria a subpasta se faltar). Sem login devolve só se funcionou e se há link público.
+  if (body?.metadata_check) {
+    try {
+      const info = await metadataFolderInfo();
+      return json(authed ? { ok: true, ...info } : { ok: true, public_link: info.public_link, restricted: info.access.every((x) => x.type === "user") });
+    } catch (e) { const msg = String((e as Error)?.message ?? e); return json({ ok: false, error: authed ? msg.slice(0, 300) : (/^drive_\d+/.exec(msg)?.[0] ?? "drive_falhou") }, 502); }
+  }
 
   // A rotina periódica também garante o briefing das reuniões que ainda vão acontecer (sem esperar a resposta).
   if (!wantsTarget) {
@@ -268,6 +337,15 @@ Deno.serve(async (req) => {
   const results = [];
   for (const r of data ?? []) {
     if ((r as any).event_data?.analysis?.status === "done" || (r as any).event_data?.analysis?.status === "no_notes") { if (!body?.force) continue; }
+    // Ficha cuja gravação no Drive falhou no agendamento: nova tentativa aqui, sem depender da transcrição.
+    const md = (r as any).event_data?.metadata;
+    if (md?.identificacao?.meeting_id && md.integracoes?.metadata_file_status !== "gravado") {
+      try {
+        const f = await saveMetadataFile(md, md.integracoes?.metadata_file_id ?? null);
+        (r as any).event_data.metadata = patchMeetingMetadata(md, { integracoes: { metadata_file_id: f.fileId, metadata_file_status: "gravado", ...(f.folderId ? { metadata_folder_id: f.folderId } : {}) } }, new Date().toISOString());
+        await sb.from("lead_activity_log").update({ event_data: (r as any).event_data }).eq("id", (r as any).id);
+      } catch (e) { console.warn("[blueprint-analyzer] ficha (nova tentativa)", String((e as Error)?.message ?? e).slice(0, 200)); }
+    }
     try { results.push({ deal_id: (r as any).event_data?.deal_id, ...(await processRow(sb, r as any, !!body?.force)) }); }
     catch (e) {
       const msg = String((e as Error).message ?? e).slice(0, 400);

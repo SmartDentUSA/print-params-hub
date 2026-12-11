@@ -5663,6 +5663,7 @@ export type Database = {
           lead_score: number | null
           link_status: string
           meeting_type: string | null
+          metadata: Json | null
           model: string | null
           qualification_coverage: number | null
           rag_sources: Json | null
@@ -5701,6 +5702,7 @@ export type Database = {
           lead_score?: number | null
           link_status?: string
           meeting_type?: string | null
+          metadata?: Json | null
           model?: string | null
           qualification_coverage?: number | null
           rag_sources?: Json | null
@@ -5738,6 +5740,7 @@ export type Database = {
           lead_score?: number | null
           link_status?: string
           meeting_type?: string | null
+          metadata?: Json | null
           model?: string | null
           qualification_coverage?: number | null
           rag_sources?: Json | null

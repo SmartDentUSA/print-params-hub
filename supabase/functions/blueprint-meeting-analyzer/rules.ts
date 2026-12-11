@@ -1,7 +1,7 @@
 // Regras puras da análise pós-reunião (sem rede) — testadas em rules_test.ts.
 import type { MeetingSupport } from "../_shared/meeting-support.ts";
 
-export const MEET_NOTES_FOLDER_ID = "1yiMle9IVXelCuGBr-HVQnrJ0aIRxUsUJ"; // "Meet Recordings" de oraculosmartdent@gmail.com
+export { MEET_NOTES_FOLDER_ID } from "../_shared/meeting-metadata.ts"; // "Meet Recordings" de oraculosmartdent@gmail.com
 export const DOC_MIME = "application/vnd.google-apps.document";
 /** Começa a procurar 15 min após o início (reuniões podem terminar antes do previsto; sem documento, só espera). */
 export const SEARCH_AFTER_START_MS = 15 * 60 * 1000;
