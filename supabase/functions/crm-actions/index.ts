@@ -14,6 +14,7 @@ import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
+import { refreshInstanceStatus } from "./instance-status.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -1202,13 +1203,26 @@ const agentRow = (a: AgentConfig) => ({
   is_active: a.is_active, is_default: a.is_default, instance_ids: [...new Set(a.instance_ids ?? [])], conversion_origin: blank(a.conversion_origin), settings: a.settings, tools: a.tools, followup: a.followup,
 });
 const INSTANCE_COLS = "id, nome_completo, ativo, messaging_provider, evolution_instance_name, evolution_phone, evolution_enabled, evolution_status, evo_go_status";
-async function instanceRows(): Promise<InstanceRow[]> {
+async function instanceRows(refresh = false): Promise<InstanceRow[]> {
   const [team, official] = await Promise.all([
     sb.from("team_members").select(INSTANCE_COLS).eq("ativo", true).not("evolution_instance_name", "is", null),
     sb.from("social_zernio_accounts").select("id,zernio_account_id,platform,handle,display_name,active,raw").eq("platform", "whatsapp"),
   ]);
   if (team.error || official.error) throw new HttpError("Não foi possível carregar as instâncias de WhatsApp.", 500);
-  return [...(team.data ?? []) as InstanceRow[], ...officialInstanceRows((official.data ?? []) as OfficialInstanceRow[])];
+  const rows = (team.data ?? []) as InstanceRow[];
+  const current = refresh ? await refreshInstanceStatus(rows, async (row, provider) => {
+    const name = provider === "evolution_go" ? "smart-ops-evogo-status" : "smart-ops-evolution-manager";
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: "POST", headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ member_id: row.id, ...(provider === "evolution" ? { action: "get_status", instance_name: row.evolution_instance_name } : {}) }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return null;
+    const result = await response.json();
+    if (result.ok === false || result.error) return null;
+    return result.state ?? result.status;
+  }) : rows;
+  return [...current, ...officialInstanceRows((official.data ?? []) as OfficialInstanceRow[])];
 }
 // ── Vendedores habilitados (só administrador) ──
 const SellerSetIn = z.object({ team_member_id: uuid, enabled: z.boolean() });
@@ -1255,7 +1269,7 @@ async function actionAgentList(ctx: Ctx) {
   requireAdmin(ctx, AGENT_ADMIN);
   const { data, error } = await sb.from("crm_agents").select("*").order("is_default", { ascending: false }).order("name");
   if (error) throw new HttpError("Não foi possível carregar os agentes.", 500);
-  const instances = agentInstances(await instanceRows(), data ?? []);
+  const instances = agentInstances(await instanceRows(true), data ?? []);
   return { agents: data ?? [], instances, defaults: defaultAgent(), tool_labels: AGENT_TOOL_LABELS, followup_statuses: FOLLOWUP_STATUSES, timezones: AGENT_TIMEZONES };
 }
 async function actionAgentSave(ctx: Ctx, raw: unknown) {
