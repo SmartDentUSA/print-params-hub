@@ -45,7 +45,7 @@ export type AgentDraft = {
   instance_ids: string[];
   /** Origem CRM: identifica no CRM os leads qualificados por este agente. */
   conversion_origin: string;
-  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources; adaptive?: { enabled: boolean }; scheduling?: { enabled: boolean; blocked_dates: string[] } };
+  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources; adaptive?: { enabled: boolean; playbook?: boolean }; scheduling?: { enabled: boolean; blocked_dates: string[] } };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: AgentFollowupStep[] };
 };

@@ -117,3 +117,16 @@
 - [ ] Teste real de ponta a ponta (cria lead, negócio, reunião e Meet de verdade) — depende de o usuário autorizar e indicar o contato de homologação; não foi executado.
 - [ ] Etapa do negócio ao agendar pelo agente: hoje não muda (igual ao agendamento manual do CRM) — aguarda decisão do usuário.
 - [ ] Follow-up automático dos agentes continua só salvo (não executa), então não há follow-up a cancelar; ferramenta de agendamento ainda não é configurável pelo Construtor.
+
+## Ciclo completo das reuniões (formulário → análise → melhoria contínua)
+- [x] Ficha com fotografia das respostas do formulário oficial (aplicáveis, respondidos, pendentes, cobertura), imutável após o agendamento.
+- [x] Análise automática do Revenue Intelligence com fila, limite diário, tentativas limitadas e chave do administrador (desligada por padrão).
+- [x] Cancelamento e reagendamento da agenda refletidos na atividade, na linha do tempo, na reserva do vendedor e em nota no PipeRun.
+- [x] Mapa de objeções com produto, intensidade, relação com o SDR, origem do momento e clientes distintos; filtros por especialidade, estado e origem.
+- [x] Aba SDR Intelligence e aba Melhoria contínua (playbook, conteúdos e conhecimento com aprovação, edição, publicação e volta de versão).
+- [x] Agente consulta o playbook publicado quando a opção está ligada no agente (desligada por padrão).
+- [x] Fichas reconstruídas para reuniões antigas, sem inventar briefing.
+- [ ] Ligar a análise automática — depende do usuário (gera custo de IA por reunião).
+- [ ] Demonstração de ponta a ponta com reunião real — depende de contato de homologação e login de administrador.
+- [ ] Gravar conhecimento aprovado na base técnica (RAG V3) — não feito; hoje o item aprovado e publicado chega ao agente pela lista de recomendações.
+- [ ] Busca ao vivo no Google Drive para conteúdos e identificador da gravação do Meet — dependem de ampliar permissões do Google (não solicitado).

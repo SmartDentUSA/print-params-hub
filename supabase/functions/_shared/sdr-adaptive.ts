@@ -121,7 +121,24 @@ export type AdaptiveContext = {
   qualification: Qualification | null;
   lead: { known: boolean; facts: string[]; history: string[] };
   knowledge: string[];
+  /** Playbook aprovado e publicado pela equipe para o produto em conversa (só quando a integração está ligada no agente). */
+  playbook?: { perguntas: string[]; conhecimento: string[] };
 };
+export type PublishedRec = { kind: string; status: string; product: string | null; payload: Record<string, unknown> | null };
+/**
+ * Só recomendações PUBLICADAS e só as do produto em conversa. Perguntas são contextuais (nunca obrigatórias);
+ * o conhecimento é o que a equipe revisou e publicou. Rascunho, aprovada sem publicar e arquivada nunca chegam ao agente.
+ */
+export function playbookLines(recs: PublishedRec[], product: string | null): { perguntas: string[]; conhecimento: string[] } {
+  const p = normText(product);
+  if (!p) return { perguntas: [], conhecimento: [] };
+  const mine = recs.filter((r) => r.status === "publicada" && r.product && (normText(r.product).includes(p) || p.includes(normText(r.product))));
+  const txt = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  return {
+    perguntas: mine.filter((r) => r.kind === "playbook" && txt(r.payload?.pergunta_sugerida, 1)).slice(0, 6).map((r) => `${txt(r.payload?.pergunta_sugerida, 240)}${txt(r.payload?.contexto, 1) ? ` — ${txt(r.payload?.contexto, 200)}` : ""}`),
+    conhecimento: mine.filter((r) => r.kind === "knowledge" && txt(r.payload?.texto, 1)).slice(0, 6).map((r) => txt(r.payload?.texto, 300)),
+  };
+}
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 
 /** Bloco que entra no prompt. É só contexto interno: o agente usa, mas nunca mostra ao contato. */
@@ -149,6 +166,8 @@ export function adaptiveBlock(c: AdaptiveContext): string {
     } else lines.push("Todos os campos do formulário já estão respondidos: não faça novas perguntas de qualificação.");
     out.push(lines.join("\n"));
   }
+  if (c.playbook?.perguntas.length) out.push(`## Playbook aprovado pela equipe (perguntas contextuais)\nUse SOMENTE quando o assunto surgir naturalmente e a informação ainda não for conhecida. Não são obrigatórias, não faça todas e nunca em sequência.\n${c.playbook.perguntas.map((q) => `- ${q}`).join("\n")}`);
+  if (c.playbook?.conhecimento.length) out.push(`## Informações revisadas e publicadas pela equipe\n${c.playbook.conhecimento.map((k) => `- ${k}`).join("\n")}`);
   if (c.knowledge.length) out.push(`## Conhecimento validado sobre o produto (única fonte para afirmações técnicas)\n${c.knowledge.map((k) => `- ${k}`).join("\n")}`);
   out.push([
     "## Como usar",

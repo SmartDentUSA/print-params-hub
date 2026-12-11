@@ -51,7 +51,7 @@ export type ActivityKind = typeof ACTIVITY_KINDS[number];
 export const ACTIVITY_LABEL: Record<ActivityKind, string> = { ligacao: "Ligação", reuniao: "Reunião", follow_up: "Follow-up", tarefa: "Tarefa" };
 
 export type CrmActivity = {
-  id: string; deal_id: string; kind: ActivityKind; title: string; due_at: string | null; done_at: string | null;
+  id: string; deal_id: string; kind: ActivityKind; title: string; due_at: string | null; done_at: string | null; cancelled_at?: string | null;
   meeting_url: string | null; assigned_name: string | null; created_by_name: string | null; created_at: string;
 };
 export type CrmNote = { id: string; body: string; created_by_name: string | null; created_at: string; piperun_synced: boolean; audio?: CrmMedia | null };

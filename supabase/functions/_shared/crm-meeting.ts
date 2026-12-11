@@ -5,6 +5,7 @@
 import { addDealNote, piperunPost } from "./piperun-field-map.ts";
 import { buildMeetingMetadata, eventPrivateProps, patchMeetingMetadata, type MeetingMetadata, type MetadataInput } from "./meeting-metadata.ts";
 import { saveMetadataFile } from "./meeting-metadata-drive.ts";
+import { loadFormSnapshot } from "./meeting-form-snapshot.ts";
 
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
 const TASK_ACTIVITY_TYPE_ID = 54385;
@@ -128,9 +129,13 @@ export async function scheduleCrmMeeting(sb: any, env: MeetingEnv, i: MeetingInp
   if (leadId) {
     // Ficha da reunião: fotografia do que se sabe agora (antes da reunião) + identificadores. Vai para o banco e para o Drive.
     try {
-      const { data: lead } = await sb.from("lia_attendances").select("id, nome, especialidade, area_atuacao, cidade, uf, produto_interesse, intelligence_score_total, pessoa_piperun_id, equip_scanner, equip_impressora").eq("id", leadId).is("merged_into", null).maybeSingle();
+      const { data: lead } = await sb.from("lia_attendances").select("*").eq("id", leadId).is("merged_into", null).maybeSingle();
+      const createdAt = new Date().toISOString();
+      // Respostas do formulário oficial do produto, como estavam agora (antes da reunião). Falha aqui não impede a ficha.
+      const form = await loadFormSnapshot(sb, { formId: i.meta?.product?.form_id, productId: i.meta?.product?.id, productName: i.meta?.product?.name ?? deal.product ?? lead?.produto_interesse ?? null, lead, at: createdAt })
+        .catch((e) => { console.warn("[crm-meeting] respostas do formulário", (e as Error)?.message ?? e); problems.push("ficha_sem_respostas_do_formulario"); return null; });
       metadata = buildMeetingMetadata({
-        meetingId, createdAt: new Date().toISOString(), source: i.fonte, lead, deal, seller: i.seller, ...(i.meta ?? {}),
+        meetingId, createdAt, source: i.fonte, lead, deal, seller: i.seller, ...(i.meta ?? {}), qualification: { ...(i.meta?.qualification ?? {}), form },
         meeting: { title: i.title, start: start.toISOString(), end: end.toISOString(), durationMin: i.durationMin },
         calendar: { calendarId: meet ? "primary" : null, eventId: meet?.eventId ?? null, meetUrl, conferenceId: meet?.conferenceId ?? null, title: calendarTitle }, piperunActivityId,
       });

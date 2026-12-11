@@ -23,7 +23,7 @@ export async function loadSellerBusy(sb: any, seller: SchedSeller, from: Date, t
   const sources: BusySources = { crm: 0, timeline: 0, calendar: null, holds: 0, calendar_undetermined: 0 };
   const fromIso = from.toISOString(), toIso = to.toISOString();
   const [acts, tl, holds] = await Promise.all([
-    sb.from("crm_activities").select("due_at").eq("kind", "reuniao").eq("assigned_team_member_id", seller.id).is("done_at", null).gte("due_at", fromIso).lte("due_at", toIso).limit(500),
+    sb.from("crm_activities").select("due_at").eq("kind", "reuniao").eq("assigned_team_member_id", seller.id).is("done_at", null).is("cancelled_at", null).gte("due_at", fromIso).lte("due_at", toIso).limit(500),
     sb.from("lead_activity_log").select("event_data").eq("event_type", "reuniao_agendada").eq("event_data->>seller_team_member_id", seller.id).gte("event_timestamp", fromIso).lte("event_timestamp", toIso).limit(500),
     sb.from("crm_agent_meeting_offers").select("id, booked_start").eq("seller_team_member_id", seller.id).in("status", ["booking", "booked"]).gte("booked_start", fromIso).lte("booked_start", toIso).limit(500),
   ]);

@@ -26,7 +26,7 @@ import { GatewayError, streamResponse, transcribeAudio } from "npm:@lovable.dev/
 import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./voice-note.ts";
 import { responsibleForCall, accountForCall, callAllowed, zernioCallRequest, type CallOwner, type CallAccount } from "./whatsapp-call.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { revenueIntelActions } from "./revenue-intel-actions.ts";
+import { RI_SYSTEM_CTX, revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
@@ -287,7 +287,7 @@ const AgentIn = z.object({
   is_active: z.boolean(), is_default: z.boolean(),
   instance_ids: z.array(uuid).max(50).default([]),
   conversion_origin: optText(200),
-  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional(), adaptive: z.object({ enabled: z.boolean() }).strict().optional(), scheduling: z.object({ enabled: z.boolean(), blocked_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).default([]) }).strict().optional() }).strict(),
+  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional(), adaptive: z.object({ enabled: z.boolean(), playbook: z.boolean().optional() }).strict().optional(), scheduling: z.object({ enabled: z.boolean(), blocked_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).default([]) }).strict().optional() }).strict(),
   tools: AgentToolsIn,
   followup: AgentFollowupIn,
 });
@@ -633,6 +633,7 @@ async function actionToggle(ctx: Ctx, raw: unknown) {
   const input = parse(ToggleIn, raw);
   const hit = await loadActivity(ctx, input.activity_id);
   if (!hit) throw new HttpError("Atividade não encontrada.", 404);
+  if (hit.activity.cancelled_at) throw new HttpError("Esta reunião foi cancelada na agenda e não pode ser concluída.", 409);
   const doneAt = input.done ? new Date().toISOString() : null;
   await sb.from("crm_activities").update({ done_at: doneAt }).eq("id", hit.activity.id);
   if (input.done) {
@@ -1413,7 +1414,7 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
   // SDR Adaptativo no teste: só leitura (produto, formulário oficial e base técnica), sem lead e sem gravar nada.
   let adaptive = "";
   if (a.settings.adaptive?.enabled) {
-    try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null })); }
+    try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null, playbook: !!a.settings.adaptive?.playbook })); }
     catch (e) { console.error("[crm-actions] sdr adaptativo (teste)", e); }
   }
   const schedOn = !!a.settings.scheduling?.enabled;
@@ -1598,10 +1599,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return fail("Método não permitido.", 405);
   try {
-    const ctx = await resolveCtx(req);
-    if (!ctx) return fail("Acesso restrito à equipe Smart Dent. Entre com o seu login.", 401);
     const body = await req.json().catch(() => null);
     const action = String(body?.action ?? "");
+    // Fila automática do Revenue Intelligence: só a rotina do sistema, com a chave de serviço (nunca um login).
+    const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const ctx = action === "ri_auto_run" && bearer && bearer === SERVICE_KEY ? (RI_SYSTEM_CTX as unknown as Ctx) : await resolveCtx(req);
+    if (!ctx) return fail("Acesso restrito à equipe Smart Dent. Entre com o seu login.", 401);
     const handler = ACTIONS[action];
     if (!handler) return fail("Ação desconhecida.", 400);
     const out = await handler(ctx, body?.data);

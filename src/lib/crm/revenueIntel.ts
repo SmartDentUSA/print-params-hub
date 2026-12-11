@@ -19,10 +19,12 @@ export type RiObjection = {
   sub: string; categoria: string; n: number; reunioes: number; incidencia_pct: number | null; resolvidas: number; parciais: number; abertas: number; taxa_resolucao: number | null; ganhos: number; perdidos: number; taxa: number | null;
   momentos: Record<string, number>; tipos: Record<string, number>; especificas: string[]; recomendacoes: string[];
   argumentos: Array<{ texto: string; situacao: string; outcome: RiOutcome; id: string }>; evidencias: Array<{ fala: string; interlocutor: string; timestamp: string; id: string; cliente: string }>; ids: string[];
+  /** Clientes distintos com a objeção e relação com a qualificação do SDR (só nas análises que trazem esses campos). */
+  clientes?: number; sdr?: Record<string, number>; intensidade?: Record<string, number>; produtos?: string[];
 };
 export type RiGroup = { n: number; score_medio: number | null; cobertura_media: number | null; objecoes_media: number | null; com_objecao_aberta: number; roi_discutido: number; sinais_compra_media: number | null };
 export type RiOverview = {
-  me: { is_admin: boolean; name: string }; labels: RiLabels; categorias: string[]; sellers: Array<{ id: string; nome: string }>; registros: RiRecord[]; filtrados: string[];
+  me: { is_admin: boolean; name: string }; labels: RiLabels; categorias: string[]; filtros?: { especialidades: string[]; ufs: string[]; origens: string[] }; sellers: Array<{ id: string; nome: string }>; registros: RiRecord[]; filtrados: string[];
   min_amostra: number; amostra_ok: boolean;
   processamento: { transcricoes: number; unicas: number; fragmentos: number; completas: number; analisadas: number; elegiveis: number; nao_comerciais: number; pendentes: number; erros: number; motor_anterior: number; vinculadas: number; cobertura_pct: number | null; por_tipo: RiBucket[]; evidencias: { total: number; verificadas: number } };
   qualidade: { liberado: boolean; comerciais_aprovadas: number; comerciais_necessarias: number; exclusao_aprovadas: number; exclusao_necessarias: number; vendedores: number; reprovadas: number; aguardando_revisao: number; pode_analisar: boolean };
@@ -110,3 +112,43 @@ export function cleanTranscriptFile(raw: string): string {
     .filter((l) => !/^WEBVTT/.test(l) && !/^\d+$/.test(l.trim()) && !/^\d{1,2}:\d{2}(:\d{2})?[.,]\d{3}\s+-->/.test(l.trim()))
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+
+// ---------- eficiência do SDR, análise automática e recomendações ----------
+export type RiIndicator = { valor: number | null; n: number; ids: string[] };
+export type RiSdr = {
+  reunioes_analisadas: RiIndicator; com_ficha: RiIndicator; com_briefing: RiIndicator; cobertura_formulario: RiIndicator;
+  objecoes_antecipadas: RiIndicator; objecoes_novas: RiIndicator; lacunas_evitaveis: RiIndicator; nao_antecipaveis: RiIndicator; score_pre: RiIndicator; score_pos: RiIndicator;
+  conversao: RiIndicator & { ganhos: number; perdidos: number; em_aberto: number }; agendamento: { valor: number | null; n: number; agendadas: number };
+  encaminhamentos_sem_reuniao: { valor: number | null; n: number }; comparecimento: { valor: number | null; n: number; realizadas: number; sem_transcricao: number; aguardando: number };
+  contexto: Record<string, number>;
+};
+export type RiAuto = {
+  config: { enabled: boolean; daily_limit: number; max_attempts: number; enabled_at: string | null; updated_by: string | null }; hoje: { usadas: number; limite: number }; prontas: number;
+  fila: Array<{ id: string; title: string; happened_at: string | null; tentativas: number; proxima: string | null; erro: string | null; situacao: string | null; motivo: string }>;
+};
+export type RiRecKind = "playbook" | "marketing" | "knowledge";
+export type RiRec = {
+  id: string; kind: RiRecKind; product: string | null; profile: string | null; title: string; payload: Record<string, unknown> & { conteudos?: Array<{ tipo: string; titulo: string }> };
+  evidence: Array<{ id: string; titulo?: string }>; frequency: number; classification: string | null; status: string; version: number;
+  history: Array<{ version: number; status: string; by: string; at: string }>; reviewed_by: string | null; reviewed_at: string | null;
+};
+export const REC_KIND_INFO: Record<RiRecKind, { title: string; hint: string }> = {
+  playbook: { title: "Playbook do SDR", hint: "Perguntas que teriam antecipado, antes da reunião, pontos que só apareceram na demonstração. São sugestões contextuais, não perguntas obrigatórias. O agente só usa as publicadas, e apenas quando a opção estiver ligada no agente; as instruções dele não são alteradas." },
+  marketing: { title: "Conteúdos", hint: "Temas recorrentes nas reuniões e o que já existe sobre cada um. A classificação é uma sugestão por palavras do tema: confirme ou corrija antes de pedir conteúdo novo. Nada é publicado nem enviado ao Social Publisher daqui." },
+  knowledge: { title: "Conhecimento", hint: "Afirmações técnicas feitas por vendedores que a base não confirmou ou contradiz, e lacunas de conhecimento. Ficam em revisão: nada vira fato técnico sozinho. Dados pessoais de clientes não entram aqui." },
+};
+export const REC_STATUS_LABEL: Record<string, string> = { rascunho: "Rascunho", em_revisao: "Em revisão", aprovada: "Aprovada", publicada: "Publicada", arquivada: "Arquivada", rejeitada: "Rejeitada" };
+/** Próximas situações possíveis a partir de cada situação (a mesma regra é conferida no servidor). */
+export const REC_NEXT: Record<string, Array<[string, string]>> = {
+  rascunho: [["rejeitada", "Rejeitar"], ["aprovada", "Aprovar"]], em_revisao: [["rejeitada", "Rejeitar"], ["aprovada", "Aprovar"]], aprovada: [["rascunho", "Voltar para rascunho"], ["publicada", "Publicar"]],
+  publicada: [["arquivada", "Arquivar"]], arquivada: [["rascunho", "Reabrir"]], rejeitada: [["rascunho", "Reabrir"]],
+};
+export const REC_CLASS_LABEL: Record<string, string> = {
+  recorrente: "Recorrente", ocorrencia_unica: "Ocorrência única", existente_suficiente: "Conteúdo existente e suficiente", precisa_atualizacao: "Existe, mas precisa de atualização", parcial: "Parcialmente adequado",
+  inexistente: "Conteúdo inexistente", validacao_tecnica: "Informação técnica a validar", afirmacao_nao_verificada: "Afirmação não verificada", informacao_conflitante: "Informação conflitante", lacuna_de_conhecimento: "Lacuna de conhecimento",
+};
+export const REC_FIELDS: Record<RiRecKind, Array<[string, string]>> = {
+  playbook: [["lacuna", "Lacuna identificada"], ["pergunta_atual", "Pergunta atual do formulário"], ["pergunta_sugerida", "Nova pergunta sugerida"], ["contexto", "Quando usar"], ["beneficio", "Benefício esperado"]],
+  marketing: [["necessidade", "Necessidade"], ["observacao", "Observação da equipe"]],
+  knowledge: [["texto", "Afirmação ou lacuna"], ["justificativa", "Por que está em revisão"], ["observacao", "Observação da equipe"]],
+};

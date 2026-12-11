@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RiAutoCard, RiBackfillButton } from "./RiLearning";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { crmCall } from "@/lib/crm/api";
@@ -64,6 +65,7 @@ export function RiAdmin({ d, onClose, onChanged, onOpen }: { d: RiOverview; onCl
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-5xl">
         <SheetHeader><SheetTitle>Importação e processamento</SheetTitle><SheetDescription>Transcrições, vínculo com o CRM, análise e revisão de qualidade.</SheetDescription></SheetHeader>
+        <div className="mt-4 space-y-2"><RiAutoCard onOpen={onOpen} /><div className="flex flex-wrap items-center gap-2"><RiBackfillButton onChanged={onChanged} /><span className="text-xs text-muted-foreground">Usa só o que já estava registrado; reunião sem briefing antes do encontro continua sem briefing.</span></div></div>
         <div className="mt-4 space-y-4">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border p-3 text-sm sm:grid-cols-4">
             {[["Transcrições", p.transcricoes], ["Reuniões únicas", p.unicas], ["Reuniões completas", p.completas], ["Trechos curtos", p.fragmentos], ["Analisadas (motor atual)", p.analisadas], ["Comerciais elegíveis", p.elegiveis], ["Pendentes", p.pendentes], ["Com erro", p.erros], ["Vinculadas ao CRM", p.vinculadas], ["Motor anterior (guardadas)", p.motor_anterior], ["Falas conferidas", `${p.evidencias.verificadas}/${p.evidencias.total}`], ["Cobertura", p.cobertura_pct != null ? `${p.cobertura_pct}%` : "—"]].map(([k, v]) => <div key={k as string}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>)}

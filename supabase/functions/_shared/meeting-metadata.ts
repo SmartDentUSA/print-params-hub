@@ -4,7 +4,9 @@
 // O que não é conhecido fica null ou com um estado explícito; nada é inventado.
 // deno-lint-ignore-file no-explicit-any
 
-export const MEETING_METADATA_SCHEMA = "1.0";
+import { fieldVisible, normText, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+
+export const MEETING_METADATA_SCHEMA = "1.1";
 /** "Meet Recordings" de oraculosmartdent@gmail.com: onde o Google guarda as anotações/transcrições das reuniões. */
 export const MEET_NOTES_FOLDER_ID = "1yiMle9IVXelCuGBr-HVQnrJ0aIRxUsUJ";
 /** Pasta interna das fichas, na raiz do Drive da conta das transcrições (os documentos originais não são movidos nem renomeados). */
@@ -88,12 +90,110 @@ export function parseBriefingSections(text: string | null | undefined): Briefing
   return out as BriefingSections;
 }
 
+export type FormSnapshotField = {
+  field_id: string; nome: string; obrigatorio: boolean; condicoes: unknown | null; aplicavel: boolean;
+  estado: "respondido" | "pendente" | "nao_aplicavel"; valor: string | null; respondido_em: string | null; origem: "formulario" | "cadastro" | null;
+};
+/**
+ * Fotografia das respostas do formulário oficial do produto no momento do agendamento.
+ * - só valem respostas registradas até `at` (o que chega depois nunca muda esta fotografia);
+ * - campo cuja condição de exibição não se aplica ao lead é "nao_aplicavel" e fica fora da cobertura;
+ * - campo aplicável sem resposta é "pendente"; a cobertura é respondidos ÷ aplicáveis.
+ */
+export function formSnapshot(i: { form: { id: string; name: string }; fields: FormField[]; lead: Record<string, unknown> | null; answers: FormAnswer[]; at: string }) {
+  const limit = new Date(i.at).getTime();
+  const valid = i.answers.filter((a) => String(a.value ?? "").trim() && (!a.created_at || new Date(a.created_at).getTime() <= limit))
+    .sort((a, b) => new Date(a.created_at ?? 0).getTime() - new Date(b.created_at ?? 0).getTime());
+  const byId = new Map<string, FormAnswer>(), byLabel = new Map<string, FormAnswer>();
+  for (const a of valid) { if (a.field_id) byId.set(a.field_id, a); if (a.field_label) byLabel.set(normText(a.field_label), a); }
+  const fields = [...i.fields].sort((a, b) => a.order_index - b.order_index);
+  const found = new Map<string, { valor: string; em: string | null; origem: "formulario" | "cadastro" }>();
+  for (const f of fields) {
+    // Resposta do próprio campo; depois a do mesmo rótulo (formulários são clones); por fim a coluna do cadastro.
+    const a = byId.get(f.id) ?? byLabel.get(normText(f.label));
+    if (a) { found.set(f.id, { valor: String(a.value).trim().slice(0, 500), em: a.created_at ?? null, origem: "formulario" }); continue; }
+    const col = f.db_column && i.lead ? i.lead[f.db_column] : null;
+    const v = Array.isArray(col) ? col.join(", ") : col == null || typeof col === "object" ? "" : String(col).trim();
+    if (v) found.set(f.id, { valor: v.slice(0, 500), em: null, origem: "cadastro" });
+  }
+  const values: Record<string, string> = Object.fromEntries([...found].map(([k, v]) => [k, v.valor]));
+  const campos: FormSnapshotField[] = fields.map((f) => {
+    const aplicavel = fieldVisible(f, values), hit = found.get(f.id);
+    const show = (f.conditions as { show_if?: unknown } | null)?.show_if ?? null;
+    // Resposta de campo que não se aplica ao lead é guardada, mas não conta na cobertura.
+    return { field_id: f.id, nome: f.label.trim(), obrigatorio: !!f.required, condicoes: show, aplicavel, estado: !aplicavel ? "nao_aplicavel" : hit ? "respondido" : "pendente", valor: hit?.valor ?? null, respondido_em: hit?.em ?? null, origem: hit?.origem ?? null };
+  });
+  const aplicaveis = campos.filter((c) => c.aplicavel), preenchidos = aplicaveis.filter((c) => c.estado === "respondido"), pendentes = aplicaveis.filter((c) => c.estado === "pendente");
+  return {
+    form_id: i.form.id, form_nome: i.form.name, capturado_em: i.at, campos,
+    aplicaveis: aplicaveis.length, preenchidos: preenchidos.length, pendentes: pendentes.length, nao_aplicaveis: campos.length - aplicaveis.length,
+    obrigatorios_pendentes: pendentes.filter((c) => c.obrigatorio).map((c) => c.nome),
+    cobertura_pct: aplicaveis.length ? Math.round((preenchidos.length / aplicaveis.length) * 100) : null,
+  };
+}
+export type FormSnapshot = ReturnType<typeof formSnapshot>;
+/** Texto da fotografia para a análise pós-reunião (o que o SDR sabia e o que faltava saber). */
+export function formSnapshotText(s: FormSnapshot | null | undefined, max = 3000): string {
+  if (!s?.campos?.length) return "";
+  const done = s.campos.filter((c) => c.estado === "respondido").map((c) => `- ${c.nome}: ${c.valor}`), todo = s.campos.filter((c) => c.estado === "pendente").map((c) => `- ${c.nome}${c.obrigatorio ? "" : " (opcional)"}`);
+  return [`Formulário oficial "${s.form_nome}" — cobertura ${s.cobertura_pct ?? "—"}% (${s.preenchidos} de ${s.aplicaveis} campos aplicáveis)`, done.length ? `Respondido antes da reunião:\n${done.join("\n")}` : "", todo.length ? `Sem resposta antes da reunião:\n${todo.join("\n")}` : ""].filter(Boolean).join("\n").slice(0, max);
+}
+
+/** De onde vem o contexto pré-reunião de uma reunião do Revenue Intelligence (nada é inventado para reuniões antigas). */
+export type ContextStatus = "briefing_original" | "ficha_sem_briefing" | "contexto_reconstruido" | "metadados_incompletos" | "sem_vinculo";
+// deno-lint-ignore no-explicit-any
+export function contextStatus(r: { lead_id: string | null; metadata?: any }): ContextStatus {
+  const q = r.metadata?.qualificacao;
+  if (q?.origem === "contexto_historico_reconstruido") return "contexto_reconstruido";
+  if (q?.briefing_comercial) return "briefing_original";
+  if (r.metadata?.identificacao?.meeting_id) return "ficha_sem_briefing";
+  return r.lead_id ? "metadados_incompletos" : "sem_vinculo";
+}
+/**
+ * Ficha de uma reunião antiga, montada só com vínculos verificáveis (linha do agendamento e cadastro).
+ * Nunca traz briefing nem respostas "pré-reunião": esses campos ficam nulos e a origem diz que é reconstrução.
+ */
+// deno-lint-ignore no-explicit-any
+export function reconstructMetadata(i: { riId: string; happenedAt: string | null; lead: any | null; dealId: string | null; seller: { id: string | null; nome: string | null } | null; state: Record<string, any> | null; title: string; now: string }) {
+  if (!i.lead?.id) return null;
+  const st = i.state ?? {};
+  return {
+    schema_version: MEETING_METADATA_SCHEMA,
+    identificacao: { meeting_id: String(st.crm_activity_id ?? `historico:${i.riId}`), lead_id: i.lead.id, deal_id: i.dealId, seller_id: i.seller?.id ?? null, product_id: null, form_id: null, origem_conversao: null, agente_agendamento: null, criado_por: String(st.fonte ?? "reconstrucao_historica"), criado_em: i.now },
+    lead: { nome: clean(i.lead.nome, 160), especialidade: clean(i.lead.especialidade), cidade: clean(i.lead.cidade), estado: clean(i.lead.uf, 10), perfil_profissional: clean(i.lead.area_atuacao), informacoes_relevantes: null },
+    vendedor: { nome: clean(i.seller?.nome ?? st.seller_name, 160), id: i.seller?.id ?? null, email: st.seller_email ? mail(st.seller_email) : null },
+    produto: { principal: null, secundarios: [], formulario: null },
+    // Nada do que se sabe hoje é apresentado como conhecido antes da reunião.
+    qualificacao: { capturado_em: null, origem: "contexto_historico_reconstruido", lead_score_pre: null, necessidades: null, equipamentos_existentes: null, objecoes: null, duvidas_tecnicas: null, expectativas: null, respostas_formulario: null, conteudos_enviados: null, briefing_comercial: null },
+    agendamento: { oferta_id: null, data_oferta: null, horarios_apresentados: null, opcao_selecionada: null, regras_versao: null, inicio: st.scheduled_start ?? i.happenedAt, fim: st.scheduled_end ?? null, duracao_min: null, fuso_horario: "America/Sao_Paulo", situacao: "realizada", titulo: i.title, reagendamentos: [] },
+    integracoes: {
+      google_calendar_id: st.calendar_event_id ? "primary" : null, google_calendar_event_id: st.calendar_event_id ?? null, google_calendar_titulo: st.calendar_title ?? null, google_meet_url: st.meet_url ?? null, meeting_code: meetCode(st.meet_url),
+      conference_record_id: null, conference_record_status: "indisponivel_na_integracao", transcript_file_id: st.analysis?.doc_id ?? null, transcript_status: "transcript_linked", transcript_candidatos: [],
+      metadata_file_id: null, metadata_file_status: "nao_gravado_reconstrucao", metadata_folder_id: null, piperun: { deal_id: st.deal_id != null ? String(st.deal_id) : null, person_id: null, activity_id: null },
+    },
+    revenue_intelligence: { status: "importada", ri_meeting_id: i.riId, analysis_id: null, versao_motor: null, versao_playbook: null, processado_em: null },
+    atualizado_em: i.now,
+  };
+}
+
+/** Registro na linha do tempo do lead quando a agenda cancela ou remarca uma reunião (uma vez por mudança). */
+// deno-lint-ignore no-explicit-any
+export function meetingChangeEvent(kind: "cancelada" | "reagendada", st: Record<string, any>, o: { leadId: string; entityType: string | null; entityId: string | null; channel: string | null; now: string; from?: string; to?: string }) {
+  const ref = String(st.crm_activity_id ?? st.calendar_event_id ?? st.deal_id ?? "");
+  return {
+    lead_id: o.leadId, event_type: kind === "cancelada" ? "reuniao_cancelada" : "reuniao_reagendada", event_timestamp: o.now,
+    entity_type: o.entityType ?? "deal", entity_id: o.entityId ?? String(st.deal_id ?? ""), entity_name: st.title ?? "Reunião", source_channel: o.channel ?? "crm_nativo",
+    dedupe_hash: kind === "cancelada" ? `meetcancel:${ref}` : `meetmove:${ref}:${o.to}`,
+    event_data: { title: st.title ?? null, meeting_id: st.meeting_id ?? st.crm_activity_id ?? null, crm_activity_id: st.crm_activity_id ?? null, crm_deal_uuid: st.crm_deal_uuid ?? null, deal_id: st.deal_id ?? null, seller_name: st.seller_name ?? null, calendar_event_id: st.calendar_event_id ?? null, origem: "Google Agenda", ...(kind === "reagendada" ? { de: o.from, para: o.to } : { scheduled_start: st.scheduled_start ?? null }) },
+  };
+}
+
 export type MetadataInput = {
   meetingId: string; createdAt: string; source: string;
   lead: any | null; deal: any; seller: { id: string | null; nome_completo: string | null; email: string | null } | null;
   product?: { id?: string | null; name?: string | null; secondary?: string[]; form_id?: string | null; form_name?: string | null } | null;
   agent?: { id?: string | null; name?: string | null } | null; origin?: string | null;
-  qualification?: { briefing?: string | null; formAnswers?: Record<string, unknown> | null; contents?: string[] | null } | null;
+  qualification?: { briefing?: string | null; form?: FormSnapshot | null; contents?: string[] | null } | null;
   offer?: { id: string; offeredAt: string | null; options: Array<{ n: number; start: string }>; selected: number | null; rulesVersion?: string | null } | null;
   meeting: { title: string; start: string; end: string; durationMin: number };
   calendar: { calendarId: string | null; eventId: string | null; meetUrl: string | null; conferenceId: string | null; title: string | null };
@@ -109,7 +209,7 @@ export function buildMeetingMetadata(i: MetadataInput) {
     schema_version: MEETING_METADATA_SCHEMA,
     identificacao: {
       meeting_id: i.meetingId, lead_id: l.id ?? null, deal_id: i.deal?.id ?? null, seller_id: i.seller?.id ?? null,
-      product_id: i.product?.id ?? null, form_id: i.product?.form_id ?? null,
+      product_id: i.product?.id ?? null, form_id: i.product?.form_id ?? q?.form?.form_id ?? null,
       origem_conversao: clean(i.origin) ?? clean(i.deal?.origin_name) ?? null,
       agente_agendamento: i.agent?.name ? { id: i.agent.id ?? null, nome: i.agent.name } : null, criado_por: i.source, criado_em: i.createdAt,
     },
@@ -117,7 +217,7 @@ export function buildMeetingMetadata(i: MetadataInput) {
     vendedor: { nome: clean(i.seller?.nome_completo, 160), id: i.seller?.id ?? null, email: i.seller?.email ? mail(i.seller.email) : null },
     produto: {
       principal: clean(i.product?.name) ?? clean(i.deal?.product) ?? clean(l.produto_interesse) ?? null,
-      secundarios: (i.product?.secondary ?? []).map((p) => clean(p)).filter(Boolean), formulario: clean(i.product?.form_name),
+      secundarios: (i.product?.secondary ?? []).map((p) => clean(p)).filter(Boolean), formulario: clean(i.product?.form_name) ?? clean(q?.form?.form_nome),
     },
     qualificacao: {
       capturado_em: i.createdAt, origem: q?.briefing ? "sdr" : "sem_qualificacao_pelo_agente",
@@ -125,7 +225,8 @@ export function buildMeetingMetadata(i: MetadataInput) {
       necessidades: s?.necessidades ?? null,
       equipamentos_existentes: s?.equipamentos_existentes ?? ([clean(l.equip_scanner), clean(l.equip_impressora)].filter(Boolean).join("; ") || null),
       objecoes: s?.objecoes ?? null, duvidas_tecnicas: s?.duvidas_tecnicas ?? null, expectativas: s?.expectativas ?? null,
-      respostas_formulario: q?.formAnswers && Object.keys(q.formAnswers).length ? q.formAnswers : null,
+      // Fotografia imutável das respostas do formulário oficial do produto (ver `formSnapshot`).
+      respostas_formulario: (q?.form ?? null) as FormSnapshot | null,
       conteudos_enviados: q?.contents?.length ? q.contents : (s?.conteudos_enviados ?? null),
       briefing_comercial: q?.briefing ? String(q.briefing).slice(0, 6000) : null,
     },

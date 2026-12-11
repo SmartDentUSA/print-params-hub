@@ -3,7 +3,7 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
-import { fieldValues, normText, qualification, trackInterest, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { fieldValues, normText, playbookLines, qualification, trackInterest, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot"]);
 /** Só afirmações revisadas ou verificadas da base técnica chegam ao contato; as apenas geradas ficam de fora. */
@@ -27,7 +27,7 @@ async function loadCatalog(sb: any): Promise<CatalogProduct[]> {
   return (cat.data ?? []).filter((p: any) => p.name).map((p: any) => ({ id: p.id, name: String(p.name).trim(), category: p.product_category ?? null, aliases: variants.get(normText(p.name)) ?? [] }));
 }
 
-async function loadForm(sb: any, productId: string): Promise<{ name: string; fields: FormField[] } | null> {
+export async function loadForm(sb: any, productId: string): Promise<{ id: string; name: string; fields: FormField[] } | null> {
   const { data: forms, error } = await sb.from("smartops_forms").select("id, name, created_at").eq("product_catalog_id", productId).eq("active", true).order("created_at").limit(50);
   if (error) throw new Error(error.message);
   // O formulário próprio do produto ("# - FORMS - ...") vem antes dos clones de indicação e campanha.
@@ -35,7 +35,7 @@ async function loadForm(sb: any, productId: string): Promise<{ name: string; fie
   if (!form) return null;
   const { data: rows, error: e2 } = await sb.from("smartops_form_fields").select("id, label, field_type, db_column, custom_field_name, options, required, order_index, conditions").eq("form_id", form.id).order("order_index").limit(200);
   if (e2) throw new Error(e2.message);
-  return { name: form.name, fields: (rows ?? []).map((r: any) => ({ ...r, label: String(r.label ?? ""), options: Array.isArray(r.options) ? r.options.map(String) : [], required: !!r.required, order_index: Number(r.order_index ?? 0) })) };
+  return { id: form.id, name: form.name, fields: (rows ?? []).map((r: any) => ({ ...r, label: String(r.label ?? ""), options: Array.isArray(r.options) ? r.options.map(String) : [], required: !!r.required, order_index: Number(r.order_index ?? 0) })) };
 }
 
 async function loadKnowledge(sb: any, productId: string): Promise<string[]> {
@@ -61,7 +61,7 @@ async function loadKnowledge(sb: any, productId: string): Promise<string[]> {
 
 const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
 
-export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null }): Promise<AdaptiveContext> {
+export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean }): Promise<AdaptiveContext> {
   const [catalog, lead] = await Promise.all([
     safe("catálogo", () => loadCatalog(sb), [] as CatalogProduct[]),
     input.leadId ? safe("lead", async () => (await sb.from("lia_attendances").select("*").eq("id", input.leadId).is("merged_into", null).maybeSingle()).data as Record<string, unknown> | null, null) : Promise.resolve(null),
@@ -73,6 +73,8 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     if (prior.original) interest = { ...interest, original: prior.original, ambiguous: [] };
   }
   const product = interest.original;
+  // Playbook publicado (Revenue Intelligence): só quando a integração está ligada no agente e só a versão publicada.
+  const playbook = input.playbook && product ? await safe("playbook", async () => playbookLines(((await sb.from("crm_ri_recommendations").select("kind, status, product, payload").eq("status", "publicada").in("kind", ["playbook", "knowledge"]).limit(300)).data ?? []) as PublishedRec[], product.name), { perguntas: [], conhecimento: [] }) : undefined;
   const [form, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id), [] as string[]) : Promise.resolve([] as string[]),
@@ -85,6 +87,6 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   return {
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, fieldValues(form.fields, lead, answers)) : null,
-    lead: { known: !!lead, facts, history }, knowledge,
+    lead: { known: !!lead, facts, history }, knowledge, playbook,
   };
 }

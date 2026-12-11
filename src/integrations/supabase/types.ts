@@ -4748,6 +4748,8 @@ export type Database = {
         Row: {
           assigned_name: string | null
           assigned_team_member_id: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
           created_at: string
           created_by: string | null
           created_by_name: string | null
@@ -4766,6 +4768,8 @@ export type Database = {
         Insert: {
           assigned_name?: string | null
           assigned_team_member_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -4783,6 +4787,8 @@ export type Database = {
         Update: {
           assigned_name?: string | null
           assigned_team_member_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -5647,6 +5653,10 @@ export type Database = {
           analysis: Json | null
           analysis_history: NonNullable<Json>
           analyzed_at: string | null
+          auto_attempts: number
+          auto_error: string | null
+          auto_next_at: string | null
+          auto_status: string | null
           chars: number | null
           client_name: string | null
           content_hash: string | null
@@ -5686,6 +5696,10 @@ export type Database = {
           analysis?: Json | null
           analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
+          auto_attempts?: number
+          auto_error?: string | null
+          auto_next_at?: string | null
+          auto_status?: string | null
           chars?: never
           client_name?: string | null
           content_hash?: never
@@ -5724,6 +5738,10 @@ export type Database = {
           analysis?: Json | null
           analysis_history?: NonNullable<Json>
           analyzed_at?: string | null
+          auto_attempts?: number
+          auto_error?: string | null
+          auto_next_at?: string | null
+          auto_status?: string | null
           chars?: never
           client_name?: string | null
           content_hash?: never
@@ -5757,6 +5775,73 @@ export type Database = {
           title?: string
           transcript?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      crm_ri_recommendations: {
+        Row: {
+          classification: string | null
+          created_at: string
+          edited: boolean
+          evidence: NonNullable<Json>
+          frequency: number
+          history: NonNullable<Json>
+          id: string
+          key: string
+          kind: string
+          payload: NonNullable<Json>
+          product: string | null
+          profile: string | null
+          published_at: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          title: string
+          updated_at: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          classification?: string | null
+          created_at?: string
+          edited?: boolean
+          evidence?: NonNullable<Json>
+          frequency?: number
+          history?: NonNullable<Json>
+          id?: string
+          key: string
+          kind: string
+          payload?: NonNullable<Json>
+          product?: string | null
+          profile?: string | null
+          published_at?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          classification?: string | null
+          created_at?: string
+          edited?: boolean
+          evidence?: NonNullable<Json>
+          frequency?: number
+          history?: NonNullable<Json>
+          id?: string
+          key?: string
+          kind?: string
+          payload?: NonNullable<Json>
+          product?: string | null
+          profile?: string | null
+          published_at?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+          version?: number
         }
         Relationships: []
       }

@@ -63,6 +63,8 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "crm_contact_updated": return out("✏️ Dados do contato atualizados", "", ["CRM"], { Campos: list(d.fields) });
     case "crm_contract_entity_set": return out(`📑 Contrato com dados de ${d.entity === "pj" ? "pessoa jurídica" : "pessoa física"}`);
     case "crm_etapa_movida_reuniao": return out("↔️ Etapa alterada pela reunião agendada", text(ev.entity_name), ["Reunião"]);
+    case "reuniao_cancelada": return out("🚫 Reunião cancelada na agenda", [text(d.title) || text(ev.entity_name), when(d.scheduled_start)].filter(Boolean).join(" · "), ["Reunião"], { "Data prevista": when(d.scheduled_start), Origem: text(d.origem, 80), Vendedor: text(d.seller_name, 120) });
+    case "reuniao_reagendada": return out("🔁 Reunião remarcada na agenda", [text(d.title) || text(ev.entity_name), when(d.para)].filter(Boolean).join(" · "), ["Reunião"], { De: when(d.de), Para: when(d.para), Origem: text(d.origem, 80), Vendedor: text(d.seller_name, 120) });
     case "crm_meeting_scheduled":
     case "reuniao_agendada": {
       const start = when(d.scheduled_start ?? d.start_at);

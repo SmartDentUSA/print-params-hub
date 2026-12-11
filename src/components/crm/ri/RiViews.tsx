@@ -212,7 +212,7 @@ export function ObjectionsView({ d }: P) {
               return (
                 <tr key={x.sub} className={cn("cursor-pointer border-t hover:bg-muted/50", cur.sub === x.sub && "bg-muted/60")} onClick={() => setSel(x.sub)}>
                   <td className="py-1.5"><span className="font-medium">{label(labels, "objecao_sub", x.sub)}</span><span className="block text-xs text-muted-foreground">{label(labels, "objecao_categoria", x.categoria)}</span></td>
-                  <td className="py-1.5 text-right tabular-nums">{x.incidencia_pct ?? "—"}% <span className="text-xs text-muted-foreground">({x.reunioes})</span></td>
+                  <td className="py-1.5 text-right tabular-nums">{x.incidencia_pct ?? "—"}% <span className="text-xs text-muted-foreground">({x.reunioes}{x.clientes != null && x.clientes !== x.reunioes ? ` · ${x.clientes} ${x.clientes === 1 ? "cliente" : "clientes"}` : ""})</span>{!!x.sdr?.antecipavel && <span className="block text-xs text-muted-foreground">{x.sdr.antecipavel} podiam ser antecipadas pelo SDR</span>}</td>
                   <td className="py-1.5 text-right tabular-nums">{x.resolvidas} de {x.n}</td>
                   <td className="py-1.5 text-right tabular-nums">{rate(x.ganhos, x.perdidos)} <span className="text-xs text-muted-foreground">({x.ganhos}/{x.ganhos + x.perdidos})</span></td>
                   <td className="py-1.5">{mom?.[1] ? label(labels, "momento", mom[0]) : "—"}</td>

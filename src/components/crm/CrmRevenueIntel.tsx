@@ -13,10 +13,14 @@ import { cn } from "@/lib/utils";
 import { RiAdmin } from "./ri/RiAdmin";
 import { RiMeetingDialog } from "./ri/RiMeeting";
 import { label, RiProvider, type RiContext } from "./ri/RiParts";
+import { LearningView } from "./ri/RiLearning";
+import { SdrView } from "./ri/RiSdr";
 import { BuyersView, CompetitionView, ExecutiveView, ObjectionsView, PortfolioView, SellersView } from "./ri/RiViews";
 
-const VIEWS = [["executiva", "Visão executiva"], ["compradores", "Compradores"], ["vendedores", "Vendedores"], ["objecoes", "Objeções"], ["portfolio", "Portfólio"], ["concorrencia", "Concorrência"]] as const;
-const FILTER_KEYS = ["ri_from", "ri_to", "ri_seller", "ri_cat", "ri_prod", "ri_res"] as const;
+const VIEWS = [["executiva", "Visão executiva"], ["compradores", "Compradores"], ["vendedores", "Vendedores"], ["objecoes", "Objeções"], ["portfolio", "Portfólio"], ["concorrencia", "Concorrência"], ["sdr", "SDR Intelligence"], ["melhoria", "Melhoria contínua"]] as const;
+/** Visões só do administrador: eficiência do SDR e aprovação das recomendações. */
+const ADMIN_VIEWS: readonly string[] = ["sdr", "melhoria"];
+const FILTER_KEYS = ["ri_from", "ri_to", "ri_seller", "ri_cat", "ri_prod", "ri_res", "ri_esp", "ri_uf", "ri_orig"] as const;
 
 /** Revenue Intelligence dentro do CRM: seis visões gerenciais sobre as reuniões comerciais analisadas. Fichas, funis e histórico continuam nas telas do CRM. */
 export function CrmRevenueIntel() {
@@ -25,12 +29,12 @@ export function CrmRevenueIntel() {
   const view = VIEWS.find(([k]) => k === params.get("crm_ri"))?.[0] ?? "executiva";
   const openId = params.get("crm_ri_meeting"), admin = params.get("crm_ri_admin") === "1";
   const set = (k: string, v: string | null) => setParams((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
-  const f = { from: params.get("ri_from"), to: params.get("ri_to"), seller: params.get("ri_seller"), categoria: params.get("ri_cat"), produto: params.get("ri_prod"), resultado: params.get("ri_res") };
+  const f = { from: params.get("ri_from"), to: params.get("ri_to"), seller: params.get("ri_seller"), categoria: params.get("ri_cat"), produto: params.get("ri_prod"), resultado: params.get("ri_res"), especialidade: params.get("ri_esp"), uf: params.get("ri_uf"), origem: params.get("ri_orig") };
   const [prod, setProd] = useState(f.produto ?? "");
   const [drill, setDrill] = useState<{ title: string; ids: string[] } | null>(null);
   const hasFilter = FILTER_KEYS.some((k) => params.get(k));
 
-  const overview = useQuery({ queryKey: ["crm-ri-overview", f.from, f.to, f.seller, f.categoria, f.produto, f.resultado], placeholderData: keepPreviousData, queryFn: () => crmCall<RiOverview>("ri_overview", Object.fromEntries(Object.entries(f).filter(([, v]) => v))) });
+  const overview = useQuery({ queryKey: ["crm-ri-overview", f.from, f.to, f.seller, f.categoria, f.produto, f.resultado, f.especialidade, f.uf, f.origem], placeholderData: keepPreviousData, queryFn: () => crmCall<RiOverview>("ri_overview", Object.fromEntries(Object.entries(f).filter(([, v]) => v))) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["crm-ri-overview"] }); qc.invalidateQueries({ queryKey: ["crm-ri-meeting"] }); };
   const d = overview.data;
   const openDeal = (r: { deal_id: string | null; pipeline_id: number | null }) => { if (r.deal_id) setParams(() => { const n = new URLSearchParams(); if (r.pipeline_id) n.set("crm_pipeline", String(r.pipeline_id)); n.set("crm_deal", r.deal_id!); return n; }); };
@@ -47,6 +51,9 @@ export function CrmRevenueIntel() {
     );
   }
   const n = d.executiva.apresentacoes.n;
+  const views = VIEWS.filter(([k]) => d.me.is_admin || !ADMIN_VIEWS.includes(k));
+  const shown = views.some(([k]) => k === view) ? view : "executiva";
+  const pick = (k: string, all: string, opts: string[] | undefined, value: string | null, w: string) => !!opts?.length && <Select value={value ?? "all"} onValueChange={(v) => set(k, v === "all" ? null : v)}><SelectTrigger aria-label={all} className={w}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{all}</SelectItem>{opts.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent></Select>;
 
   return (
     <RiProvider value={ctx}>
@@ -65,22 +72,25 @@ export function CrmRevenueIntel() {
           {d.me.is_admin && <Select value={f.seller ?? "all"} onValueChange={(v) => set("ri_seller", v === "all" ? null : v)}><SelectTrigger aria-label="Vendedor" className="w-48"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os vendedores</SelectItem>{d.sellers.map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}</SelectContent></Select>}
           <Select value={f.categoria ?? "all"} onValueChange={(v) => set("ri_cat", v === "all" ? null : v)}><SelectTrigger aria-label="Categoria" className="w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas as categorias</SelectItem>{d.categorias.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
           <Select value={f.resultado ?? "all"} onValueChange={(v) => set("ri_res", v === "all" ? null : v)}><SelectTrigger aria-label="Resultado comercial" className="w-48"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os resultados</SelectItem>{Object.entries(d.labels.resultado).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
+          {pick("ri_esp", "Todas as especialidades", d.filtros?.especialidades, f.especialidade, "w-48")}
+          {pick("ri_uf", "Todos os estados", d.filtros?.ufs, f.uf, "w-40")}
+          {pick("ri_orig", "Todas as origens", d.filtros?.origens, f.origem, "w-52")}
           <Input aria-label="Produto de interesse" placeholder="Produto de interesse" className="w-48" value={prod} onChange={(e) => setProd(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") set("ri_prod", prod.trim() || null); }} onBlur={() => set("ri_prod", prod.trim() || null)} />
           {hasFilter && <Button variant="ghost" size="sm" onClick={() => { setProd(""); setParams((prev) => { const x = new URLSearchParams(prev); FILTER_KEYS.forEach((k) => x.delete(k)); return x; }, { replace: true }); }}><X className="h-4 w-4" /> Limpar filtros</Button>}
           {overview.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
         </div>
 
         <div role="tablist" aria-label="Visões do Revenue Intelligence" className="flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
-          {VIEWS.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => set("crm_ri", id === "executiva" ? null : id)} className={cn("rounded-md px-3 py-1.5 text-sm font-medium", view === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{text}</button>)}
+          {views.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={shown === id} onClick={() => set("crm_ri", id === "executiva" ? null : id)} className={cn("rounded-md px-3 py-1.5 text-sm font-medium", shown === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{text}</button>)}
         </div>
 
-        {n === 0 && !hasFilter ? (
+        {shown === "sdr" ? <SdrView /> : shown === "melhoria" ? <LearningView /> : n === 0 && !hasFilter ? (
           <div className="rounded-xl border bg-card p-8 text-center">
             <p className="font-medium">Nenhuma apresentação comercial analisada pelo motor atual</p>
             <p className="mx-auto mt-1 max-w-lg text-sm text-muted-foreground">{d.me.is_admin ? `Há ${d.processamento.pendentes} reuniões completas aguardando análise. Abra “Importação e processamento”, analise as primeiras e aprove os resultados para liberar o restante.` : "Quando as suas apresentações forem analisadas, os resultados aparecem aqui."}</p>
             {d.me.is_admin && <Button className="mt-4" onClick={() => set("crm_ri_admin", "1")}>Abrir importação e processamento</Button>}
           </div>
-        ) : view === "executiva" ? <ExecutiveView d={d} /> : view === "compradores" ? <BuyersView d={d} /> : view === "vendedores" ? <SellersView d={d} /> : view === "objecoes" ? <ObjectionsView d={d} /> : view === "portfolio" ? <PortfolioView d={d} /> : <CompetitionView d={d} />}
+        ) : shown === "executiva" ? <ExecutiveView d={d} /> : shown === "compradores" ? <BuyersView d={d} /> : shown === "vendedores" ? <SellersView d={d} /> : shown === "objecoes" ? <ObjectionsView d={d} /> : shown === "portfolio" ? <PortfolioView d={d} /> : <CompetitionView d={d} />}
 
         {drill && <DrillDialog title={drill.title} rows={drill.ids.map((id) => ctx.records.get(id)).filter((r): r is RiRecord => !!r)} labels={d.labels} onClose={() => setDrill(null)} onOpen={(id) => { setDrill(null); set("crm_ri_meeting", id); }} onDeal={openDeal} />}
         {admin && d.me.is_admin && <RiAdmin d={d} onClose={() => set("crm_ri_admin", null)} onChanged={refresh} onOpen={(id) => set("crm_ri_meeting", id)} />}

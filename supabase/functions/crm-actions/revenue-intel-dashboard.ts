@@ -7,6 +7,9 @@ export type RiRow = {
   id: string; title: string; happened_at: string | null; source: string; status: string; link_status: string; engine_version: number; eligible: boolean | null; meeting_type: string | null; review_status: string;
   team_member_id: string | null; seller_name: string | null; client_name: string | null; lead_id: string | null; deal_id: string | null; pipeline_id: number | null; content_hash: string | null; chars: number; error: string | null;
   analysis: RiAnalysis | null; outcome: Outcome; loss_reason: string | null; perfil: string | null;
+  /** Ficha da reunião e dados do cadastro para filtros (especialidade, região e origem). */
+  // deno-lint-ignore no-explicit-any
+  metadata?: any; especialidade?: string | null; uf?: string | null; origem?: string | null;
 };
 
 const avg = (xs: number[]) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
@@ -56,14 +59,23 @@ export function riAggregate(all: RiRow[]) {
   const conv = (xs: RiRow[]) => { const g = xs.filter((r) => r.outcome === "ganho").length, p = xs.filter((r) => r.outcome === "perdido").length; return { ganhos: g, perdidos: p, taxa: pct(g, g + p) }; };
 
   // ---------- objeções ----------
-  type Obj = { sub: string; categoria: string; n: number; ids: Set<string>; resolvidas: number; parciais: number; abertas: number; momentos: Record<string, number>; tipos: Record<string, number>; argumentos: Array<{ texto: string; situacao: string; outcome: Outcome; id: string }>; evidencias: Array<{ fala: string; interlocutor: string; timestamp: string; id: string; cliente: string }>; especificas: Map<string, number>; rows: Set<RiRow> };
+  type Obj = { sub: string; categoria: string; n: number; ids: Set<string>; resolvidas: number; parciais: number; abertas: number; momentos: Record<string, number>; tipos: Record<string, number>; argumentos: Array<{ texto: string; situacao: string; outcome: Outcome; id: string }>; evidencias: Array<{ fala: string; interlocutor: string; timestamp: string; id: string; cliente: string }>; especificas: Map<string, number>; rows: Set<RiRow>; leads: Set<string>; sdr: Record<string, number>; intensidade: Record<string, number>; produtos: Map<string, number>; registros: Array<Record<string, unknown>> };
   const objs = new Map<string, Obj>(), objMes = new Map<string, number>(), heat: Record<string, Record<string, number>> = {};
   let objTotal = 0; const comObj = new Set<string>(), naoResolvidas = new Set<string>();
   for (const r of rows) for (const o of r.analysis!.objecoes) {
     if (o.tipo === "pergunta") continue; // pergunta simples não é barreira
     objTotal++; comObj.add(r.id);
-    const x = objs.get(o.sub) ?? { sub: o.sub, categoria: o.categoria || subCategory(o.sub) || "", n: 0, ids: new Set<string>(), resolvidas: 0, parciais: 0, abertas: 0, momentos: { inicio: 0, meio: 0, fim: 0 }, tipos: {}, argumentos: [], evidencias: [], especificas: new Map<string, number>(), rows: new Set<RiRow>() };
+    const x = objs.get(o.sub) ?? { sub: o.sub, categoria: o.categoria || subCategory(o.sub) || "", n: 0, ids: new Set<string>(), resolvidas: 0, parciais: 0, abertas: 0, momentos: { inicio: 0, meio: 0, fim: 0 }, tipos: {}, argumentos: [], evidencias: [], especificas: new Map<string, number>(), rows: new Set<RiRow>(), leads: new Set<string>(), sdr: {}, intensidade: {}, produtos: new Map<string, number>(), registros: [] };
     x.n++; x.ids.add(r.id); x.rows.add(r);
+    // A mesma objeção repetida pelo mesmo cliente (na reunião ou em outra) conta um cliente só.
+    x.leads.add(r.lead_id ?? `reuniao:${r.id}`);
+    // Campos novos da análise: reuniões analisadas antes deles ficam como "não avaliado", nunca como zero.
+    // deno-lint-ignore no-explicit-any
+    const ox = o as any, prodName = String(ox.produto || r.metadata?.produto?.principal || "").trim();
+    if (ox.sdr) x.sdr[ox.sdr] = (x.sdr[ox.sdr] ?? 0) + 1;
+    if (ox.intensidade) x.intensidade[ox.intensidade] = (x.intensidade[ox.intensidade] ?? 0) + 1;
+    if (prodName) x.produtos.set(prodName, (x.produtos.get(prodName) ?? 0) + 1);
+    if (x.registros.length < 40) x.registros.push({ id: r.id, lead_id: r.lead_id, cliente: clientName(r), vendedor: sellerName(r), perfil: r.perfil, produto: prodName || null, descricao: o.especifica, tipo: o.tipo, etapa: r.meeting_type, fala: o.evidencia.fala, verificada: o.evidencia.verificada, horario: o.evidencia.timestamp || null, momento: o.momento, momento_origem: ox.momento_origem ?? null, intensidade: ox.intensidade ?? null, resposta_vendedor: o.argumento_vendedor, resultado: o.situacao, sdr: ox.sdr ?? null });
     if (o.situacao === "resolvida") x.resolvidas++; else if (o.situacao === "parcial") x.parciais++; else { x.abertas++; naoResolvidas.add(r.id); }
     x.momentos[o.momento] = (x.momentos[o.momento] ?? 0) + 1; x.tipos[o.tipo] = (x.tipos[o.tipo] ?? 0) + 1;
     if (o.argumento_vendedor && x.argumentos.length < 12) x.argumentos.push({ texto: o.argumento_vendedor, situacao: o.situacao, outcome: r.outcome, id: r.id });
@@ -73,7 +85,7 @@ export function riAggregate(all: RiRow[]) {
     (heat[x.categoria] ??= { inicio: 0, meio: 0, fim: 0 })[o.momento]++;
   }
   const pareto = [...objs.values()].sort((a, b) => b.ids.size - a.ids.size || b.n - a.n).map((x) => ({
-    sub: x.sub, categoria: x.categoria, n: x.n, reunioes: x.ids.size, incidencia_pct: pct(x.ids.size, N), resolvidas: x.resolvidas, parciais: x.parciais, abertas: x.abertas, taxa_resolucao: pct(x.resolvidas, x.n),
+    sub: x.sub, categoria: x.categoria, n: x.n, reunioes: x.ids.size, clientes: x.leads.size, sdr: x.sdr, intensidade: x.intensidade, produtos: [...x.produtos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k), registros: x.registros, incidencia_pct: pct(x.ids.size, N), resolvidas: x.resolvidas, parciais: x.parciais, abertas: x.abertas, taxa_resolucao: pct(x.resolvidas, x.n),
     ...conv([...x.rows]), momentos: x.momentos, tipos: x.tipos, especificas: [...x.especificas.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k),
     // Argumento "eficaz" só quando o cliente confirmou a resolução; o resultado do negócio vai junto para o gestor julgar.
     // Recomendações por regra fixa sobre os números desta objeção.

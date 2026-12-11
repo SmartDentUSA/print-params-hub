@@ -38,6 +38,10 @@ export const EQUIP_TYPES = ["scanner_intraoral", "scanner_bancada", "impressora_
 export const BUYER_STYLES = ["dominante", "influente", "estavel", "analitico", "indeterminado"] as const;
 export const COMP_SCENARIOS = ["equipamento_instalado", "negociacao_ativa", "comparacao", "mencao"] as const;
 export const OBJECTION_KINDS = ["pergunta", "duvida", "objecao", "condicao", "recusa"] as const;
+/** Intensidade só quando a fala sustenta; sem base fica "indeterminada". */
+export const OBJECTION_INTENSITY = ["baixa", "media", "alta", "indeterminada"] as const;
+/** Relação da objeção com a qualificação feita antes da reunião (só existe quando há briefing pré-reunião). */
+export const OBJECTION_SDR = ["ja_identificada", "antecipavel", "nao_antecipavel", "sem_briefing"] as const;
 export const OBJECTION_STATUS = ["resolvida", "parcial", "nao_resolvida", "nao_respondida", "indeterminada"] as const;
 export const CLAIM_STATUS = ["validada", "condicional", "nao_verificada", "conflitante", "desatualizada"] as const;
 export const PRODUCT_STATUS = ["nao_aplicavel", "elegibilidade_desconhecida", "potencial_investigar", "elegivel", "mencionado", "demonstrado", "interesse_confirmado", "ofertado", "incluido_proposta", "adquirido", "recusado", "elegivel_nao_explorado"] as const;
@@ -84,6 +88,10 @@ export const RI_LABELS = {
   classificacao: { quente: "Quente", morno: "Morno", frio: "Frio", incompleta: "Qualificação incompleta" },
   resultado: { ganho: "Ganho", perdido: "Perdido", aberto: "Em aberto", sem_vinculo: "Sem negócio vinculado" },
   momento: { inicio: "Início", meio: "Meio", fim: "Fim" },
+  momento_origem: { horario_registrado: "Horário registrado na transcrição", posicao_estimada: "Posição estimada no texto", indicado_pela_analise: "Indicado pela análise" },
+  intensidade: { baixa: "Baixa", media: "Média", alta: "Alta", indeterminada: "Sem evidência de intensidade" },
+  objecao_sdr: { ja_identificada: "Já identificada pelo SDR", antecipavel: "Podia ter sido antecipada", nao_antecipavel: "Só aparecia na reunião", sem_briefing: "Sem briefing para comparar" },
+  contexto: { briefing_original: "Briefing original preservado", ficha_sem_briefing: "Ficha original sem briefing do SDR", contexto_reconstruido: "Contexto histórico reconstruído", metadados_incompletos: "Metadados incompletos", sem_vinculo: "Sem vínculo confirmado" },
   objecao_categoria: Object.fromEntries(Object.entries(OBJECTION_TAXONOMY).map(([k, v]) => [k, v.label])),
   objecao_sub: Object.fromEntries(OBJECTION_SUBS.map((s) => [s, subLabel(s)])),
 } as const;
@@ -185,6 +193,10 @@ export function buildAnalysis(triage: any, a: any, b: any, transcript: string, o
       return {
         categoria: subCategory(sub) ?? "", sub, especifica: text(o?.especifica, 120), tipo: pick(o?.tipo, OBJECTION_KINDS, "duvida"), evidencia: e,
         momento: moment(quotePosition(tn, e.fala)) ?? pick(o?.momento, ["inicio", "meio", "fim"] as const, "meio"),
+        // Horário só quando a transcrição traz a marcação; senão vale a posição do trecho no texto (estimativa), nunca um horário inventado.
+        momento_origem: (e.timestamp ? "horario_registrado" : quotePosition(tn, e.fala) != null ? "posicao_estimada" : "indicado_pela_analise") as "horario_registrado" | "posicao_estimada" | "indicado_pela_analise",
+        produto: text(o?.produto, 160), intensidade: pick(o?.intensidade, OBJECTION_INTENSITY, "indeterminada"),
+        sdr: opts.preBriefing ? pick(o?.sdr, OBJECTION_SDR, "sem_briefing") : ("sem_briefing" as (typeof OBJECTION_SDR)[number]),
         argumento_vendedor: text(o?.argumento_vendedor, 600), reacao_cliente: text(o?.reacao_cliente, 400), situacao: pick(o?.situacao, OBJECTION_STATUS, "indeterminada"), resposta_sugerida: text(o?.resposta_sugerida, 800),
       };
     }).filter((o) => o.sub && o.evidencia.fala),
@@ -276,7 +288,7 @@ export const RI_BUYER_SCHEMA = obj({
   barreiras: arr(str), decisores: arr(obj({ nome: str, papel: en(["decisor", "influenciador", "usuario", "desconhecido"]) })),
   sinais_compra: arr(obj({ texto: str, evidencia: EV })), sinais_risco: arr(obj({ texto: str, evidencia: EV })),
   lead_dimensoes: arr(obj({ dimensao: en(LEAD_DIMS), conhecida: bool, nota: intN, criterios: str, evidencias: arr(EV), desconhecido: arr(str) })),
-  objecoes: arr(obj({ subcategoria: en(OBJECTION_SUBS), especifica: str, tipo: en(OBJECTION_KINDS), fala: str, interlocutor: str, timestamp: str, momento: en(["inicio", "meio", "fim"]), argumento_vendedor: str, reacao_cliente: str, situacao: en(OBJECTION_STATUS), resposta_sugerida: str })),
+  objecoes: arr(obj({ subcategoria: en(OBJECTION_SUBS), especifica: str, tipo: en(OBJECTION_KINDS), fala: str, interlocutor: str, timestamp: str, momento: en(["inicio", "meio", "fim"]), argumento_vendedor: str, reacao_cliente: str, situacao: en(OBJECTION_STATUS), resposta_sugerida: str, produto: str, intensidade: en(OBJECTION_INTENSITY), sdr: en(OBJECTION_SDR) })),
   concorrentes: arr(obj({ marca: str, produto: str, cenario: en(COMP_SCENARIOS), mencionado_por: en(["cliente", "vendedor"]), espontanea: bool, motivo_preferencia: str, comparacao: str, evidencia: EV })),
   financeiro: obj({ investimento_discutido: str, forma_pagamento: str, capacidade_declarada: str, roi_discutido: bool, roi_resumo: str, receita_potencial_brl: numN, receita_base: str }),
   marketing: obj({ duvidas: arr(str), linguagem_cliente: arr(str), demandas_nao_atendidas: arr(str), materiais_cientificos: arr(str), videos: arr(str), demonstracoes: arr(str), oportunidades_campanha: arr(str), problemas_campanha: arr(str) }),
@@ -322,7 +334,7 @@ O QUE EXTRAIR (cliente e negócio)
 - custos_declarados, dores (operacional, financeira, clínica ou técnica), motivadores de compra, barreiras, decisores e influenciadores.
 - sinais_compra e sinais_risco, cada um com a fala que o sustenta.
 - lead_dimensoes: UMA linha para cada dimensão — necessidade (dor declarada), aderencia (a solução serve ao que ele faz), financeiro (capacidade e abertura para investir), autoridade (quem decide), urgencia (quando pretende resolver), engajamento (perguntas, atenção, aceite de próximos passos). Em cada uma: conhecida=false e nota nula quando a reunião não trouxe informação; critérios usados; até 3 evidências; e o que ficou desconhecido. A nota (0 a 100) mede a força da dimensão, não a probabilidade de compra.
-- objecoes: cada pergunta, dúvida, objeção, condição ou recusa do CLIENTE. Escolha a subcategoria mais específica da lista; "especifica" é o rótulo em 3 a 6 palavras do ponto exato; "tipo" diferencia pergunta (pede informação), duvida (incerteza), objecao (resistência), condicao (só compra se…) e recusa. situacao: "resolvida" SOMENTE se o cliente confirmou que ficou satisfeito; se o vendedor respondeu e o cliente não confirmou, use "indeterminada"; "parcial", "nao_resolvida" ou "nao_respondida" conforme o caso. Registre o argumento do vendedor, a reação do cliente e uma resposta sugerida.
+- objecoes: cada pergunta, dúvida, objeção, condição ou recusa do CLIENTE. Escolha a subcategoria mais específica da lista; "especifica" é o rótulo em 3 a 6 palavras do ponto exato; "tipo" diferencia pergunta (pede informação), duvida (incerteza), objecao (resistência), condicao (só compra se…) e recusa. situacao: "resolvida" SOMENTE se o cliente confirmou que ficou satisfeito; se o vendedor respondeu e o cliente não confirmou, use "indeterminada"; "parcial", "nao_resolvida" ou "nao_respondida" conforme o caso. Registre o argumento do vendedor, a reação do cliente e uma resposta sugerida. "produto": o produto a que a objeção se refere (vazio se for geral). "intensidade": baixa, media ou alta SOMENTE quando a fala sustenta (insistência, condição de compra, recusa); caso contrário "indeterminada". "sdr": compare com o BRIEFING PRÉ-REUNIÃO — "ja_identificada" se o briefing já trazia essa objeção, "antecipavel" se uma pergunta simples no WhatsApp a teria revelado, "nao_antecipavel" se só dava para descobrir na demonstração; sem briefing use "sem_briefing".
 - concorrentes: marcas e produtos de outras empresas — cenário (equipamento_instalado, negociacao_ativa com proposta em andamento, comparacao, mencao), quem citou, se foi espontâneo do cliente, motivo de preferência e a comparação feita.
 - financeiro: investimento discutido, forma de pagamento, capacidade declarada, se o retorno (ROI) foi discutido. receita_potencial_brl só quando um valor de proposta ou investimento foi DITO na reunião (informe em receita_base de onde veio); caso contrário, nulo.
 - marketing: dúvidas recorrentes, expressões usadas pelo cliente (linguagem_cliente, literais), demandas não atendidas, materiais científicos, vídeos e demonstrações que ajudariam, oportunidades e problemas de campanha percebidos.

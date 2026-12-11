@@ -180,12 +180,12 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
   const activityRow = (a: CrmActivity) => (
     <li key={a.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
-      <Checkbox checked={!!a.done_at} aria-label={`Concluir ${a.title}`} disabled={toggle.isPending}
+      <Checkbox checked={!!a.done_at} aria-label={`Concluir ${a.title}`} disabled={toggle.isPending || !!a.cancelled_at}
         onCheckedChange={(v) => toggle.mutate({ id: a.id, done: v === true })} />
       <div className="min-w-0 flex-1">
-        <p className={cn("truncate text-sm", a.done_at && "text-muted-foreground line-through")}>{a.title}</p>
-        <p className={cn("text-xs", !a.done_at && isOverdue(a.due_at) ? "text-destructive" : "text-muted-foreground")}>
-          {a.done_at ? `Concluída em ${formatDateTime(a.done_at)}` : a.due_at ? `${isOverdue(a.due_at) ? "Atrasada · " : ""}${formatDateTime(a.due_at)}` : "Sem data"}
+        <p className={cn("truncate text-sm", (a.done_at || a.cancelled_at) && "text-muted-foreground line-through")}>{a.title}</p>
+        <p className={cn("text-xs", !a.done_at && !a.cancelled_at && isOverdue(a.due_at) ? "text-destructive" : "text-muted-foreground")}>
+          {a.cancelled_at ? `Cancelada na agenda em ${formatDateTime(a.cancelled_at)}` : a.done_at ? `Concluída em ${formatDateTime(a.done_at)}` : a.due_at ? `${isOverdue(a.due_at) ? "Atrasada · " : ""}${formatDateTime(a.due_at)}` : "Sem data"}
           {a.assigned_name ? ` · ${a.assigned_name}` : ""}
         </p>
       </div>

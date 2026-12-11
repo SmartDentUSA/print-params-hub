@@ -192,8 +192,12 @@ export function SettingsTab({ draft, set, meta }: TabProps) {
         <Input aria-label="Origem CRM" maxLength={200} placeholder="Nome da origem no CRM" value={draft.conversion_origin} onChange={(e) => set({ conversion_origin: e.target.value })} />
       </Card>
       <Card title="SDR Adaptativo" hint="Antes de cada resposta o agente identifica o produto no catálogo oficial, usa o formulário desse produto como roteiro de qualificação (sem menus), recupera o histórico do contato e consulta apenas o conhecimento validado. Nesta fase só lê dados: ainda não atualiza o cadastro nem a base de conhecimento." icon={Sparkles}
-        action={<Switch aria-label="Ativar SDR Adaptativo" checked={!!s.adaptive?.enabled} onCheckedChange={(enabled) => upd({ adaptive: { enabled } })} />}>
+        action={<Switch aria-label="Ativar SDR Adaptativo" checked={!!s.adaptive?.enabled} onCheckedChange={(enabled) => upd({ adaptive: { ...(s.adaptive ?? {}), enabled } })} />}>
         <p className="text-xs text-muted-foreground">{s.adaptive?.enabled ? "Ligado. Use o chat de teste para conferir antes de ativar o agente em um WhatsApp." : "Desligado. O agente responde só com as instruções e os fluxos configurados."}</p>
+        <label className="mt-3 flex items-start gap-3 rounded-lg border p-3 text-sm">
+          <Switch aria-label="Usar o playbook aprovado" checked={!!s.adaptive?.playbook} disabled={!s.adaptive?.enabled} onCheckedChange={(playbook) => upd({ adaptive: { enabled: !!s.adaptive?.enabled, playbook } })} />
+          <span><span className="font-medium">Usar o playbook aprovado</span><span className="block text-xs text-muted-foreground">O agente passa a consultar as perguntas e informações publicadas em CRM → Revenue Intelligence → Melhoria contínua, só do produto em conversa. As instruções do agente não são alteradas.</span></span>
+        </label>
       </Card>
       <Card title="Agendamento de demonstrações" hint="O agente oferece três horários reais da agenda do vendedor designado pelo CRM (segunda a sexta, 08h30 às 17h30, 30 minutos), guarda a oferta, e quando o contato escolhe cria a reunião no negócio com Google Meet, igual ao agendamento manual. Sem horário aceito, envia o contato direto do vendedor e o grupo do produto. Não precisa de fluxo: as instruções do agente acionam a ferramenta." icon={CalendarClock}
         action={<Switch aria-label="Ativar agendamento de demonstrações" checked={!!s.scheduling?.enabled} onCheckedChange={(enabled) => upd({ scheduling: { enabled, blocked_dates: s.scheduling?.blocked_dates ?? [] } })} />}>

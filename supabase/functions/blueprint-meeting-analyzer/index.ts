@@ -12,7 +12,7 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { gatherMeetingContext, renderMeetingContext } from "../_shared/meeting-context.ts";
 import { DOC_MIME, EARLY_WINDOW_MS, MAX_TEXT, MEETING_CHANNELS, MEET_NOTES_FOLDER_ID, TASK_AUTHOR, analysisDedupe, buildReportNote, dueState, relabelSpeakers, pickNotesDocs, sellerTasks, taskDueAt, normalizeCoverage, normalizeProcedures, PORTFOLIO_CATEGORIES, PROCEDURES, type Analysis, type DriveDoc } from "./rules.ts";
 import type { MeetingSupport } from "../_shared/meeting-support.ts";
-import { patchMeetingMetadata, riMeetKnown, riMeetRef, riMeetRow, transcriptStatus, type MetadataPatch } from "../_shared/meeting-metadata.ts";
+import { meetingChangeEvent, patchMeetingMetadata, riMeetKnown, riMeetRef, riMeetRow, transcriptStatus, type MetadataPatch } from "../_shared/meeting-metadata.ts";
 import { metadataFolderInfo, saveMetadataFile } from "../_shared/meeting-metadata-drive.ts";
 const RI_MIN_CHARS = 200, RI_MAX_CHARS = 400_000;
 
@@ -203,6 +203,16 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     st.analysis = { ...a, status: "cancelled", reason: "Evento cancelado ou apagado na agenda", checked_at: new Date().toISOString() };
     const { error } = await sb.from("lead_activity_log").update({ event_data: st, updated_at: new Date().toISOString() }).eq("id", row.id);
     if (error) throw new Error(`state_update: ${error.message}`);
+    // CRM: a atividade recebe a marca de cancelada (não vira "concluída": o funil e o dashboard a deixam de contar), a linha do tempo registra e o horário reservado é liberado.
+    // O negócio não muda de etapa nem é dado como perdido; o histórico fica preservado.
+    const stamp = new Date().toISOString();
+    if (st.crm_activity_id) {
+      await sb.from("crm_activities").update({ cancelled_at: stamp, cancel_reason: "Evento cancelado ou apagado no Google Agenda" } as never).eq("id", st.crm_activity_id).is("done_at", null).is("cancelled_at", null);
+      await sb.from("crm_agent_meeting_offers").update({ status: "expired", result: "reuniao_cancelada_na_agenda", updated_at: stamp } as never).eq("crm_activity_id", st.crm_activity_id).eq("status", "booked");
+    }
+    const ins = await sb.from("lead_activity_log").insert(meetingChangeEvent("cancelada", st, { leadId: row.lead_id, entityType: row.entity_type ?? null, entityId: row.entity_id ?? null, channel: row.source_channel ?? null, now: stamp }) as never);
+    // PipeRun pelo mecanismo já usado nas reuniões (nota no negócio), uma vez só.
+    if (!ins.error && PIPERUN_API_KEY && Number(st.deal_id)) await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), `<b>Reunião cancelada na agenda</b><br>${String(st.title ?? "Reunião").replace(/[<>&]/g, " ")}<br>O negócio segue na mesma etapa.`).catch(() => {});
     return { status: "cancelled" };
   }
   // Reunião remarcada na agenda: a mesma reunião (mesmo evento e mesma ficha) passa a valer no novo horário.
@@ -215,7 +225,13 @@ async function processRow(sb: Sb, row: StateRow, force = false) {
     await syncMeta({ reagendado: { de: from, para: newStart, fim: newEnd } });
     const { error } = await sb.from("lead_activity_log").update({ event_data: st, event_timestamp: newStart, updated_at: new Date().toISOString() }).eq("id", row.id);
     if (error) throw new Error(`state_update: ${error.message}`);
-    if (st.crm_activity_id) await sb.from("crm_activities").update({ due_at: newStart }).eq("id", st.crm_activity_id).is("done_at", null);
+    if (st.crm_activity_id) {
+      await sb.from("crm_activities").update({ due_at: newStart }).eq("id", st.crm_activity_id).is("done_at", null).is("cancelled_at", null);
+      // A reserva do horário do vendedor acompanha a reunião (o horário antigo fica livre).
+      await sb.from("crm_agent_meeting_offers").update({ booked_start: newStart, updated_at: new Date().toISOString() } as never).eq("crm_activity_id", st.crm_activity_id).eq("status", "booked");
+    }
+    const moved = await sb.from("lead_activity_log").insert(meetingChangeEvent("reagendada", st, { leadId: row.lead_id, entityType: row.entity_type ?? null, entityId: row.entity_id ?? null, channel: row.source_channel ?? null, now: new Date().toISOString(), from, to: newStart }) as never);
+    if (!moved.error && PIPERUN_API_KEY && Number(st.deal_id)) await addDealNote(PIPERUN_API_KEY, Number(st.deal_id), `<b>Reunião remarcada na agenda</b><br>${String(st.title ?? "Reunião").replace(/[<>&]/g, " ")}<br>Novo horário: ${new Date(newStart).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`).catch(() => {});
     return { status: "rescheduled" };
   }
   if (early && !docs.length) return { status: "waiting" };
@@ -354,6 +370,12 @@ Deno.serve(async (req) => {
     }
   }
   console.log("[blueprint-analyzer] results", JSON.stringify(results).slice(0, 800));
+  // Fila da análise automática do Revenue Intelligence (uma reunião por rodada; a própria fila confere se está ligada e o limite do dia).
+  if (!wantsTarget) {
+    const auto = fetch(`${SUPABASE_URL}/functions/v1/crm-actions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` }, body: JSON.stringify({ action: "ri_auto_run" }) }).then((r) => r.text()).catch(() => {});
+    // deno-lint-ignore no-explicit-any
+    (globalThis as any).EdgeRuntime?.waitUntil?.(auto);
+  }
   if (!authed) return json({ ok: true, processed: results.length, done: results.filter((r: any) => r.status === "done").length });
   return json({ ok: true, processed: results.length, results });
 });
