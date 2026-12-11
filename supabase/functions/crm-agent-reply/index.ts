@@ -376,7 +376,7 @@ async function process(inboxId: string, wantDry: boolean) {
       try {
         const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook });
         adaptive = "\n\n" + adaptiveBlock(ctx);
-        await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${ctx.interest.original?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
+        await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${(ctx.interest.current ?? ctx.interest.original)?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
       } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
     }
     // Agendamento de demonstração (ligado por agente): o modelo só sinaliza; horários, reunião e links são do sistema.

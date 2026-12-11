@@ -5,7 +5,8 @@
 import { COMMERCIAL_TYPES } from "./form-product.ts";
 import { fieldValues, normText, playbookLines, qualification, trackInterest, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
-const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot"]);
+// Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
+const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
 /** Só afirmações revisadas ou verificadas da base técnica chegam ao contato; as apenas geradas ficam de fora. */
 export const EXTERNAL_CLAIM_STATUSES = ["reviewed", "verified"];
 const clip = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
@@ -77,20 +78,24 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   // Sem produto dito na conversa, vale o interesse já registrado no cadastro.
   if (!interest.original && lead?.produto_interesse) {
     const prior = trackInterest([String(lead.produto_interesse)], catalog);
-    if (prior.original) interest = { ...interest, original: prior.original, ambiguous: [] };
+    if (prior.original) interest = { ...interest, original: prior.original, current: prior.original, ambiguous: [] };
   }
-  const product = interest.original;
+  // Formulário, conhecimento e playbook seguem o produto em conversa agora; o interesse original fica só registrado.
+  const product = interest.current ?? interest.original;
   // Playbook publicado (Revenue Intelligence): só quando a integração está ligada no agente e só a versão publicada.
   const playbook = input.playbook && product ? await safe("playbook", async () => playbookLines(((await sb.from("crm_ri_recommendations").select("kind, status, product, payload").eq("status", "publicada").in("kind", ["playbook", "knowledge"]).limit(300)).data ?? []) as PublishedRec[], product.name), { perguntas: [], conhecimento: [] }) : undefined;
   const [form, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id), [] as string[]) : Promise.resolve([] as string[]),
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
-    lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 40, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
+    lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
   ]);
   const facts = lead ? FACTS.filter(([k]) => lead[k] != null && String(lead[k]).trim()).map(([k, label]) => `${label}: ${clip(lead[k], 120)}`) : [];
-  const history = timeline.filter((t) => t?.title && !TECHNICAL_EVENTS.has(String(t.event_type))).slice(0, 10)
-    .map((t) => `${String(t.event_timestamp ?? "").slice(0, 10)} — ${clip(t.title, 110)}`);
+  // Um mesmo título (ex.: a mesma página vista várias vezes) entra uma vez só, na data mais recente.
+  const seen = new Set<string>();
+  const history = timeline.filter((t) => t?.title && !TECHNICAL_EVENTS.has(String(t.event_type)))
+    .filter((t) => { const k = normText(t.title); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12)
+    .map((t) => `${String(t.event_timestamp ?? "").slice(0, 10)} — ${String(t.event_type) === "page_view" ? "Viu a página: " : ""}${clip(t.title, 110)}`);
   return {
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, fieldValues(form.fields, lead, answers)) : null,

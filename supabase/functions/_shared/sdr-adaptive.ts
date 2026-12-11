@@ -41,20 +41,27 @@ export function matchProduct(text: string, catalog: CatalogProduct[]): ProductMa
   scored.sort((a, b) => Number(b.full) - Number(a.full) || b.score - a.score || b.size - a.size);
   const top = scored[0];
   const tied = scored.filter((s) => s.full === top.full && s.score >= top.score * 0.9 && s.size >= top.size);
-  if (tied.length > 1) return { product: null, candidates: tied.slice(0, 4).map((s) => s.p) };
+  if (tied.length > 1) {
+    // Produto-base e seus pacotes ("X", "X + DMC", "X MEDIT") empatam: vale o produto-base, cujo nome está contido em todos os outros.
+    const names = tied.map((s) => new Set(tokens(s.p.name)));
+    const base = tied.filter((_, i) => names[i].size && names.every((n, j) => j === i || (n.size > names[i].size && [...names[i]].every((t) => n.has(t)))));
+    if (base.length === 1) return { product: base[0].p, candidates: [] };
+    return { product: null, candidates: tied.slice(0, 4).map((s) => s.p) };
+  }
   return { product: top.p, candidates: [] };
 }
 
-export type Interest = { original: CatalogProduct | null; additional: CatalogProduct[]; ambiguous: CatalogProduct[] };
-/** O primeiro produto identificado na conversa fica como interesse original; os seguintes entram como adicionais. */
+export type Interest = { original: CatalogProduct | null; additional: CatalogProduct[]; ambiguous: CatalogProduct[]; /** Último produto citado: é sobre ele que a conversa está agora. */ current?: CatalogProduct | null };
+/** O primeiro produto identificado na conversa fica como interesse original; os seguintes entram como adicionais. O último citado é o assunto atual. */
 export function trackInterest(userMessages: string[], catalog: CatalogProduct[]): Interest {
-  const out: Interest = { original: null, additional: [], ambiguous: [] };
+  const out: Interest = { original: null, additional: [], ambiguous: [], current: null };
   for (const msg of userMessages) {
     const m = matchProduct(msg, catalog);
     if (m.product) {
       if (!out.original) out.original = m.product;
       else if (m.product.id !== out.original.id && !out.additional.some((p) => p.id === m.product!.id)) out.additional.push(m.product);
       out.ambiguous = [];
+      out.current = m.product;
     } else if (m.candidates.length && !out.original) out.ambiguous = m.candidates;
   }
   return out;
@@ -148,7 +155,8 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   const { original, additional, ambiguous } = c.interest;
   if (original) {
     out.push(`## Produto de interesse\nOriginal (não troque durante a conversa): ${original.name}${original.category ? ` — ${original.category}` : ""}` +
-      (additional.length ? `\nInteresses adicionais citados depois: ${additional.map((p) => p.name).join("; ")}` : ""));
+      (additional.length ? `\nInteresses adicionais citados depois: ${additional.map((p) => p.name).join("; ")}` : "") +
+      (c.interest.current && c.interest.current.id !== original.id ? `\nAssunto da conversa agora: ${c.interest.current.name}. A qualificação e o conhecimento abaixo são deste produto.` : ""));
   } else if (ambiguous.length) {
     out.push(`## Produto de interesse\nAinda não está claro. O contato pode estar falando de: ${ambiguous.map((p) => p.name).join("; ")}. Confirme com naturalidade qual deles, sem listar opções numeradas.`);
   } else out.push("## Produto de interesse\nNão identificado no catálogo oficial. Descubra com naturalidade o que o contato procura.");
@@ -172,6 +180,9 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   if (c.knowledge.length) out.push(`## Conhecimento validado sobre o produto (única fonte para afirmações técnicas)\n${c.knowledge.map((k) => `- ${k}`).join("\n")}`);
   out.push([
     "## Como usar",
+    "- Se o cadastro traz um nome de pessoa, trate o contato pelo primeiro nome já na primeira resposta; se não parecer nome de pessoa, não use.",
+    "- Fale do produto com o conhecimento validado acima antes de oferecer demonstração: responda o que foi perguntado com o que está escrito ali.",
+    "- Enquanto houver item em \"Falta saber\", termine a resposta com a próxima pergunta dessa lista (uma só), em vez de apenas oferecer demonstração.",
     "- Uma resposta do contato pode preencher vários campos: aproveite tudo o que ele disser e não repita perguntas.",
     "- Se o contato pedir uma pessoa, uma demonstração ou um agendamento, atenda o pedido mesmo com campos opcionais em aberto.",
     "- Afirmação técnica só com base no conhecimento validado acima; sem base, diga que um especialista confirma.",

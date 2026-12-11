@@ -58,3 +58,21 @@ Deno.test("o bloco do prompt proíbe menus e não inventa produto quando nada fo
   assertEquals(text.includes("Não identificado no catálogo oficial"), true);
   assertEquals(text.includes("Conhecimento validado"), false);
 });
+
+Deno.test("produto-base vence os pacotes que levam o mesmo nome, mesmo escrito pela metade", () => {
+  const cat: CatalogProduct[] = [
+    { id: "base", name: "CHAIRSIDE SMART A.I. PRO", category: "Soluções", aliases: ["Chairside Smart AI Pro"] },
+    { id: "dmc", name: "ChairSide Smart A.I. PRO + DMC", category: "Captura Digital", aliases: [] },
+    { id: "medit", name: "ChairSide Smart A.I. PRO MEDIT", category: "Captura Digital", aliases: [] },
+    { id: "i700", name: "ChairSide Smart A.I. PRO MEDIT i700w", category: "Captura Digital", aliases: [] },
+  ];
+  assertEquals(matchProduct("Quero saber mais sobre Smart AÍ pro", cat).product?.id, "base");
+  assertEquals(matchProduct("quero o chairside com medit i700w", cat).product?.id, "i700");
+});
+Deno.test("a conversa segue o último produto citado, e o primeiro continua como interesse original", () => {
+  const cat: CatalogProduct[] = [...catalog, { id: "cad", name: "DentalCAD - Software CAD da exocad", category: "CAD", aliases: [] }];
+  const i = trackInterest(["Exocad", "Sim quero marcar", "Me fale do Chairside Smart AI Pro"], cat);
+  assertEquals(i.original?.id, "cad");
+  assertEquals(i.current?.id, "chair");
+  assertEquals(adaptiveBlock({ interest: i, form: null, qualification: null, lead: { known: false, facts: [], history: [] }, knowledge: [] }).includes("Assunto da conversa agora: CHAIRSIDE SMART A.I. PRO"), true);
+});
