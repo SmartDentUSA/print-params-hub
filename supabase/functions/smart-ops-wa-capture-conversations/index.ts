@@ -99,6 +99,20 @@ Deno.serve(async (req) => {
     })
   }
 
+  // WhatsApp ligado a um agente ativo do CRM entra na captura mesmo fora das funções acima, senão o agente nunca recebe as mensagens.
+  if (onlyInstance && !(members ?? []).some((m) => m.evolution_instance_name === onlyInstance)) {
+    const { data: extra } = await supabase
+      .from('team_members')
+      .select('id, nome_completo, role, evolution_instance_name, evolution_api_key')
+      .eq('ativo', true)
+      .eq('evolution_instance_name', onlyInstance)
+    const ids = (extra ?? []).map((m) => m.id)
+    if (ids.length) {
+      const { data: agents } = await supabase.from('crm_agents').select('id').eq('is_active', true).overlaps('instance_ids', ids).limit(1)
+      if (agents?.length) (members as any[]).push(...(extra ?? []))
+    }
+  }
+
   // 1 execução por instância (evita duplicar quando dois membros compartilham instância)
   const byInstance = new Map<string, Member>()
   for (const m of (members ?? []) as Member[]) {
