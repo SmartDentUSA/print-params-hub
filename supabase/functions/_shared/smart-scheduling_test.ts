@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
+import { sellerButton, alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
 
 // 2026-12-10 é quinta-feira; 11 sexta; 12-13 fim de semana; 14 segunda.
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00-03:00`);
@@ -105,4 +105,12 @@ Deno.test("promessa sem marca vira ação do sistema; pergunta não", () => {
   assertEquals(alreadyForwarded(["Vou encaminhar você."]), false);
   assertEquals(mentionsProduct("condições do Chairside Smart A. I. Pro.", "CHAIRSIDE SMART A.I. PRO"), true);
   assertEquals(mentionsProduct("instalação do T300", "DentalCAD - Software CAD da exocad"), false);
+});
+
+Deno.test("botão do vendedor leva o link sem mostrar o endereço e respeita 20 caracteres", () => {
+  const b = sellerButton("Evandro Silva", "Quem vai te atender é Evandro.", "https://wa.me/5516993895371?text=oi");
+  assertEquals(b.action.parameters.display_text, "Falar com Evandro");
+  assertEquals(b.action.parameters.url, "https://wa.me/5516993895371?text=oi");
+  assertEquals(b.body.text.includes("http"), false);
+  assert(sellerButton("Maximiliano Souza", "x", "https://wa.me/1").action.parameters.display_text.length <= 20);
 });

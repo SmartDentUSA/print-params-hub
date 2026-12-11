@@ -13,7 +13,7 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
+import { sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
@@ -34,6 +34,8 @@ const ZERNIO = "https://zernio.com/api/v1";
 type Channel = {
   id: string; label: string; instance: string; official: boolean;
   send(text: string): Promise<{ ok: boolean; status: number; detail: string }>;
+  /** Só no número oficial: mensagem com botão de link. Sem isso, o link vai no texto. */
+  button?(interactive: unknown): Promise<{ ok: boolean; status: number; detail: string }>;
   media(kind: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
 };
 type Instance = { id: string; nome_completo: string; evolution_instance_name: string; evolution_api_key: string | null };
@@ -228,6 +230,13 @@ async function process(inboxId: string, wantDry: boolean) {
           });
           return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
         },
+        button: async (interactive) => {
+          const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+            method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ accountId: zernioAccount, interactive }), signal: AbortSignal.timeout(60_000),
+          });
+          const detail = (await r.text().catch(() => "")).slice(0, 300);
+          return { ok: r.ok && !/"success"\s*:\s*false/.test(detail), status: r.status, detail };
+        },
         media: async () => {
           const url = String(row.media_url ?? "");
           if (!/^https:\/\//.test(url)) return null;
@@ -413,6 +422,15 @@ async function process(inboxId: string, wantDry: boolean) {
       if (!res.ok) console.error("[crm-agent-reply] envio", res.status, res.detail);
       return res.ok;
     };
+    /** Contato do vendedor: botão "Falar com <nome>" no número oficial; se o botão falhar ou o canal não tiver botão, o link vai no texto. */
+    const sendSeller = async (body: string, sellerName: string, url: string): Promise<boolean> => {
+      if (inst.button) {
+        const res = await inst.button(sellerButton(sellerName, body, url)).catch((e) => ({ ok: false, status: 0, detail: String(e) }));
+        if (res.ok) { await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: body }); return true; }
+        console.error("[crm-agent-reply] botão do vendedor", res.status, res.detail);
+      }
+      return await sendText(`${body.replace(/Toque no botão[^.]*\.\s*/, "")} Fale direto com ${sellerName.trim().split(/\s+/)[0]} por aqui: ${url}`.trim());
+    };
     for (const seg of segments) {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
       const res = await inst.send(seg);
@@ -436,7 +454,7 @@ async function process(inboxId: string, wantDry: boolean) {
       try {
         const out = await runScheduling({
           sb, env: MEETING_ENV, agent: { id: agent.id, name: agent.name, assistant_name: agent.assistant_name, blockedDates: agent.settings?.scheduling?.blocked_dates ?? [] },
-          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, aiText,
+          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, aiText,
           register: async (product) => {
             const first = !conv!.lead_id;
             const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, product, key: `crmagent:${convKey()}`, onlyRegister: true });
@@ -476,7 +494,7 @@ async function process(inboxId: string, wantDry: boolean) {
       } catch (e) { console.error("[crm-agent-reply] time comercial", e); }
       if (seller) {
         const hello = `Olá ${seller.first}, quero saber mais sobre ${hit.product || "os produtos da Smart Dent"}. Meu atendimento já foi registrado com o número ${seller.ticket}`;
-        await sendText(`Seu atendimento foi registrado ✅ Quem vai te atender é ${seller.first}. Fale direto por aqui: https://wa.me/${seller.phone}?text=${encodeURIComponent(hello)}`);
+        await sendSeller(`Seu atendimento foi registrado ✅ Quem vai te atender é ${seller.first}.`, seller.first, `https://wa.me/${seller.phone}?text=${encodeURIComponent(hello)}`);
       } else {
         // Sem vendedor definido (ou sem telefone visível do contato): a equipe assume esta conversa.
         await sendText("Seu atendimento foi registrado ✅ Um especialista do nosso time comercial vai continuar com você por aqui.");

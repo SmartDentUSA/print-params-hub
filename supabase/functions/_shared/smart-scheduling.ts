@@ -262,3 +262,9 @@ export function mentionsProduct(text: string, product: string | null | undefined
   const k = (v: string) => plain(v).replace(/[^a-z0-9]/g, "");
   return !!product && k(product).length >= 4 && k(text).includes(k(product));
 }
+
+/** Botão de link do WhatsApp oficial ("Falar com Evandro"): o rótulo aceita no máximo 20 caracteres. Formato do objeto `interactive` da Meta (cta_url). */
+export function sellerButton(sellerName: string, body: string, url: string) {
+  const label = `Falar com ${first(sellerName)}`;
+  return { type: "cta_url", body: { text: body.slice(0, 1000) }, action: { name: "cta_url", parameters: { display_text: label.length <= 20 ? label : "Falar com especialista".slice(0, 20), url } } };
+}

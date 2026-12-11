@@ -21,6 +21,8 @@ export type SchedDeps = {
   origin: string | null; contactName: string | null; phone: string;
   history: { role: string; content: string }[];
   sendText(text: string): Promise<boolean>;
+  /** Contato do vendedor com botão quando o canal permite; ausente = link no texto. */
+  sendSeller?(body: string, sellerName: string, url: string): Promise<boolean>;
   /** Cadastro pelo caminho oficial dos formulários (Regra de Ouro e vendedor definidos pelo CRM). */
   register(product: string | null): Promise<{ leadId: string }>;
   aiText(instructions: string, input: unknown[]): Promise<string>;
@@ -87,7 +89,10 @@ async function sendSellerAndGroup(d: SchedDeps, seller: SchedSeller, product: st
   let sellerSent = false, groupSent: string | null = null;
   if (phone) {
     const hello = `Olá ${first(seller.nome_completo)}, quero saber mais sobre ${product || "os produtos da Smart Dent"}. Meu atendimento já foi registrado com o número ${ticket}`;
-    sellerSent = await d.sendText(`Fale direto com ${first(seller.nome_completo)} por aqui: https://wa.me/${phone}?text=${encodeURIComponent(hello)}`);
+    const url = `https://wa.me/${phone}?text=${encodeURIComponent(hello)}`;
+    sellerSent = d.sendSeller
+      ? await d.sendSeller(`Toque no botão para falar direto com ${first(seller.nome_completo)}.`, seller.nome_completo, url)
+      : await d.sendText(`Fale direto com ${first(seller.nome_completo)} por aqui: ${url}`);
   }
   const group = await loadProductGroup(d.sb, product).catch(() => null);
   if (group) { await new Promise((r) => setTimeout(r, 1500)); if (await d.sendText(`Entre também no nosso grupo de ${group.product}: ${group.link}`)) groupSent = group.link; }
