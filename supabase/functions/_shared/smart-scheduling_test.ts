@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { sellerButton, alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
+import { parseSlotClick, slotButtons, slotButtonTitle, sellerButton, alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
 
 // 2026-12-10 é quinta-feira; 11 sexta; 12-13 fim de semana; 14 segunda.
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00-03:00`);
@@ -113,4 +113,23 @@ Deno.test("botão do vendedor leva o link sem mostrar o endereço e respeita 20 
   assertEquals(b.action.parameters.url, "https://wa.me/5516993895371?text=oi");
   assertEquals(b.body.text.includes("http"), false);
   assert(sellerButton("Maximiliano Souza", "x", "https://wa.me/1").action.parameters.display_text.length <= 20);
+});
+
+Deno.test("horários viram botões e o toque escolhe a opção só da oferta ativa", () => {
+  const options = buildOptions({ now: at("2026-12-10", "09:00"), busy: [], seed: "t" }).options;
+  const id = "46cc9410-9313-4b81-b3a5-ba2e171786f7";
+  const b = slotButtons(id, "Daniele Oliveira", options);
+  assertEquals(b.buttons.length, 3);
+  assert(b.buttons.every((x) => x.title.length <= 20));
+  assertEquals(b.buttons[0].title, "Qui 10/12 às 13h00");
+  assertEquals(b.buttons[1].payload, `sdr-slot:${id}:2`);
+  assert(b.message.includes("agenda de Daniele"));
+  const offer = { id, seller_name: "Daniele Oliveira", options, expires_at: "" };
+  assertEquals(parseSlotClick(`sdr-slot:${id}:2`, "", offer), 2);
+  // botão de uma oferta antiga não agenda nada
+  assertEquals(parseSlotClick("sdr-slot:11111111-1111-1111-1111-111111111111:2", slotButtonTitle(options[1].start), offer), null);
+  // sem código, vale o texto exato do botão
+  assertEquals(parseSlotClick(null, slotButtonTitle(options[2].start), offer), 3);
+  assertEquals(parseSlotClick(null, "pode ser amanhã", offer), null);
+  assertEquals(parseSlotClick(`sdr-slot:${id}:1`, "", null), null);
 });

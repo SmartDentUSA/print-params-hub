@@ -13,7 +13,7 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
+import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
@@ -35,6 +35,8 @@ const ZERNIO = "https://zernio.com/api/v1";
 type Channel = {
   id: string; label: string; instance: string; official: boolean;
   send(text: string): Promise<{ ok: boolean; status: number; detail: string }>;
+  /** Só no número oficial: mensagem com até três botões de resposta. */
+  buttons?(message: string, buttons: unknown[]): Promise<{ ok: boolean; status: number; detail: string }>;
   /** Só no número oficial: mensagem com botão de link. Sem isso, o link vai no texto. */
   button?(interactive: unknown): Promise<{ ok: boolean; status: number; detail: string }>;
   media(kind: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
@@ -221,6 +223,13 @@ async function process(inboxId: string, wantDry: boolean) {
           });
           return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
         },
+        buttons: async (message, buttons) => {
+          const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+            method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ accountId: zernioAccount, message, buttons }), signal: AbortSignal.timeout(60_000),
+          });
+          const detail = (await r.text().catch(() => "")).slice(0, 300);
+          return { ok: r.ok && !/"success"\s*:\s*false/.test(detail), status: r.status, detail };
+        },
         button: async (interactive) => {
           const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
             method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ accountId: zernioAccount, interactive }), signal: AbortSignal.timeout(60_000),
@@ -389,7 +398,9 @@ async function process(inboxId: string, wantDry: boolean) {
     let sched = "";
     const openOffer = schedOn && !dry ? await activeOffer(sb, conv!.id).catch(() => null) : null;
     if (schedOn) sched = "\n\n" + schedulingBlock(openOffer);
-    const raw = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
+    // Toque num botão de horário da oferta ativa: agenda direto, sem passar pela IA.
+    const slotClick = schedOn && !dry ? parseSlotClick((row.raw_payload as { metadata?: { buttonPayload?: unknown; interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.buttonPayload ?? (row.raw_payload as { metadata?: { interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.interactiveId ?? (row.raw_payload as { metadata?: { postbackPayload?: unknown } } | null)?.metadata?.postbackPayload, row.message_text, openOffer) : null;
+    const raw = slotClick ? `Perfeito, vou confirmar esse horário. [[HORARIO|${slotClick}]]` : await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
     let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
     const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
@@ -412,6 +423,14 @@ async function process(inboxId: string, wantDry: boolean) {
       const res = await inst.send(seg);
       if (!res.ok) console.error("[crm-agent-reply] envio", res.status, res.detail);
       return res.ok;
+    };
+    /** Horários como botões no número oficial; falha ou canal sem botão devolve false e a oferta vai em texto. */
+    const sendButtons = async (message: string, buttons: unknown[]): Promise<boolean> => {
+      if (!inst.buttons) return false;
+      const res = await inst.buttons(message, buttons).catch((e) => ({ ok: false, status: 0, detail: String(e) }));
+      if (!res.ok) { console.error("[crm-agent-reply] botões de horário", res.status, res.detail); return false; }
+      await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: message });
+      return true;
     };
     /** Contato do vendedor: botão "Falar com <nome>" no número oficial; se o botão falhar ou o canal não tiver botão, o link vai no texto. */
     const sendSeller = async (body: string, sellerName: string, url: string): Promise<boolean> => {
@@ -445,7 +464,7 @@ async function process(inboxId: string, wantDry: boolean) {
       try {
         const out = await runScheduling({
           sb, env: MEETING_ENV, agent: { id: agent.id, name: agent.name, assistant_name: agent.assistant_name, blockedDates: agent.settings?.scheduling?.blocked_dates ?? [] },
-          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, aiText,
+          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, sendButtons, aiText,
           register: async (product) => {
             const first = !conv!.lead_id;
             const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, product, key: `crmagent:${convKey()}`, onlyRegister: true });

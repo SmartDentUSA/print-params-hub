@@ -8,7 +8,7 @@ import { calendarEventIdFor, scheduleCrmMeeting, type MeetingEnv } from "../_sha
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadProductGroup, loadProductRef, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { BRIEFING_TITLES, demoTitle } from "../_shared/meeting-metadata.ts";
-import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, pendingMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
+import { slotButtons, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, pendingMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
 
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const first = (n: string) => n.trim().split(/\s+/)[0];
@@ -21,6 +21,8 @@ export type SchedDeps = {
   origin: string | null; contactName: string | null; phone: string;
   history: { role: string; content: string }[];
   sendText(text: string): Promise<boolean>;
+  /** Horários como botões quando o canal permite; ausente ou falha = lista em texto. */
+  sendButtons?(message: string, buttons: { type: string; title: string; payload: string }[]): Promise<boolean>;
   /** Contato do vendedor com botão quando o canal permite; ausente = link no texto. */
   sendSeller?(body: string, sellerName: string, url: string): Promise<boolean>;
   /** Cadastro pelo caminho oficial dos formulários (Regra de Ouro e vendedor definidos pelo CRM). */
@@ -88,8 +90,8 @@ async function openOffer(d: SchedDeps) {
 }
 /** Oferta ativa da conversa para o prompt (ainda válida). */
 export async function activeOffer(sb: any, conversationId: string) {
-  const { data } = await sb.from("crm_agent_meeting_offers").select("seller_name, options, expires_at").eq("conversation_id", conversationId).eq("status", "offered").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  return data ? { seller_name: String(data.seller_name ?? ""), options: (data.options ?? []) as SchedOption[], expires_at: String(data.expires_at) } : null;
+  const { data } = await sb.from("crm_agent_meeting_offers").select("id, seller_name, options, expires_at").eq("conversation_id", conversationId).eq("status", "offered").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return data ? { id: String(data.id), seller_name: String(data.seller_name ?? ""), options: (data.options ?? []) as SchedOption[], expires_at: String(data.expires_at) } : null;
 }
 
 async function context(d: SchedDeps, product: string | null) {
@@ -129,7 +131,8 @@ async function offer(d: SchedDeps, product: string | null, preference: SchedPref
     if (error.code === "23505") return { leadId: lead.leadId, pause: false, events: [], summary: "oferta_ja_aberta" };
     throw new Error(`oferta: ${error.message}`);
   }
-  await d.sendText(`${intro ? `${intro}\n\n` : ""}${offerMessage(lead.seller.nome_completo, options)}`);
+  const asButtons = slotButtons(row.id, lead.seller.nome_completo, options, intro);
+  if (!(d.sendButtons && await d.sendButtons(asButtons.message, asButtons.buttons))) await d.sendText(`${intro ? `${intro}\n\n` : ""}${offerMessage(lead.seller.nome_completo, options)}`);
   await timeline(d.sb, lead.leadId, "sdr_meeting_offered", row.id, { offer_id: row.id, seller_name: lead.seller.nome_completo, product, options: optionsText(options), origin: d.origin, rules_version: SCHED_RULES_VERSION, deal_id: lead.deal.piperun_deal_id, crm_deal_uuid: lead.deal.id });
   return { leadId: lead.leadId, pause: false, events: [], summary: `oferta: ${optionsText(options).join(" | ")}` };
 }

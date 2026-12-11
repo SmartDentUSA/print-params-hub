@@ -218,7 +218,7 @@ export function parseSchedMarker(text: string): { text: string; hit: SchedMark |
   return { text, hit: null };
 }
 
-export type ActiveOffer = { seller_name: string; options: SchedOption[]; expires_at: string } | null;
+export type ActiveOffer = { id?: string; seller_name: string; options: SchedOption[]; expires_at: string } | null;
 /** Bloco do prompt: como o agente aciona as ferramentas de agendamento. Não muda as instruções do agente. */
 export function schedulingBlock(offer: ActiveOffer): string {
   const L = [
@@ -267,4 +267,27 @@ export function mentionsProduct(text: string, product: string | null | undefined
 export function sellerButton(sellerName: string, body: string, url: string) {
   const label = `Falar com ${first(sellerName)}`;
   return { type: "cta_url", body: { text: body.slice(0, 1000) }, action: { name: "cta_url", parameters: { display_text: label.length <= 20 ? label : "Falar com especialista".slice(0, 20), url } } };
+}
+
+const SHORT_DAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+/** Rótulo do botão de horário ("Seg 14/12 às 08h30"): o WhatsApp aceita no máximo 20 caracteres. */
+export function slotButtonTitle(iso: string): string {
+  const { key, minutes } = localParts(new Date(iso));
+  const [, m, d] = key.split("-");
+  return `${SHORT_DAYS[weekday(key)]} ${d}/${m} às ${pad(Math.floor(minutes / 60))}h${pad(minutes % 60)}`;
+}
+/** Oferta de horários como botões de resposta do WhatsApp oficial (até três): o toque devolve a oferta e a opção. */
+export function slotButtons(offerId: string, sellerName: string, options: SchedOption[], intro?: string) {
+  const n = options.length;
+  const head = n === 3 ? "Encontrei três horários disponíveis" : n === 2 ? "Encontrei dois horários disponíveis" : "Encontrei um horário disponível";
+  const message = [...(intro ? [intro] : []), `${head} na agenda de ${first(sellerName)}.`, "A demonstração é personalizada, ao vivo, e dura 30 minutos.", n === 1 ? "Toque no horário para confirmar:" : "Toque no horário que funciona melhor para você:"].join("\n\n");
+  return { message, buttons: options.slice(0, 3).map((o) => ({ type: "postback", title: slotButtonTitle(o.start), payload: `sdr-slot:${offerId}:${o.n}` })) };
+}
+/** Toque num botão de horário: vale só para a oferta ativa (pelo código do botão; pelo texto exato do botão quando o código não vem). */
+export function parseSlotClick(payload: unknown, text: unknown, offer: ActiveOffer): number | null {
+  if (!offer?.options.length) return null;
+  const m = /^sdr-slot:([0-9a-f-]{36}):([123])$/i.exec(String(payload ?? "").trim());
+  if (m) return offer.id && m[1].toLowerCase() === offer.id.toLowerCase() && offer.options.some((o) => o.n === Number(m[2])) ? Number(m[2]) : null;
+  const t = String(text ?? "").trim().toLowerCase();
+  return offer.options.find((o) => slotButtonTitle(o.start).toLowerCase() === t)?.n ?? null;
 }
