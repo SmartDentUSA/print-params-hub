@@ -1,5 +1,5 @@
-import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, type OmieProposal } from "./omie-order.ts";
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
 
 const proposal: OmieProposal = {
   id: "ccc55ba9-1204-44ca-b2e7-f030151f6d04",
@@ -79,4 +79,45 @@ Deno.test("entrada e parcelas mantêm o total sem centavos sobrando", () => {
   assertEquals(parcels[0].data_vencimento, "20/12/2026");
   assertEquals(parcels.reduce((s, p) => s + p.valor, 0), 1000);
   assert(parcels[1].data_vencimento === "10/01/2027");
+});
+
+function omieFetch(responses: Array<Record<string, unknown>>) {
+  const calls: Array<{ call: string; param: Record<string, unknown> }> = [];
+  const fetchImpl = (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    calls.push({ call: body.call, param: body.param[0] });
+    return Promise.resolve(new Response(JSON.stringify(responses[calls.length - 1]), { status: 200 }));
+  };
+  return { calls, fetchImpl: fetchImpl as typeof fetch };
+}
+
+Deno.test("SD-000009 usa o cliente 7431182599 encontrado pelo CNPJ, nunca o código antigo do lead", async () => {
+  Deno.env.set("OMIE_APP_KEY", "teste"); Deno.env.set("OMIE_APP_SECRET", "teste");
+  const mock = omieFetch([
+    { clientes_cadastro: [{ codigo_cliente_omie: 7431182599, cnpj_cpf: "65.168.479/0001-15" }] },
+    { codigo_cliente_omie: 7431182599 },
+  ]);
+  const code = await upsertOmieClientByDocument(proposal.party, "CRM:lead:pj", mock.fetchImpl);
+  assertEquals(code, 7431182599);
+  assertEquals(mock.calls.map((c) => c.call), ["ListarClientes", "UpsertCliente"]);
+  assertEquals(mock.calls[1].param.codigo_cliente_omie, 7431182599);
+  assertEquals(mock.calls[1].param.codigo_cliente_omie === 6917055095, false);
+});
+
+Deno.test("cliente ainda inexistente é criado pelo CPF/CNPJ sem código de integração indevido", async () => {
+  const mock = omieFetch([{ clientes_cadastro: [] }, { codigo_cliente_omie: 12345 }]);
+  const code = await upsertOmieClientByDocument(proposal.party, "CRM:lead:pj", mock.fetchImpl);
+  assertEquals(code, 12345);
+  assertEquals(mock.calls.map((c) => c.call), ["ListarClientes", "UpsertClienteCpfCnpj"]);
+  assertEquals("codigo_cliente_omie" in mock.calls[1].param, false);
+  assertEquals("codigo_cliente_integracao" in mock.calls[1].param, false);
+});
+
+Deno.test("dois clientes com o mesmo documento bloqueiam antes de qualquer alteração", async () => {
+  const mock = omieFetch([{ clientes_cadastro: [
+    { codigo_cliente_omie: 1, cnpj_cpf: proposal.party.document },
+    { codigo_cliente_omie: 2, cnpj_cpf: proposal.party.document },
+  ] }]);
+  await assertRejects(() => upsertOmieClientByDocument(proposal.party, "CRM:lead:pj", mock.fetchImpl));
+  assertEquals(mock.calls.map((c) => c.call), ["ListarClientes"]);
 });

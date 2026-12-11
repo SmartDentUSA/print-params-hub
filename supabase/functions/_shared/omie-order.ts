@@ -212,6 +212,33 @@ async function omieCall(endpoint: string, call: string, param: Record<string, un
 }
 
 const responseClientCode = (data: any) => Number(data?.codigo_cliente_omie ?? data?.codigo_cliente ?? data?.clientes_cadastro?.codigo_cliente_omie) || null;
+
+async function findClientByDocument(document: string, fetchImpl: typeof fetch): Promise<number | null> {
+  const list = await omieCall("/geral/clientes/", "ListarClientes", {
+    pagina: 1, registros_por_pagina: 50, apenas_importado_api: "N", clientesFiltro: { cnpj_cpf: document },
+  }, fetchImpl);
+  const rows = Array.isArray(list?.clientes_cadastro) ? list.clientes_cadastro : [];
+  const matches: number[] = rows.filter((row: any) => digits(row?.cnpj_cpf) === document).map((row: any) => responseClientCode(row)).filter((code: number | null): code is number => typeof code === "number");
+  const codes: number[] = [...new Set<number>(matches)];
+  if (codes.length > 1) throw new OmieExportError("A Omie tem mais de um cliente com este CPF/CNPJ. Regularize a duplicidade antes de dar Ganho; nenhum pedido foi criado.", 409);
+  return codes[0] ?? null;
+}
+
+/** O documento da proposta manda na identidade: um código antigo no lead nunca pode trocar o CPF/CNPJ de outro cliente. */
+export async function upsertOmieClientByDocument(party: OmieParty, integrationCode: string, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const document = digits(party.document);
+  let clientCode = await findClientByDocument(document, fetchImpl);
+  if (clientCode) {
+    await omieCall("/geral/clientes/", "UpsertCliente", buildOmieClientPayload(party, { integrationCode, omieCode: clientCode }), fetchImpl);
+  } else {
+    const upsert = await omieCall("/geral/clientes/", "UpsertClienteCpfCnpj", buildOmieClientPayload(party, { integrationCode: "", byDocument: true }), fetchImpl);
+    clientCode = responseClientCode(upsert);
+    if (!clientCode) clientCode = await findClientByDocument(document, fetchImpl);
+  }
+  if (!clientCode) throw new OmieExportError("A Omie atualizou o cliente, mas não devolveu o código necessário para o pedido.", 502);
+  return clientCode;
+}
+
 const responseOrder = (data: any) => {
   const p = data?.pedido_venda_produto ?? data;
   const c = p?.cabecalho ?? p;
@@ -243,18 +270,7 @@ export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id:
   if (!claimed) throw new OmieExportError("Outro envio deste negócio começou ao mesmo tempo. Aguarde e tente novamente.", 409);
 
   try {
-    let clientCode = Number(input.lead.omie_codigo_cliente) || null;
-    if (clientCode) {
-      await omieCall("/geral/clientes/", "UpsertCliente", buildOmieClientPayload(input.proposal.party, { integrationCode: `CRM:${input.lead.id}:${input.proposal.party.entity}`, omieCode: clientCode }), fetchImpl);
-    } else {
-      const upsert = await omieCall("/geral/clientes/", "UpsertClienteCpfCnpj", buildOmieClientPayload(input.proposal.party, { integrationCode: "", byDocument: true }), fetchImpl);
-      clientCode = responseClientCode(upsert);
-      if (!clientCode) {
-        const list = await omieCall("/geral/clientes/", "ListarClientes", { pagina: 1, registros_por_pagina: 1, apenas_importado_api: "N", clientesFiltro: { cnpj_cpf: digits(input.proposal.party.document) } }, fetchImpl);
-        clientCode = responseClientCode(list?.clientes_cadastro?.[0]);
-      }
-    }
-    if (!clientCode) throw new OmieExportError("A Omie atualizou o cliente, mas não devolveu o código necessário para o pedido.", 502);
+    const clientCode = await upsertOmieClientByDocument(input.proposal.party, `CRM:${input.lead.id}:${input.proposal.party.entity}`, fetchImpl);
     await sb.from("lia_attendances").update({ omie_codigo_cliente: clientCode }).eq("id", input.lead.id).is("merged_into", null);
 
     let order: { code: number | null; number: string | null; integration: string | null };
