@@ -1603,7 +1603,7 @@ Deno.serve(async (req) => {
     const action = String(body?.action ?? "");
     // Fila automática do Revenue Intelligence: só a rotina do sistema, com a chave de serviço (nunca um login).
     const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    const ctx = action === "ri_auto_run" && bearer && bearer === SERVICE_KEY ? (RI_SYSTEM_CTX as unknown as Ctx) : await resolveCtx(req);
+    const ctx = (action === "ri_auto_run" || action === "ri_backfill") && bearer && bearer === SERVICE_KEY ? (RI_SYSTEM_CTX as unknown as Ctx) : await resolveCtx(req);
     if (!ctx) return fail("Acesso restrito à equipe Smart Dent. Entre com o seu login.", 401);
     const handler = ACTIONS[action];
     if (!handler) return fail("Ação desconhecida.", 400);

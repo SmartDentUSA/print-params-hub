@@ -11,7 +11,10 @@ import {
 import { record, riAggregate, type RiRow } from "./revenue-intel-dashboard.ts";
 import { contextStatus, formSnapshotText, patchMeetingMetadata, reconstructMetadata, riMeetKnown, riMeetRow } from "../_shared/meeting-metadata.ts";
 import { RI_AUTO_KEY, autoAfter, autoBudget, autoConfig, autoEligible, autoSpend, type AutoConfig } from "./revenue-intel-auto.ts";
-import { CONTENT_CLASSES, canMove, classifyContent, editRec, knowledgeCandidates, marketingNeeds, mergeRec, playbookCandidates, rollbackRec, sdrIndicators, type ContentHit, type RecItem, type RecRow } from "./revenue-intel-learning.ts";
+import { KNOWLEDGE_TYPES, canMove, editRec, knowledgeCandidates, marketingNeeds, mergeRec, playbookCandidates, rollbackRec, sdrIndicators, type RecItem, type RecRow } from "./revenue-intel-learning.ts";
+import { CONTENT_VERDICTS, RAG_TYPES } from "./revenue-intel-knowledge.ts";
+import { isHomologRecord } from "./revenue-intel-homolog.ts";
+import { homologActions } from "./revenue-intel-homolog-actions.ts";
 import { saveMetadataFile } from "../_shared/meeting-metadata-drive.ts";
 
 type Ctx = { userId: string; tm: { id: string; nome_completo: string } | null; actor: { isAdmin: boolean }; displayName: string; service?: boolean };
@@ -34,7 +37,7 @@ const RecListIn = z.object({ kind: z.enum(REC_KINDS) });
 const RecSaveIn = z.object({ id: uuid, title: z.string().trim().min(3).max(200).optional(), classification: z.string().trim().max(60).nullable().optional(), payload: z.record(z.string().max(40), z.union([z.string().max(2000), z.null()])).optional() });
 const RecMoveIn = z.object({ id: uuid, status: z.enum(["rascunho", "aprovada", "publicada", "arquivada", "rejeitada"]) });
 /** Campos de texto que a equipe pode editar em cada tipo de recomendação. */
-const REC_EDITABLE: Record<string, string[]> = { playbook: ["lacuna", "pergunta_atual", "pergunta_sugerida", "contexto", "beneficio"], marketing: ["necessidade", "observacao"], knowledge: ["texto", "justificativa", "observacao"] };
+const REC_EDITABLE: Record<string, string[]> = { playbook: ["lacuna", "pergunta_atual", "pergunta_sugerida", "contexto", "beneficio"], marketing: ["necessidade", "observacao"], knowledge: ["texto", "justificativa", "observacao", "texto_validado", "fonte", "conflito_resolvido"] };
 const IdIn = z.object({ id: uuid });
 const AnalyzeIn = z.object({ id: uuid, batch: z.boolean().optional() });
 const ReviewIn = z.object({ id: uuid, status: z.enum(["pendente", "aprovada", "reprovada"]), note: z.string().trim().max(1000).optional().nullable() });
@@ -61,6 +64,11 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   /** Vendedor só enxerga as reuniões vinculadas a ele. */
   const scoped = (ctx: Ctx, q: any) => ctx.actor.isAdmin ? q : q.eq("team_member_id", ctx.tm?.id ?? "00000000-0000-0000-0000-000000000000");
   const team = async () => ((await sb.from("team_members").select("id, nome_completo, piperun_owner_id").eq("ativo", true).order("nome_completo")).data ?? []) as Array<{ id: string; nome_completo: string; piperun_owner_id: string | null }>;
+
+  /** Indicadores comerciais nunca incluem registros de homologação. */
+  const prod = (rows: RiRow[]) => rows.filter((r) => !isHomologRecord(r));
+  // deno-lint-ignore prefer-const
+  let H: ReturnType<typeof homologActions>;
 
   async function loadRow(ctx: Ctx, id: string, cols = "*") {
     const { data } = await scoped(ctx, sb.from("crm_ri_meetings").select(cols).eq("id", id)).maybeSingle();
@@ -116,6 +124,8 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     const all = await loadRows(ctx);
     const term = normName(f.produto);
     const filtered = all.filter((r) => {
+      // Registros de homologação ficam fora dos indicadores comerciais.
+      if (isHomologRecord(r)) return false;
       if (f.from && !(r.happened_at && r.happened_at.slice(0, 10) >= f.from)) return false;
       if (f.to && !(r.happened_at && r.happened_at.slice(0, 10) <= f.to)) return false;
       if (f.seller && r.team_member_id !== f.seller) return false;
@@ -330,14 +340,14 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     return await analyzeCore(ctx, id, !!batch);
   }
   /** A análise do Revenue Intelligence (única): usada pelo botão do administrador e pela fila automática. */
-  async function analyzeCore(ctx: Ctx, id: string, batch: boolean) {
+  async function analyzeCore(ctx: Ctx, id: string, batch: boolean, opts: { homolog?: boolean } = {}) {
     const row = await loadRow(ctx, id);
     if (String(row.transcript).length < RI_FRAGMENT_CHARS) throw new HttpError("Este texto é um trecho curto (menos de 3 mil caracteres), não uma reunião completa. Trechos não são analisados.", 422);
     const { data: gateRows } = await sb.from("crm_ri_meetings").select("engine_version, status, review_status, eligible, team_member_id").limit(5000);
     const gate = qualityGate(gateRows ?? []);
     if (batch && !gate.liberado) throw new HttpError("O processamento em lote só é liberado depois de aprovar 5 reuniões comerciais (de pelo menos 2 vendedores) e 1 não comercial.", 409);
     const reanalysis = row.status === "analisada" && row.engine_version >= RI_ENGINE_VERSION && row.review_status === "pendente";
-    if (!gate.pode_analisar && !reanalysis) throw new HttpError("Há muitas análises aguardando revisão. Aprove ou reprove as já feitas antes de analisar mais.", 409);
+    if (!gate.pode_analisar && !reanalysis && !opts.homolog) throw new HttpError("Há muitas análises aguardando revisão. Aprove ou reprove as já feitas antes de analisar mais.", 409);
     // Trava: só uma análise por reunião de cada vez (uma análise presa há mais de 10 min pode ser refeita).
     const stale = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: claimed } = await sb.from("crm_ri_meetings").update({ status: "analisando", error: null }).eq("id", id).or(`status.neq.analisando,updated_at.lt."${stale}"`).select("id");
@@ -432,6 +442,9 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   /** Uma rodada da fila: no máximo uma reunião por chamada, dentro do limite diário, com trava e tentativas limitadas. Devolve só contagens. */
   async function autoRun(ctx: Ctx) {
     if (!ctx.service) throw new HttpError("Somente a rotina do sistema executa a fila automática.", 403);
+    // Reuniões da homologação, autorizadas uma a uma, vêm antes e não dependem da análise automática (que segue desligada).
+    const hom = await H.homologRun(ctx);
+    if (hom.ran || hom.reason === "em_andamento") return { ...hom, fila: "homologacao" };
     const now = new Date(), cfg = await readAuto();
     if (!cfg.enabled) return { ran: 0, reason: "desligada" };
     if (autoBudget(cfg, now) <= 0) return { ran: 0, reason: "limite_diario" };
@@ -458,36 +471,15 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   // ---------- eficiência do SDR ----------
   async function sdr(ctx: Ctx) {
     admin(ctx);
-    const [rows, offers, meetings] = await Promise.all([
-      loadRows(ctx),
+    const [rows, offers, att] = await Promise.all([
+      loadRows(ctx).then(prod),
       sb.from("crm_agent_meeting_offers").select("conversation_id, status, result").limit(5000),
-      sb.from("lead_activity_log").select("scheduled_end:event_data->>scheduled_end, status:event_data->>status, analysis_status:event_data->analysis->>status").eq("event_type", "reuniao_agendada").order("event_timestamp", { ascending: false }).limit(3000),
+      H.attendance(),
     ]);
-    return { sdr: sdrIndicators(rows, { offers: (offers.data ?? []) as any, meetings: (meetings.data ?? []) as any }, new Date()), labels: RI_LABELS };
+    return { sdr: sdrIndicators(rows, { offers: (offers.data ?? []) as any, attendance: att.resumo }, new Date()), comparecimento: att, labels: RI_LABELS };
   }
 
   // ---------- recomendações (playbook, conteúdos e conhecimento) ----------
-  /** Procura conteúdo que já existe antes de sugerir produzir algo novo: base técnica (RAG V3), artigos, depoimentos e cases, vídeos e documentos do catálogo. */
-  async function contentSearch(words: string[]): Promise<ContentHit[]> {
-    const kws = words.map((w) => normName(w)).filter((w) => w.length > 3).slice(0, 4);
-    if (!kws.length) return [];
-    // O título pode ter acento e a palavra buscada não: as vogais viram curinga e o filtro final compara os textos sem acento.
-    const or = (col: string) => kws.map((k) => `${col}.ilike.%${k.replace(/[aeiouc]/g, "_")}%`).join(",");
-    const need = Math.min(2, kws.length), match = (t: unknown) => { const n = normName(t); return kws.filter((k) => n.includes(k)).length >= need; };
-    const [kc, kv, cd, rag] = await Promise.all([
-      sb.from("knowledge_contents").select("title, slug, updated_at, client_name").eq("active", true).or(or("title")).limit(30),
-      sb.from("knowledge_videos").select("title, url, updated_at").or(or("title")).limit(30),
-      sb.from("catalog_documents").select("document_name, file_url, updated_at").eq("active", true).or(or("document_name")).limit(30),
-      sb.rpc("rag_v3_exact_search", { query_text: kws.join(" "), match_count: 5, filter_language: "pt", min_authority: 30 }),
-    ]);
-    const out: ContentHit[] = [];
-    for (const r of kc.data ?? []) if (match(r.title)) out.push({ tipo: r.client_name ? "depoimento_ou_case" : "artigo", titulo: r.title, ref: r.slug ?? null, atualizado_em: r.updated_at ?? null, oficial: true });
-    for (const r of kv.data ?? []) if (match(r.title)) out.push({ tipo: "video", titulo: r.title, ref: r.url ?? null, atualizado_em: r.updated_at ?? null, oficial: false });
-    for (const r of cd.data ?? []) if (match(r.document_name)) out.push({ tipo: "material_tecnico", titulo: r.document_name, ref: r.file_url ?? null, atualizado_em: r.updated_at ?? null, oficial: true });
-    const seen = new Set(out.map((h) => normName(h.titulo)));
-    for (const r of rag.data ?? []) if (r?.title && !seen.has(normName(r.title))) { seen.add(normName(r.title)); out.push({ tipo: `base_tecnica:${r.source_type ?? "documento"}`, titulo: String(r.title), ref: null, atualizado_em: null, oficial: (r.authority_level ?? 0) >= 60 }); }
-    return out.slice(0, 10);
-  }
   async function syncRecs(kind: (typeof REC_KINDS)[number], items: RecItem[], search: boolean) {
     const { data: cur } = await sb.from("crm_ri_recommendations").select("*").eq("kind", kind).limit(2000);
     const by = new Map<string, RecRow>((cur ?? []).map((r: any) => [r.key as string, r as RecRow]));
@@ -498,8 +490,9 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
       const frozen = !!old && (old.edited || !["rascunho", "em_revisao"].includes(old.status));
       if (search && !frozen && buscas < 12) {
         buscas++;
-        const hits = await contentSearch(item.payload.busca ?? [item.title]).catch((e) => { console.warn("[revenue-intel] busca de conteúdo", (e as Error)?.message ?? e); return null; });
-        if (hits) { item.payload.conteudos = hits; item.payload.buscado_em = now.toISOString(); if (kind === "marketing") item.classification = classifyContent({ origem: item.payload.origem }, hits, now); }
+        // Busca híbrida (título, entidade, texto, significado e Drive) e classificação por regra: nunca "suficiente" sem conferir o conteúdo.
+        const found = await H.contentAssess({ origem: String(item.payload.origem ?? ""), texto: String(item.payload.necessidade ?? item.payload.texto ?? item.title), produto: item.product }, now).catch((e) => { console.warn("[revenue-intel] busca de conteúdo", (e as Error)?.message ?? e); return null; });
+        if (found) { item.payload.conteudos = found.hits.map(({ trecho: _t, ...h }) => h); item.payload.buscado_em = now.toISOString(); if (kind === "marketing") { item.payload.avaliacao = found.verdict; item.classification = found.verdict.classificacao; } }
       }
       if (old) { const { error } = await sb.from("crm_ri_recommendations").update(mergeRec(old, item)).eq("id", old.id); if (!error) atualizadas++; }
       else { const { error } = await sb.from("crm_ri_recommendations").insert({ kind, key: item.key, product: item.product, profile: item.profile, title: item.title, payload: item.payload, evidence: item.evidence, frequency: item.frequency, classification: item.classification, status: kind === "knowledge" ? "em_revisao" : "rascunho" }); if (!error) novas++; }
@@ -509,7 +502,7 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
   /** Lê as análises já feitas e atualiza as três listas. Nada é publicado, enviado ao marketing ou aplicado a agentes aqui. */
   async function recRefresh(ctx: Ctx) {
     admin(ctx);
-    const rows = await loadRows(ctx);
+    const rows = prod(await loadRows(ctx));
     const playbook = await syncRecs("playbook", playbookCandidates(rows), false);
     const marketing = await syncRecs("marketing", marketingNeeds(rows), true);
     const knowledge = await syncRecs("knowledge", knowledgeCandidates(rows), true);
@@ -521,7 +514,7 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     const { kind } = parse(RecListIn, raw);
     const { data, error } = await sb.from("crm_ri_recommendations").select(REC_COLS).eq("kind", kind).order("frequency", { ascending: false }).limit(300);
     if (error) throw new HttpError("Não foi possível carregar as recomendações.", 500);
-    return { itens: (data ?? []).map((r: any) => ({ ...r, history: (r.history ?? []).map((h: any) => ({ version: h.version, status: h.status, by: h.by, at: h.at, title: h.title, rollback: !!h.rollback })) })), classes: CONTENT_CLASSES };
+    return { itens: (data ?? []).map((r: any) => ({ ...r, history: (r.history ?? []).map((h: any) => ({ version: h.version, status: h.status, by: h.by, at: h.at, title: h.title, rollback: !!h.rollback })) })), classes: kind === "knowledge" ? KNOWLEDGE_TYPES : CONTENT_VERDICTS, tipos_base: Object.keys(RAG_TYPES) };
   }
   async function loadRec(id: string): Promise<RecRow & { kind: string }> {
     const { data } = await sb.from("crm_ri_recommendations").select("*").eq("id", id).maybeSingle();
@@ -533,7 +526,10 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     const input = parse(RecSaveIn, raw), cur = await loadRec(input.id);
     const allowed = REC_EDITABLE[cur.kind] ?? [];
     const payload = Object.fromEntries(Object.entries(input.payload ?? {}).filter(([k]) => allowed.includes(k)));
-    if (input.classification && cur.kind === "marketing" && !(CONTENT_CLASSES as readonly string[]).includes(input.classification)) throw new HttpError("Classificação inválida.", 400);
+    if (input.classification && cur.kind === "marketing" && !(CONTENT_VERDICTS as readonly string[]).includes(input.classification)) throw new HttpError("Classificação inválida.", 400);
+    if (input.classification && cur.kind === "knowledge" && !(KNOWLEDGE_TYPES as readonly string[]).includes(input.classification)) throw new HttpError("Classificação inválida.", 400);
+    // Item de conhecimento publicado não é editado no lugar: a edição cria nova versão em rascunho e a versão publicada sai da base central.
+    if (cur.kind === "knowledge" && cur.status === "publicada") await H.ragRemove(cur.id);
     const patch = editRec(cur, { title: input.title, payload, classification: input.classification }, ctx.displayName, new Date().toISOString());
     const { error } = await sb.from("crm_ri_recommendations").update(patch).eq("id", cur.id).eq("version", cur.version);
     if (error) throw new HttpError("Não foi possível salvar a edição.", 500);
@@ -544,15 +540,21 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
     const input = parse(RecMoveIn, raw), cur = await loadRec(input.id);
     if (!canMove(cur.status, input.status)) throw new HttpError("Esta mudança de situação não é permitida a partir da situação atual.", 409);
     const now = new Date().toISOString();
-    const { error } = await sb.from("crm_ri_recommendations").update({ status: input.status, reviewed_by: ctx.displayName, reviewed_at: now, ...(input.status === "publicada" ? { published_at: now } : {}), history: [...(cur.history ?? []), { version: cur.version, title: cur.title, payload: cur.payload, classification: cur.classification, status: cur.status, by: ctx.displayName, at: now }].slice(-20) }).eq("id", cur.id).eq("status", cur.status);
-    if (error) throw new HttpError("Não foi possível mudar a situação.", 500);
-    return { ok: true };
+    // Conhecimento: publicar é gravar na base central (com as conferências); arquivar ou despublicar retira de lá.
+    let rag: Record<string, unknown> | null = null;
+    if (cur.kind === "knowledge" && input.status === "publicada") rag = await H.ragPublish(cur, ctx.displayName);
+    if (cur.kind === "knowledge" && cur.status === "publicada" && input.status !== "publicada") { const removed = await H.ragRemove(cur.id); rag = { ...(cur.payload?.rag ?? {}), retirado_em: now, retirado_por: ctx.displayName, fontes_retiradas: removed.length }; }
+    const { error } = await sb.from("crm_ri_recommendations").update({ status: input.status, reviewed_by: ctx.displayName, reviewed_at: now, ...(rag ? { payload: { ...cur.payload, rag } } : {}), ...(input.status === "publicada" ? { published_at: now } : {}), history: [...(cur.history ?? []), { version: cur.version, title: cur.title, payload: cur.payload, classification: cur.classification, status: cur.status, by: ctx.displayName, at: now }].slice(-20) }).eq("id", cur.id).eq("status", cur.status);
+    if (error) { if (cur.kind === "knowledge" && input.status === "publicada") await H.ragRemove(cur.id); throw new HttpError("Não foi possível mudar a situação.", 500); }
+    return { ok: true, rag };
   }
   async function recRollback(ctx: Ctx, raw: unknown) {
     admin(ctx);
     const { id } = parse(IdIn, raw), cur = await loadRec(id);
     const patch = rollbackRec(cur, ctx.displayName, new Date().toISOString());
     if (!patch) throw new HttpError("Não há versão anterior para voltar.", 409);
+    // Conhecimento: voltar versão retira a fonte atual da base central; a versão restaurada precisa ser publicada de novo (com as conferências).
+    if (cur.kind === "knowledge") { if (cur.status === "publicada") await H.ragRemove(cur.id); if (patch.status === "publicada") patch.status = "aprovada"; }
     const { error } = await sb.from("crm_ri_recommendations").update(patch).eq("id", cur.id).eq("version", cur.version);
     if (error) throw new HttpError("Não foi possível voltar a versão.", 500);
     return { ok: true };
@@ -560,7 +562,14 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
 
   /** Reuniões antigas e de outras origens: completa a ficha só com vínculos verificáveis. Briefing que nunca existiu continua não existindo. */
   async function backfill(ctx: Ctx) {
-    admin(ctx);
+    if (!ctx.service) admin(ctx);
+    // Negócio: vinculado só quando a referência da transcrição aponta um negócio do mesmo cadastro (vínculo verificável).
+    const { data: semNegocio } = await sb.from("crm_ri_meetings").select("id, source_ref, lead_id").eq("source", "meet").is("deal_id", null).not("lead_id", "is", null).like("source_ref", "meetanalysis:%").limit(100);
+    let negocios = 0;
+    for (const r of semNegocio ?? []) {
+      const { data: d } = await sb.from("deals").select("id, lead_id").eq("piperun_deal_id", String(r.source_ref).slice("meetanalysis:".length)).eq("is_deleted", false).limit(2);
+      if (d?.length === 1 && d[0].lead_id === r.lead_id) { const { error } = await sb.from("crm_ri_meetings").update({ deal_id: d[0].id }).eq("id", r.id).is("deal_id", null); if (!error) negocios++; }
+    }
     const { data: rows } = await sb.from("crm_ri_meetings").select("id, title, source, source_ref, happened_at, lead_id, deal_id, team_member_id, seller_name").eq("source", "meet").is("metadata", null).not("lead_id", "is", null).limit(100);
     let original = 0, reconstruida = 0, sem_registro = 0;
     const now = new Date().toISOString();
@@ -582,10 +591,13 @@ export function revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline 
       }
       await sb.from("crm_ri_meetings").update({ metadata: md }).eq("id", r.id).is("metadata", null);
     }
-    return { original, reconstruida, sem_registro, restantes: Math.max(0, (rows ?? []).length - original - reconstruida - sem_registro) };
+    return { original, reconstruida, sem_registro, negocios_vinculados: negocios, restantes: Math.max(0, (rows ?? []).length - original - reconstruida - sem_registro) };
   }
 
+  H = homologActions({ sb, HttpError, parse, admin, ask, analyzeCore });
   return {
+    ri_homolog: (ctx: Ctx) => H.homolog(ctx), ri_homolog_mark: H.homologMark, ri_homolog_flag: H.homologFlag, ri_attendance_set: H.attendanceSet,
+    ri_rec_rag_check: H.ragCheck, ri_rec_content_eval: H.contentEval,
     ri_overview: overview, ri_get: get, ri_import: importOne, ri_import_existing: (ctx: Ctx) => importExisting(ctx),
     ri_lead_search: leadSearch, ri_link: link, ri_analyze: analyze, ri_review: review,
     ri_auto_get: (ctx: Ctx) => autoGet(ctx), ri_auto_set: autoSet, ri_auto_retry: autoRetry, ri_auto_run: (ctx: Ctx) => autoRun(ctx),

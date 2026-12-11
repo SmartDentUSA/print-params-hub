@@ -127,7 +127,7 @@ export type AdaptiveContext = {
 export type PublishedRec = { kind: string; status: string; product: string | null; payload: Record<string, unknown> | null };
 /**
  * Só recomendações PUBLICADAS e só as do produto em conversa. Perguntas são contextuais (nunca obrigatórias);
- * o conhecimento é o que a equipe revisou e publicou. Rascunho, aprovada sem publicar e arquivada nunca chegam ao agente.
+ * o conhecimento é o texto validado pela equipe e gravado na base central (Product RAG V3). Rascunho, aprovada sem publicar e arquivada nunca chegam ao agente.
  */
 export function playbookLines(recs: PublishedRec[], product: string | null): { perguntas: string[]; conhecimento: string[] } {
   const p = normText(product);
@@ -136,7 +136,8 @@ export function playbookLines(recs: PublishedRec[], product: string | null): { p
   const txt = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
   return {
     perguntas: mine.filter((r) => r.kind === "playbook" && txt(r.payload?.pergunta_sugerida, 1)).slice(0, 6).map((r) => `${txt(r.payload?.pergunta_sugerida, 240)}${txt(r.payload?.contexto, 1) ? ` — ${txt(r.payload?.contexto, 200)}` : ""}`),
-    conhecimento: mine.filter((r) => r.kind === "knowledge" && txt(r.payload?.texto, 1)).slice(0, 6).map((r) => txt(r.payload?.texto, 300)),
+    // Conhecimento: só o texto validado que está de fato gravado na base central (a lista de revisão não substitui a base).
+    conhecimento: mine.filter((r) => r.kind === "knowledge" && txt(r.payload?.texto_validado, 1) && (r.payload?.rag as any)?.source_id && !(r.payload?.rag as any)?.retirado_em).slice(0, 6).map((r) => txt(r.payload?.texto_validado, 300)),
   };
 }
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);

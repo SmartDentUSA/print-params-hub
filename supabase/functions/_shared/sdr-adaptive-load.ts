@@ -55,6 +55,13 @@ async function loadKnowledge(sb: any, productId: string): Promise<string[]> {
       const value = c.object_text || (c.numeric_value != null ? `${c.numeric_value}${c.unit ? ` ${c.unit}` : ""}` : "");
       if (value) out.push(`${clip(String(c.predicate).replace(/_/g, " "), 60)}: ${clip(value, 240)}`);
     }
+    // Conhecimento aprovado pela equipe no Revenue Intelligence e gravado na base central para este produto.
+    const { data: links } = await sb.from("rag_v3_source_entities").select("source_id").in("entity_id", ids).limit(200);
+    const sids = [...new Set((links ?? []).map((l: any) => l.source_id))];
+    if (sids.length) {
+      const { data: srcs } = await sb.from("rag_v3_sources").select("raw_text").in("id", sids).eq("source_system", "revenue_intelligence").eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(6);
+      for (const k of srcs ?? []) if (k.raw_text) out.push(`Informação aprovada pela equipe: ${clip(k.raw_text, 300)}`);
+    }
   }
   return out;
 }

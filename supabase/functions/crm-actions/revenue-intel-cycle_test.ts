@@ -6,7 +6,8 @@ import { playbookLines } from "../_shared/sdr-adaptive.ts";
 import { autoAfter, autoBackoffMin, autoBudget, autoConfig, autoEligible, autoSpend } from "./revenue-intel-auto.ts";
 import { buildAnalysis } from "./revenue-intel.ts";
 import { riAggregate, type RiRow } from "./revenue-intel-dashboard.ts";
-import { canMove, classifyContent, editRec, knowledgeCandidates, marketingNeeds, mergeRec, playbookCandidates, rollbackRec, sdrIndicators, type RecRow } from "./revenue-intel-learning.ts";
+import { attendanceSummary } from "./revenue-intel-homolog.ts";
+import { canMove, editRec, knowledgeCandidates, marketingNeeds, mergeRec, playbookCandidates, rollbackRec, sdrIndicators, type RecRow } from "./revenue-intel-learning.ts";
 import { revenueIntelActions } from "./revenue-intel-actions.ts";
 
 const AT = "2026-12-11T12:00:00.000Z";
@@ -157,16 +158,16 @@ Deno.test("alimentação dos dashboards: a mesma objeção repetida não vira no
   assert(preco.registros[0].fala && preco.registros[0].vendedor === "Lucas" && preco.registros[0].etapa === "demonstracao_tecnica");
 });
 Deno.test("eficiência do SDR: todo indicador traz o denominador e falta de dados é nulo, nunca zero", () => {
-  const facts = { offers: [{ conversation_id: "c1", status: "superseded", result: null }, { conversation_id: "c1", status: "booked", result: "agendada" }, { conversation_id: "c2", status: "declined", result: "sem_agendamento" }], meetings: [{ scheduled_end: "2026-12-10T15:00:00Z", status: "created", analysis_status: "done" }, { scheduled_end: "2026-12-09T15:00:00Z", status: "created", analysis_status: "no_notes" }, { scheduled_end: "2026-12-09T15:00:00Z", status: "cancelled", analysis_status: "cancelled" }, { scheduled_end: "2026-12-11T14:00:00Z", status: "created", analysis_status: "waiting_notes" }] };
+  const facts = { offers: [{ conversation_id: "c1", status: "superseded", result: null }, { conversation_id: "c1", status: "booked", result: "agendada" }, { conversation_id: "c2", status: "declined", result: "sem_agendamento" }], attendance: attendanceSummary([{ status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "done" }, { status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "no_notes" }, { status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "no_notes", attendance: { state: "nao_compareceu" } }, { status: "cancelled", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: null }], NOW) };
   const s = sdrIndicators([row("a"), row("b", { outcome: "ganho" }), row("z", {}, false)], facts, NOW);
   assertEquals([s.reunioes_analisadas.valor, s.com_briefing.valor, s.com_briefing.n], [3, 2, 3]);
   assertEquals([s.cobertura_formulario.valor, s.cobertura_formulario.n], [75, 2]);
   assertEquals([s.objecoes_antecipadas.valor, s.objecoes_novas.valor, s.lacunas_evitaveis.valor, s.nao_antecipaveis.valor, s.lacunas_evitaveis.n], [2, 2, 2, 2, 2]);
   assertEquals([s.score_pre.valor, s.score_pre.n, s.score_pos.valor, s.score_pos.n], [42, 2, null, 0]); // sem nota pós-reunião: nulo
   assertEquals([s.agendamento.valor, s.agendamento.n, s.encaminhamentos_sem_reuniao.valor], [50, 2, 1]);
-  assertEquals([s.comparecimento.valor, s.comparecimento.n, s.comparecimento.aguardando], [50, 2, 1]); // cancelada fora; aguardando fora do denominador
+  assertEquals([s.comparecimento.valor, s.comparecimento.n, s.comparecimento.ausencia, s.comparecimento.cobertura, s.comparecimento.por.nao_verificada], [50, 2, 50, 67, 1]); // cancelada fora; não verificada fora da taxa
   assertEquals([s.conversao.valor, s.conversao.n], [100, 1]);
-  const vazio = sdrIndicators([], { offers: [], meetings: [] }, NOW);
+  const vazio = sdrIndicators([], { offers: [], attendance: attendanceSummary([], NOW) }, NOW);
   assertEquals([vazio.cobertura_formulario.valor, vazio.objecoes_novas.valor, vazio.agendamento.valor, vazio.comparecimento.valor, vazio.encaminhamentos_sem_reuniao.valor], [null, null, null, null, null]);
 });
 Deno.test("recomendação de playbook: agrupa por produto e assunto, com frequência, evidências e pergunta atual; nasce como sugestão contextual", () => {
@@ -195,27 +196,20 @@ Deno.test("o agente só recebe o playbook publicado do produto em conversa (a in
     { kind: "playbook", status: "aprovada", product: "Scanner X", payload: { pergunta_sugerida: "Aprovada mas não publicada" } },
     { kind: "playbook", status: "publicada", product: "Impressora Y", payload: { pergunta_sugerida: "De outro produto" } },
     { kind: "knowledge", status: "em_revisao", product: "Scanner X", payload: { texto: "Afirmação em revisão" } },
-    { kind: "knowledge", status: "publicada", product: "Scanner X", payload: { texto: "Informação revisada" } },
+    { kind: "knowledge", status: "publicada", product: "Scanner X", payload: { texto: "Fala original", texto_validado: "Informação revisada", rag: { source_id: "s1" } } },
+    { kind: "knowledge", status: "publicada", product: "Scanner X", payload: { texto_validado: "Publicada só na lista, fora da base" } },
   ];
   const out = playbookLines(recs, "Scanner X");
   assertEquals(out.perguntas.length, 1); assert(out.perguntas[0].startsWith("Qual o orçamento previsto?"));
   assertEquals(out.conhecimento, ["Informação revisada"]);
   assertEquals(playbookLines(recs, null), { perguntas: [], conhecimento: [] });
 });
-Deno.test("pesquisa de conteúdo existente: com material adequado não se pede conteúdo novo", () => {
-  const hit = (over: Record<string, unknown> = {}) => ({ tipo: "artigo", titulo: "Preço e retorno do scanner", ref: "x", atualizado_em: "2026-06-01T00:00:00Z", oficial: true, ...over });
-  assertEquals(classifyContent({ origem: "objecao" }, [hit(), hit({ tipo: "video", oficial: false })], NOW), "existente_suficiente");
-  assertEquals(classifyContent({ origem: "objecao" }, [hit({ oficial: false })], NOW), "parcial");
-  assertEquals(classifyContent({ origem: "objecao" }, [hit({ atualizado_em: "2023-01-01T00:00:00Z" })], NOW), "precisa_atualizacao");
-  assertEquals(classifyContent({ origem: "afirmacao_tecnica" }, [hit()], NOW), "validacao_tecnica");
-});
-Deno.test("lacuna de marketing: só temas recorrentes viram necessidade; sem conteúdo encontrado a classificação é inexistente", () => {
+Deno.test("lacuna de marketing: só temas recorrentes viram necessidade; busca e classificação ficam em revenue-intel-homolog_test", () => {
   assertEquals(marketingNeeds([row("a")]).length, 0); // uma reunião só não é recorrência
   const needs = marketingNeeds([row("a"), row("b")]);
   const obj = needs.find((n) => n.key === "objecao:preco_acima_orcamento")!;
   assertEquals([obj.frequency, obj.payload.origem, obj.product], [2, "objecao", "Scanner X"]);
   assert(needs.some((n) => n.payload.origem === "demanda_nao_atendida" && n.frequency === 2));
-  assertEquals(classifyContent({ origem: "demanda_nao_atendida" }, [], NOW), "inexistente");
 });
 Deno.test("enriquecimento da base e isolamento de informações pessoais: só afirmação técnica do vendedor entra, sempre em revisão", () => {
   const k = knowledgeCandidates([row("a"), row("b")]);

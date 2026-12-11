@@ -372,7 +372,9 @@ Deno.serve(async (req) => {
   console.log("[blueprint-analyzer] results", JSON.stringify(results).slice(0, 800));
   // Fila da análise automática do Revenue Intelligence (uma reunião por rodada; a própria fila confere se está ligada e o limite do dia).
   if (!wantsTarget) {
-    const auto = fetch(`${SUPABASE_URL}/functions/v1/crm-actions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` }, body: JSON.stringify({ action: "ri_auto_run" }) }).then((r) => r.text()).catch(() => {});
+    const auto = fetch(`${SUPABASE_URL}/functions/v1/crm-actions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` }, body: JSON.stringify({ action: "ri_auto_run" }) }).then((r) => r.text()).catch(() => {})
+      // Fichas das reuniões antigas: completa só com vínculos verificáveis (sem IA, sem custo, não refaz o que já tem ficha).
+      .then(() => fetch(`${SUPABASE_URL}/functions/v1/crm-actions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` }, body: JSON.stringify({ action: "ri_backfill" }) })).then((r) => r?.text()).catch(() => {});
     // deno-lint-ignore no-explicit-any
     (globalThis as any).EdgeRuntime?.waitUntil?.(auto);
   }

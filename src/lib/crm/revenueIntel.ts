@@ -119,7 +119,7 @@ export type RiSdr = {
   reunioes_analisadas: RiIndicator; com_ficha: RiIndicator; com_briefing: RiIndicator; cobertura_formulario: RiIndicator;
   objecoes_antecipadas: RiIndicator; objecoes_novas: RiIndicator; lacunas_evitaveis: RiIndicator; nao_antecipaveis: RiIndicator; score_pre: RiIndicator; score_pos: RiIndicator;
   conversao: RiIndicator & { ganhos: number; perdidos: number; em_aberto: number }; agendamento: { valor: number | null; n: number; agendadas: number };
-  encaminhamentos_sem_reuniao: { valor: number | null; n: number }; comparecimento: { valor: number | null; n: number; realizadas: number; sem_transcricao: number; aguardando: number };
+  encaminhamentos_sem_reuniao: { valor: number | null; n: number }; comparecimento: { valor: number | null; n: number; ausencia: number | null; cobertura: number | null; vencidas: number; por: Record<string, number> };
   contexto: Record<string, number>;
 };
 export type RiAuto = {
@@ -128,14 +128,14 @@ export type RiAuto = {
 };
 export type RiRecKind = "playbook" | "marketing" | "knowledge";
 export type RiRec = {
-  id: string; kind: RiRecKind; product: string | null; profile: string | null; title: string; payload: Record<string, unknown> & { conteudos?: Array<{ tipo: string; titulo: string }> };
+  id: string; kind: RiRecKind; product: string | null; profile: string | null; title: string; payload: Record<string, unknown> & { conteudos?: Array<{ tipo: string; titulo: string; ref?: string | null; vias?: string[] }>; avaliacao?: { classificacao: string; justificativa: string; avaliado_por: string; fontes: Array<{ titulo: string; responde?: string; motivo?: string }> }; rag?: { source_id?: string; publicado_em?: string; recuperavel?: boolean; retirado_em?: string; entidades?: string[] } };
   evidence: Array<{ id: string; titulo?: string }>; frequency: number; classification: string | null; status: string; version: number;
   history: Array<{ version: number; status: string; by: string; at: string }>; reviewed_by: string | null; reviewed_at: string | null;
 };
 export const REC_KIND_INFO: Record<RiRecKind, { title: string; hint: string }> = {
   playbook: { title: "Playbook do SDR", hint: "Perguntas que teriam antecipado, antes da reunião, pontos que só apareceram na demonstração. São sugestões contextuais, não perguntas obrigatórias. O agente só usa as publicadas, e apenas quando a opção estiver ligada no agente; as instruções dele não são alteradas." },
-  marketing: { title: "Conteúdos", hint: "Temas recorrentes nas reuniões e o que já existe sobre cada um. A classificação é uma sugestão por palavras do tema: confirme ou corrija antes de pedir conteúdo novo. Nada é publicado nem enviado ao Social Publisher daqui." },
-  knowledge: { title: "Conhecimento", hint: "Afirmações técnicas feitas por vendedores que a base não confirmou ou contradiz, e lacunas de conhecimento. Ficam em revisão: nada vira fato técnico sozinho. Dados pessoais de clientes não entram aqui." },
+  marketing: { title: "Conteúdos", hint: "Temas recorrentes nas reuniões e o que já existe sobre cada um. A busca usa título, produto, texto e significado da base técnica e o conteúdo dos arquivos do Drive. Um material não conta só por citar o produto, e “suficiente” só aparece depois de conferir o conteúdo (botão “Avaliar conteúdo”, uma chamada paga por clique, ou a sua conferência). Nada é publicado nem enviado ao Social Publisher daqui." },
+  knowledge: { title: "Conhecimento", hint: "Afirmações técnicas feitas por vendedores que a base não confirmou ou contradiz, e lacunas de conhecimento. Ficam em revisão: nada vira fato técnico sozinho. Para publicar, escreva o texto validado, informe a fonte e classifique como fato técnico validado ou informação comercial; publicar grava na base de conhecimento central, depois de conferir duplicidade, conflitos e dados pessoais. Arquivar ou voltar versão retira de lá." },
 };
 export const REC_STATUS_LABEL: Record<string, string> = { rascunho: "Rascunho", em_revisao: "Em revisão", aprovada: "Aprovada", publicada: "Publicada", arquivada: "Arquivada", rejeitada: "Rejeitada" };
 /** Próximas situações possíveis a partir de cada situação (a mesma regra é conferida no servidor). */
@@ -144,11 +144,44 @@ export const REC_NEXT: Record<string, Array<[string, string]>> = {
   publicada: [["arquivada", "Arquivar"]], arquivada: [["rascunho", "Reabrir"]], rejeitada: [["rascunho", "Reabrir"]],
 };
 export const REC_CLASS_LABEL: Record<string, string> = {
-  recorrente: "Recorrente", ocorrencia_unica: "Ocorrência única", existente_suficiente: "Conteúdo existente e suficiente", precisa_atualizacao: "Existe, mas precisa de atualização", parcial: "Parcialmente adequado",
-  inexistente: "Conteúdo inexistente", validacao_tecnica: "Informação técnica a validar", afirmacao_nao_verificada: "Afirmação não verificada", informacao_conflitante: "Informação conflitante", lacuna_de_conhecimento: "Lacuna de conhecimento",
+  recorrente: "Recorrente", ocorrencia_unica: "Ocorrência única", suficiente: "Suficiente", parcialmente_suficiente: "Parcialmente suficiente", necessita_atualizacao: "Necessita atualização", nao_relacionado: "Não relacionado", nao_encontrado: "Não encontrado",
+  fato_tecnico_validado: "Fato técnico validado", informacao_comercial: "Informação comercial", objecao_do_cliente: "Objeção do cliente", experiencia_individual: "Experiência individual", informacao_pessoal: "Informação pessoal", validacao_tecnica: "Informação técnica a validar", afirmacao_nao_verificada: "Afirmação não verificada", informacao_conflitante: "Informação conflitante", lacuna_de_conhecimento: "Lacuna de conhecimento",
 };
 export const REC_FIELDS: Record<RiRecKind, Array<[string, string]>> = {
   playbook: [["lacuna", "Lacuna identificada"], ["pergunta_atual", "Pergunta atual do formulário"], ["pergunta_sugerida", "Nova pergunta sugerida"], ["contexto", "Quando usar"], ["beneficio", "Benefício esperado"]],
   marketing: [["necessidade", "Necessidade"], ["observacao", "Observação da equipe"]],
-  knowledge: [["texto", "Afirmação ou lacuna"], ["justificativa", "Por que está em revisão"], ["observacao", "Observação da equipe"]],
+  knowledge: [["texto", "Afirmação ou lacuna (como apareceu na reunião)"], ["justificativa", "Por que está em revisão"], ["texto_validado", "Texto validado pela equipe (é o que vai para a base)"], ["fonte", "Fonte que comprova"], ["conflito_resolvido", "Como o conflito foi resolvido (se houver)"], ["observacao", "Observação da equipe"]],
 };
+
+/** Classificações que a equipe pode escolher em cada lista. */
+export const REC_CLASSES: Record<RiRecKind, string[]> = {
+  playbook: [], marketing: ["suficiente", "parcialmente_suficiente", "necessita_atualizacao", "nao_relacionado", "nao_encontrado", "validacao_tecnica"],
+  knowledge: ["fato_tecnico_validado", "informacao_comercial", "objecao_do_cliente", "experiencia_individual", "afirmacao_nao_verificada", "informacao_conflitante", "informacao_pessoal"],
+};
+export const HIT_VIA: Record<string, string> = { titulo: "título", texto: "texto da base", significado: "significado", entidade: "produto", drive: "Drive" };
+
+// ---------- homologação ----------
+export type RiAttendance = {
+  resumo: { por: Record<string, number>; vencidas: number; confirmadas: number; realizadas: number; cobertura_pct: number | null; comparecimento_pct: number | null; ausencia_pct: number | null };
+  pendentes: Array<{ id: string; titulo: string; vendedor: string | null; inicio: string | null; estado: string; confirmado_por: string | null }>;
+};
+export const ATTENDANCE_LABEL: Record<string, string> = { agendada: "Agendada", realizada_com_transcricao: "Realizada com transcrição", realizada_com_evidencia: "Realizada com evidência", cancelada: "Cancelada", nao_compareceu: "Não compareceu (confirmado)", nao_verificada: "Não verificada" };
+export type RiAudit = {
+  id: string; titulo: string; data: string | null; caracteres: number; integridade: string; truncada: boolean; falantes: Array<{ nome: string; falas: number }>; apresentador: string | null; vendedor_registrado: string | null; vendedor: string;
+  cliente: string | null; lead: string; produto: string | null; negocio: string; negocio_situacao: string | null; tipo: string; elegivel: boolean; analise_atual: string; pendencias: string[]; custo_estimado: { creditos: number; minimo: number; maximo: number } | null; revisao: string; ficha: string; homologacao: boolean;
+};
+export type RiHomologLine = {
+  key: string; area: string; nome: string; implementada: boolean; unitario: string | null; integracao: string | null; criterio: string; dependencia: string | null; bloqueio: string | null;
+  operacional: "homologada" | "reprovada" | "bloqueada" | "pendente"; evidencia: string | null; ultima_execucao: string | null; erro: string | null; marcada_por: string | null;
+};
+export type RiHomolog = {
+  matriz: { linhas: RiHomologLine[]; resumo: { total: number; implementadas: number; com_teste_unitario: number; com_teste_integracao: number; homologadas: number; reprovadas: number; bloqueadas: number; pendentes: number }; projeto_homologado: boolean };
+  auditoria: { reunioes: RiAudit[]; selecao: { comerciais: string[]; nao_comercial: string | null; apresentadores: number; custo_total: { creditos: number; minimo: number; maximo: number }; suficiente: boolean; motivo_nao_comercial: string | null } };
+  comparecimento: RiAttendance; fila: { ids: string[]; authorized_by: string | null; authorized_at: string | null; done: string[]; failed: Record<string, string>; proxima: string | null };
+};
+export const AUDIT_LABEL: Record<string, string> = {
+  completa: "Completa", truncada: "Cortada", fragmento: "Trecho curto", sem_rodape: "Sem o rodapé do Meet", identificado: "Identificado", nao_confere: "Não confere com quem fala", cadastro_de_teste: "Cadastro de teste", ausente: "Ausente",
+  vinculado: "Vinculado", vinculavel: "Vínculo verificável", divergente: "Divergente", confere: "Confere", diverge: "Diverge", indeterminado: "Indeterminado", comercial_provavel: "Comercial (a confirmar na análise)", teste_interno: "Teste interno",
+  motor_atual: "Analisada pelo motor atual", motor_antigo: "Só análise antiga", sem_analise: "Sem análise", reconstruida: "Reconstruída", original: "Original", sem_ficha: "Sem ficha",
+};
+export const HOMOLOG_LABEL: Record<string, string> = { homologada: "Homologada", reprovada: "Reprovada", bloqueada: "Bloqueada", pendente: "Pendente" };

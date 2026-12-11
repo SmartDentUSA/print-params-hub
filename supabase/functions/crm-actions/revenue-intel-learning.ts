@@ -25,12 +25,13 @@ const productOf = (r: RiRow) => String(r.metadata?.produto?.principal ?? r.analy
 const ev = (r: RiRow) => ({ id: r.id, titulo: r.title, data: r.happened_at });
 
 export type Indicator = { valor: number | null; n: number; ids: string[] };
-export type SchedulingFacts = { offers: Array<{ conversation_id: string | null; status: string; result: string | null }>; meetings: Array<{ scheduled_end: string | null; status: string | null; analysis_status: string | null }> };
+export type AttendanceFacts = { por: Record<string, number>; vencidas: number; confirmadas: number; realizadas: number; cobertura_pct: number | null; comparecimento_pct: number | null; ausencia_pct: number | null };
+export type SchedulingFacts = { offers: Array<{ conversation_id: string | null; status: string; result: string | null }>; attendance: AttendanceFacts };
 /**
  * Indicadores de eficiência do SDR. Cada indicador traz o denominador (`n`): sem dados o valor é nulo, nunca zero.
  * A nota anterior (cadastro) e a posterior (reunião) usam escalas diferentes e ficam lado a lado, sem subtração.
  */
-export function sdrIndicators(all: RiRow[], facts: SchedulingFacts, now: Date) {
+export function sdrIndicators(all: RiRow[], facts: SchedulingFacts, _now: Date) {
   const rows = eligible(all), withFicha = rows.filter((r) => r.metadata?.identificacao?.meeting_id), brief = rows.filter((r) => r.analysis!.pre_pos);
   const ids = (xs: RiRow[]) => xs.map((r) => r.id);
   const sum = (f: (r: RiRow) => number): Indicator => ({ valor: brief.length ? brief.reduce((s, r) => s + f(r), 0) : null, n: brief.length, ids: ids(brief.filter((r) => f(r) > 0)) });
@@ -41,9 +42,6 @@ export function sdrIndicators(all: RiRow[], facts: SchedulingFacts, now: Date) {
   const convs = new Map<string, { booked: boolean; direct: boolean }>();
   facts.offers.forEach((o, i) => { const k = o.conversation_id ?? `sem_conversa_${i}`, c = convs.get(k) ?? { booked: false, direct: false }; if (o.status === "booked" || o.result === "reuniao_cancelada_na_agenda") c.booked = true; if (o.result === "sem_agendamento") c.direct = true; convs.set(k, c); });
   const booked = [...convs.values()].filter((c) => c.booked).length, direct = [...convs.values()].filter((c) => !c.booked && c.direct).length;
-  // Comparecimento: a única evidência disponível é a transcrição; reunião ainda em busca de transcrição não entra na conta.
-  const past = facts.meetings.filter((m) => m.status !== "cancelled" && m.scheduled_end && new Date(m.scheduled_end).getTime() < now.getTime());
-  const held = past.filter((m) => m.analysis_status === "done" || m.analysis_status === "failed").length, noShow = past.filter((m) => m.analysis_status === "no_notes").length;
   const porContexto: Record<ContextStatus, number> = { briefing_original: 0, ficha_sem_briefing: 0, contexto_reconstruido: 0, metadados_incompletos: 0, sem_vinculo: 0 };
   for (const r of all) porContexto[contextStatus(r)]++;
   return {
@@ -60,7 +58,8 @@ export function sdrIndicators(all: RiRow[], facts: SchedulingFacts, now: Date) {
     conversao: { valor: pct(won.length, won.length + lost.length), n: won.length + lost.length, ids: ids([...won, ...lost]), ganhos: won.length, perdidos: lost.length, em_aberto: brief.length - won.length - lost.length },
     agendamento: { valor: pct(booked, convs.size), n: convs.size, agendadas: booked },
     encaminhamentos_sem_reuniao: { valor: convs.size ? direct : null, n: convs.size },
-    comparecimento: { valor: pct(held, held + noShow), n: held + noShow, realizadas: held, sem_transcricao: noShow, aguardando: past.length - held - noShow },
+    // Comparecimento: só reuniões com situação confirmada entram na taxa; "não verificada" nunca conta como falta.
+    comparecimento: { valor: facts.attendance.comparecimento_pct, n: facts.attendance.confirmadas, ausencia: facts.attendance.ausencia_pct, cobertura: facts.attendance.cobertura_pct, vencidas: facts.attendance.vencidas, por: facts.attendance.por },
     contexto: porContexto,
   };
 }
@@ -100,18 +99,6 @@ export function playbookCandidates(all: RiRow[]): RecItem[] {
 }
 
 export type ContentHit = { tipo: string; titulo: string; ref: string | null; atualizado_em: string | null; oficial: boolean };
-export const CONTENT_CLASSES = ["existente_suficiente", "precisa_atualizacao", "parcial", "inexistente", "validacao_tecnica"] as const;
-/**
- * Classificação SUGERIDA de uma necessidade de conteúdo a partir do que já existe (regra fixa; a equipe confirma ou corrige).
- * Com material encontrado, nunca sugere produzir conteúdo novo.
- */
-export function classifyContent(need: { origem: string }, hits: ContentHit[], now: Date): (typeof CONTENT_CLASSES)[number] {
-  if (need.origem === "afirmacao_tecnica") return "validacao_tecnica";
-  if (!hits.length) return "inexistente";
-  const dated = hits.filter((h) => h.atualizado_em), old = (h: ContentHit) => now.getTime() - new Date(h.atualizado_em as string).getTime() > 730 * 86400_000;
-  if (dated.length === hits.length && dated.every(old)) return "precisa_atualizacao";
-  return hits.length >= 2 && hits.some((h) => h.oficial) ? "existente_suficiente" : "parcial";
-}
 
 /** Necessidades de conteúdo: objeções recorrentes e pedidos de material repetidos nas reuniões. Uma reunião conta uma vez por tema. */
 export function marketingNeeds(all: RiRow[]): RecItem[] {

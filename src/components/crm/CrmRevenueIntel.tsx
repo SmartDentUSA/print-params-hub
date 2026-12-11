@@ -15,11 +15,12 @@ import { RiMeetingDialog } from "./ri/RiMeeting";
 import { label, RiProvider, type RiContext } from "./ri/RiParts";
 import { LearningView } from "./ri/RiLearning";
 import { SdrView } from "./ri/RiSdr";
+import { HomologView } from "./ri/RiHomolog";
 import { BuyersView, CompetitionView, ExecutiveView, ObjectionsView, PortfolioView, SellersView } from "./ri/RiViews";
 
-const VIEWS = [["executiva", "Visão executiva"], ["compradores", "Compradores"], ["vendedores", "Vendedores"], ["objecoes", "Objeções"], ["portfolio", "Portfólio"], ["concorrencia", "Concorrência"], ["sdr", "SDR Intelligence"], ["melhoria", "Melhoria contínua"]] as const;
+const VIEWS = [["executiva", "Visão executiva"], ["compradores", "Compradores"], ["vendedores", "Vendedores"], ["objecoes", "Objeções"], ["portfolio", "Portfólio"], ["concorrencia", "Concorrência"], ["sdr", "SDR Intelligence"], ["melhoria", "Melhoria contínua"], ["homologacao", "Homologação"]] as const;
 /** Visões só do administrador: eficiência do SDR e aprovação das recomendações. */
-const ADMIN_VIEWS: readonly string[] = ["sdr", "melhoria"];
+const ADMIN_VIEWS: readonly string[] = ["sdr", "melhoria", "homologacao"];
 const FILTER_KEYS = ["ri_from", "ri_to", "ri_seller", "ri_cat", "ri_prod", "ri_res", "ri_esp", "ri_uf", "ri_orig"] as const;
 
 /** Revenue Intelligence dentro do CRM: seis visões gerenciais sobre as reuniões comerciais analisadas. Fichas, funis e histórico continuam nas telas do CRM. */
@@ -84,7 +85,7 @@ export function CrmRevenueIntel() {
           {views.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={shown === id} onClick={() => set("crm_ri", id === "executiva" ? null : id)} className={cn("rounded-md px-3 py-1.5 text-sm font-medium", shown === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{text}</button>)}
         </div>
 
-        {shown === "sdr" ? <SdrView /> : shown === "melhoria" ? <LearningView /> : n === 0 && !hasFilter ? (
+        {shown === "sdr" ? <SdrView /> : shown === "melhoria" ? <LearningView /> : shown === "homologacao" ? <HomologView onOpen={(id) => set("crm_ri_meeting", id)} /> : n === 0 && !hasFilter ? (
           <div className="rounded-xl border bg-card p-8 text-center">
             <p className="font-medium">Nenhuma apresentação comercial analisada pelo motor atual</p>
             <p className="mx-auto mt-1 max-w-lg text-sm text-muted-foreground">{d.me.is_admin ? `Há ${d.processamento.pendentes} reuniões completas aguardando análise. Abra “Importação e processamento”, analise as primeiras e aprove os resultados para liberar o restante.` : "Quando as suas apresentações forem analisadas, os resultados aparecem aqui."}</p>

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { crmCall } from "@/lib/crm/api";
-import type { RiIndicator, RiSdr } from "@/lib/crm/revenueIntel";
+import { ATTENDANCE_LABEL, type RiIndicator, type RiSdr } from "@/lib/crm/revenueIntel";
 import { Empty, label, useRi } from "./RiParts";
 
 const show = (v: number | null, suffix = "") => (v == null ? "Sem dados" : `${v}${suffix}`);
@@ -49,7 +49,13 @@ export function SdrView() {
         <Ind title="Encaminhamentos sem reunião" value={show(s.encaminhamentos_sem_reuniao.valor)} base={`${s.encaminhamentos_sem_reuniao.n} conversas com horários oferecidos`} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Ind title="Reuniões realizadas" value={show(s.comparecimento.valor, "%")} base={`${s.comparecimento.n} reuniões vencidas (${s.comparecimento.realizadas} com transcrição, ${s.comparecimento.sem_transcricao} sem)`} note={`A transcrição é a única evidência de comparecimento disponível. ${s.comparecimento.aguardando} ainda aguardando transcrição e as canceladas ficam fora da conta.`} />
+        <section aria-label="Comparecimento às reuniões" className="rounded-xl border bg-card p-4">
+          <h3 className="text-xs text-muted-foreground">Comparecimento às reuniões</h3>
+          <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">{show(s.comparecimento.valor, "%")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Base: {s.comparecimento.n} de {s.comparecimento.vencidas} reuniões vencidas com situação confirmada (cobertura {show(s.comparecimento.cobertura, "%")}). Ausência confirmada: {show(s.comparecimento.ausencia, "%")}.</p>
+          <ul className="mt-2 space-y-1 text-sm">{Object.entries(s.comparecimento.por).map(([k, n]) => <li key={k} className="flex justify-between gap-3"><span>{ATTENDANCE_LABEL[k] ?? k}</span><span className="tabular-nums font-medium">{n}</span></li>)}</ul>
+          <p className="mt-2 text-xs text-muted-foreground">Transcrição prova que a reunião aconteceu. Falta de transcrição não prova ausência: essas reuniões ficam “não verificadas” e fora da taxa até alguém confirmar, na aba Homologação.</p>
+        </section>
         <section aria-label="Contexto pré-reunião das transcrições" className="rounded-xl border bg-card p-4">
           <h3 className="text-xs text-muted-foreground">Contexto pré-reunião das transcrições</h3>
           <ul className="mt-2 space-y-1 text-sm">{Object.entries(s.contexto).map(([k, n]) => <li key={k} className="flex justify-between gap-3"><span>{label(labels, "contexto", k)}</span><span className="tabular-nums font-medium">{n}</span></li>)}</ul>
