@@ -159,7 +159,7 @@ export function buildOmieClientPayload(party: OmieParty, opts: { integrationCode
 const orderCategory = () => text(Deno.env.get("OMIE_ORDER_CATEGORY")) ?? "1.01.03";
 const orderAccount = () => Number(Deno.env.get("OMIE_ORDER_ACCOUNT")) || 6917002074;
 
-export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; productCodes: Record<string, number>; now?: Date; integrationKey?: string }) {
+export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; productCodes: Record<string, number>; now?: Date; integrationKey?: string; sellerCode?: number | null }) {
   const { dealId, proposal, clientCode, productCodes } = input;
   const parcels = buildOmieInstallments(proposal, input.now);
   const freight = money(proposal.totals.freight ?? 0);
@@ -192,7 +192,7 @@ export function buildOmieOrderPayload(input: { dealId: string; proposal: OmiePro
       };
     }),
     frete: { modalidade: freightType.startsWith("FOB") ? "1" : freightType.startsWith("CIF") ? "0" : "9", ...(freight > 0 ? { valor_frete: freight } : {}) },
-    informacoes_adicionais: { codigo_categoria: orderCategory(), codigo_conta_corrente: orderAccount(), consumidor_final: "S", enviar_email: "N" },
+    informacoes_adicionais: { codigo_categoria: orderCategory(), codigo_conta_corrente: orderAccount(), consumidor_final: "S", enviar_email: "N", ...(input.sellerCode ? { codVend: input.sellerCode } : {}) },
     observacoes: { obs_venda: [`Proposta ${proposal.number} aceita no CRM Smart Dent`, proposal.payment_terms?.carrier ? `Transportadora: ${proposal.payment_terms.carrier}` : null].filter(Boolean).join(" | ").slice(0, 2000) },
     lista_parcelas: { parcela: parcels },
   };
@@ -268,6 +268,34 @@ export async function resolveOmieProducts(items: OmieProposal["items"], fetchImp
   return codes;
 }
 
+export type OmieSellerOwner = { name?: string | null; email?: string | null };
+type OmieSellerRow = { codigo?: number; nome?: string; email?: string; inativo?: string };
+/** "84 - DANIELE OLIVEIRA" e "Daniele Oliveira" viram a mesma chave; o número na frente é só o prefixo usado na Omie. */
+const sellerNameKey = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d+\s*-\s*/, "").replace(/[^A-Z0-9]+/g, " ").trim();
+
+/** Vendedor ativo da Omie do dono do negócio: e-mail exato primeiro, depois nome; ambiguidade não escolhe ninguém. */
+export function matchOmieSeller(sellers: OmieSellerRow[], owner: OmieSellerOwner): number | null {
+  const active = sellers.filter((s) => s.inativo !== "S" && Number(s.codigo) > 0);
+  const email = String(owner.email ?? "").trim().toLowerCase();
+  const byEmail = email ? active.filter((s) => String(s.email ?? "").trim().toLowerCase() === email) : [];
+  if (byEmail.length === 1) return Number(byEmail[0].codigo);
+  const name = sellerNameKey(owner.name);
+  const byName = name ? (byEmail.length > 1 ? byEmail : active).filter((s) => sellerNameKey(s.nome) === name) : [];
+  return byName.length === 1 ? Number(byName[0].codigo) : null;
+}
+
+export async function resolveOmieSeller(owner: OmieSellerOwner, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const sellers: OmieSellerRow[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await omieCall("/geral/vendedores/", "ListarVendedores", { pagina: page, registros_por_pagina: 100, apenas_importado_api: "N" }, fetchImpl);
+    sellers.push(...(Array.isArray(res?.cadastro) ? res.cadastro : []));
+    if (page >= Number(res?.total_de_paginas ?? 1)) break;
+  }
+  const code = matchOmieSeller(sellers, owner);
+  if (!code) throw new OmieExportError(`O vendedor ${text(owner.name) ?? "responsável"} não tem cadastro ativo na Omie com o mesmo e-mail ou nome. Sem ele a comissão não é identificada; nenhum pedido foi criado.`, 409);
+  return code;
+}
+
 const responseOrder = (data: any) => {
   const p = data?.pedido_venda_produto ?? data;
   const c = p?.cabecalho ?? p;
@@ -275,7 +303,7 @@ const responseOrder = (data: any) => {
 };
 
 /** Executa com uma trava por negócio; uma resposta perdida pode ser repetida sem criar outro pedido. */
-export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id: string }; proposal: OmieProposal; lead: { id: string; omie_codigo_cliente?: number | null } }, fetchImpl: typeof fetch = fetch) {
+export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id: string }; proposal: OmieProposal; lead: { id: string; omie_codigo_cliente?: number | null }; seller: OmieSellerOwner }, fetchImpl: typeof fetch = fetch) {
   const block = omieProposalBlock(input.proposal);
   if (block) throw new OmieExportError(block, 409);
   const { data: existing } = await sb.from("crm_omie_exports").select("*").eq("deal_id", input.deal.id).maybeSingle();
@@ -302,12 +330,13 @@ export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id:
   try {
     // Produtos primeiro: é só leitura, então um SKU inválido não altera o cliente.
     const productCodes = await resolveOmieProducts(input.proposal.items, fetchImpl);
+    const sellerCode = await resolveOmieSeller(input.seller, fetchImpl);
     const clientCode = await upsertOmieClientByDocument(input.proposal.party, `CRM:${input.lead.id}:${input.proposal.party.entity}`, fetchImpl);
     await sb.from("lia_attendances").update({ omie_codigo_cliente: clientCode }).eq("id", input.lead.id).is("merged_into", null);
 
     let order: { code: number | null; number: string | null; integration: string | null };
     try {
-      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode, productCodes, integrationKey: key }), fetchImpl));
+      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode, productCodes, integrationKey: key, sellerCode }), fetchImpl));
     } catch (firstError) {
       // Se a primeira resposta se perdeu depois da gravação, recupera pelo código único em vez duplicar.
       try {

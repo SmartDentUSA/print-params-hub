@@ -514,10 +514,17 @@ async function exportWonDeal(ctx: Ctx, deal: any) {
     if (!leadId) throw new OmieExportError("Este negócio não está ligado a um lead canônico.", 409);
     const { data: lead } = await sb.from("lia_attendances").select("id, omie_codigo_cliente").eq("id", leadId).is("merged_into", null).maybeSingle();
     if (!lead) throw new OmieExportError("O cadastro canônico do cliente não foi encontrado.", 409);
-    const omie = await exportAcceptedProposalToOmie(sb, { deal, proposal, lead });
+    // O vendedor do pedido é o dono do negócio; o identificador dele vem do cadastro de vendedores da Omie.
+    let seller: { name: string | null; email: string | null } = { name: deal.owner_name ?? null, email: null };
+    if (deal.owner_id) {
+      const { data: tm } = await sb.from("team_members").select("nome_completo, email").eq("piperun_owner_id", String(deal.owner_id)).order("ativo", { ascending: false }).limit(1).maybeSingle();
+      if (tm) seller = { name: tm.nome_completo, email: tm.email };
+    }
+    if (!seller.name) throw new OmieExportError("Este negócio não tem vendedor responsável. Defina o responsável antes de dar Ganho.", 409);
+    const omie = await exportAcceptedProposalToOmie(sb, { deal, proposal, lead, seller });
     await logTimeline(deal, "crm_omie_order_created", `${deal.id}:${omie.orderCode}`, {
       proposal_id: proposal.id, proposal_number: proposal.number, omie_client_code: omie.clientCode,
-      omie_order_code: omie.orderCode, omie_order_number: omie.orderNumber, omie_stage: "50", omie_stage_name: "Faturar", reused: omie.reused,
+      omie_order_code: omie.orderCode, omie_order_number: omie.orderNumber, seller: seller.name, omie_stage: "50", omie_stage_name: "Faturar", reused: omie.reused,
     }, ctx);
     return omie;
   } catch (e) {

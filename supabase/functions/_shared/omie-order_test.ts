@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, removeOmieOrderForReopen, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
+import { matchOmieSeller, resolveOmieSeller, buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, removeOmieOrderForReopen, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
 
 const proposal: OmieProposal = {
   id: "ccc55ba9-1204-44ca-b2e7-f030151f6d04",
@@ -172,4 +172,28 @@ Deno.test("reabrir: sem pedido gravado não chama a Omie; falha da Omie não lib
   const t = exportsTable(doneRow);
   await assertRejects(() => removeOmieOrderForReopen(t.sb, "d1", omieFetch([{ faultstring: "ERROR: Consumo redundante detectado" }]).fetchImpl));
   assertEquals(t.updates.length, 0);
+});
+
+const omieSellers = [
+  { codigo: 6932792495, nome: "ENVIADO VIA API", inativo: "N", email: "" },
+  { codigo: 6962645151, nome: "84 - DANIELE OLIVEIRA", inativo: "N", email: "dani.oliveira@smartdent.com.br" },
+  { codigo: 7432337661, nome: "105 - FABIO RINALDI", inativo: "N", email: "" },
+  { codigo: 7375809678, nome: "101-MARCELA BRITO", inativo: "S", email: "marcela.brito@smartdent.com.br" },
+  { codigo: 7108978481, nome: "06 - CELIO MAIA", inativo: "N", email: "" },
+  { codigo: 1, nome: "CELIO MAIA", inativo: "N", email: "" },
+];
+
+Deno.test("vendedor Omie: e-mail exato, depois nome sem prefixo e acento; inativo e ambíguo não são escolhidos", () => {
+  assertEquals(matchOmieSeller(omieSellers, { name: "Daniele Oliveira", email: "Dani.Oliveira@smartdent.com.br" }), 6962645151);
+  assertEquals(matchOmieSeller(omieSellers, { name: "Fábio Rinaldi", email: "fabio.rinaldi@smartdent.com.br" }), 7432337661);
+  assertEquals(matchOmieSeller(omieSellers, { name: "Marcela Brito", email: "marcela.brito@smartdent.com.br" }), null);
+  assertEquals(matchOmieSeller(omieSellers, { name: "Celio Maia", email: null }), null);
+  assertEquals(matchOmieSeller(omieSellers, { name: "Beatriz Marketing Smart Dent", email: "x@y.z" }), null);
+});
+
+Deno.test("pedido leva o identificador do vendedor; sem cadastro na Omie o Ganho é bloqueado", async () => {
+  const code = await resolveOmieSeller({ name: "Daniele Oliveira", email: "dani.oliveira@smartdent.com.br" }, omieFetch([{ total_de_paginas: 1, cadastro: omieSellers }]).fetchImpl);
+  const order = buildOmieOrderPayload({ dealId: "d", proposal, clientCode: 1, productCodes: { "1899": 6993238125 }, sellerCode: code });
+  assertEquals((order.informacoes_adicionais as Record<string, unknown>).codVend, 6962645151);
+  await assertRejects(() => resolveOmieSeller({ name: "Beatriz", email: null }, omieFetch([{ total_de_paginas: 1, cadastro: omieSellers }]).fetchImpl), Error, "não tem cadastro ativo na Omie");
 });
