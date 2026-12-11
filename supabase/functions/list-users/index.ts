@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { isAdminUser } from '../_shared/admin-role.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -24,16 +25,14 @@ serve(async (req) => {
     const { data: { user: currentUser } } = await supabaseClient.auth.getUser();
     if (!currentUser) throw new Error('Usuário não autenticado');
 
-    const { data: isAdminData, error: adminError } = await supabaseClient
-      .rpc('is_admin', { user_id: currentUser.id });
-    if (adminError || !isAdminData) {
-      throw new Error('Acesso negado: apenas administradores podem listar usuários');
-    }
-
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
+    const isAdminData = await isAdminUser(supabaseAdmin, currentUser.id);
+    if (!isAdminData) {
+      throw new Error('Acesso negado: apenas administradores podem listar usuários');
+    }
 
     // Paginar toda a base de usuários
     const all: any[] = [];

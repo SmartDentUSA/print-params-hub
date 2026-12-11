@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'https://esm.sh/zod@3.25.76';
 import { pandaCounters, pandaRetention } from './metrics.ts';
+import { isAdminUser } from '../_shared/admin-role.ts';
 
 const schema = z.object({ limit: z.number().int().min(1).max(1000).default(50), scheduled: z.boolean().default(false) }).strict();
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -31,7 +32,7 @@ Deno.serve(async req => {
     const client = createClient(url, anonKey, { global: { headers: { Authorization: header } } });
     const { data: user, error } = await client.auth.getUser(header.slice(7));
     if (error || !user.user) return reply({ error: 'Unauthorized' }, 401);
-    const { data: admin } = await db.rpc('is_admin', { user_id: user.user.id });
+    const admin = await isAdminUser(db, user.user.id);
     if (!admin) return reply({ error: 'Forbidden' }, 403);
   }
 

@@ -14,6 +14,7 @@ import {
 import { buildButtonReplies, resolveFormIdForLink } from '../_shared/wa-button-replies.ts';
 import { type PendingAttempt, recordFailedAttempt, shouldRecordFailure } from './attempts.ts';
 import { controlCampaign, CONTROL_STATES } from './control.ts';
+import { isAdminUser } from '../_shared/admin-role.ts';
 import { z as schema } from 'npm:zod@3';
 
 const ZERNIO = 'https://zernio.com/api/v1';
@@ -133,7 +134,7 @@ Deno.serve(async (req) => {
     if (['pause', 'resume', 'cancel'].includes(action)) {
       const parsed = schema.object({ action: schema.enum(['pause', 'resume', 'cancel']), campaignId: schema.string().uuid() }).safeParse(p);
       if (!parsed.success) return json({ error: 'Campanha ou ação inválida' }, 400);
-      const { data: isAdmin } = await admin.rpc('is_admin', { user_id: u.user.id });
+      const isAdmin = await isAdminUser(admin, u.user.id);
       if (!isAdmin) return json({ error: 'Somente administradores podem controlar campanhas' }, 403);
       const controlZ = async (path: string, init?: RequestInit) => {
         const response = await fetch(`${ZERNIO}${path}`, { ...init, signal: AbortSignal.timeout(10_000),

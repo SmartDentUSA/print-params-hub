@@ -6,6 +6,7 @@ import { z } from "npm:zod@3";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { extractLandingStrings, planLandingTranslation, protectLandingValues, type LandingI18nEntry, type LandingString } from "../_shared/landing-i18n.ts";
+import { isAdminUser } from "../_shared/admin-role.ts";
 
 const Body = z.object({ landing_page_id: z.string().uuid(), force: z.boolean().optional() });
 const json = (body: unknown, status = 200) =>
@@ -94,8 +95,7 @@ Deno.serve(async (req) => {
     const { data: u } = await admin.auth.getUser(token);
     if (u?.user) {
       signedIn = true;
-      const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });
-      authorized = isAdmin === true;
+      authorized = await isAdminUser(admin, u.user.id);
     }
   }
 

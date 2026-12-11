@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isAdminUser } from "../_shared/admin-role.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -149,7 +150,7 @@ Deno.serve(async (req) => {
       status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
-    const { data: isAdminData } = await supabase.rpc("is_admin", { user_id: userData.user.id });
+    const isAdminData = await isAdminUser(supabase, userData.user.id);
     if (!isAdminData) return new Response(JSON.stringify({ error: "Admin required" }), {
       status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

@@ -16,6 +16,7 @@ import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_s
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { boardContact } from "./board-contact.ts";
 import { refreshInstanceStatus } from "./instance-status.ts";
+import { isAdminUser } from "../_shared/admin-role.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -69,14 +70,21 @@ async function resolveCtx(req: Request): Promise<Ctx | null> {
   const user = data?.user;
   if (error || !user?.email) return null;
   const email = user.email.toLowerCase();
-  const { data: adminFlag } = await sb.rpc("is_admin", { user_id: user.id });
+  // A chave de serviço só lê a regra do usuário já validado pelo Auth. Uma
+  // falha de banco não pode virar admin=false e um 403 falso.
+  let isAdmin: boolean;
+  try {
+    isAdmin = await isAdminUser(sb, user.id);
+  } catch (error) {
+    console.error("[crm-actions] permissão de administrador", user.id, error);
+    throw new HttpError("Não foi possível confirmar sua permissão agora. Tente novamente.", 503);
+  }
   const { data: tms } = await sb.from("team_members").select(TM_COLS).eq("ativo", true);
   const list = (tms ?? []) as TeamMember[];
   let tm: TeamMember | null = null;
   const m = email.match(/^(\d{10,15})@phone\.smartdent\.local$/);
   if (m) tm = findTeamMemberByPhone(list as any, m[1]) as TeamMember | null;
   else if (user.email_confirmed_at) tm = list.find((t) => (t.email ?? "").toLowerCase() === email) ?? null;
-  const isAdmin = adminFlag === true;
   const access = crmAccess(isAdmin, tm);
   if (access === "none") return null;
   if (access === "disabled") throw new HttpError("Seu acesso ao CRM ainda não foi habilitado. Peça a um administrador.", 403);

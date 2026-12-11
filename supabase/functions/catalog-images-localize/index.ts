@@ -2,6 +2,7 @@
 // (System A product-images bucket and Loja Integrada CDN) into our public buckets
 // and repoints image_url. Only rows still pointing to the external URL are updated.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import { isAdminUser } from "../_shared/admin-role.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -34,7 +35,7 @@ Deno.serve(async (req) => {
     const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: u } = await admin.auth.getUser(jwt);
     if (!u?.user) return json({ error: "unauthorized" }, 401);
-    const { data: isAdmin } = await admin.rpc("is_admin", { user_id: u.user.id });
+    const isAdmin = await isAdminUser(admin, u.user.id);
     if (!isAdmin) return json({ error: "forbidden" }, 403);
   }
   if (allowed && !dry) await admin.from("cron_state").delete().eq("key", TOKEN_KEY);
