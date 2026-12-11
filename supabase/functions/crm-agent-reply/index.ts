@@ -272,7 +272,7 @@ async function process(inboxId: string, wantDry: boolean) {
       const { data: capture } = await sb.from("field_capture_sessions").select("id")
         .eq("conversation_id", String((row.raw_payload as { conversation?: { id?: string } } | null)?.conversation?.id ?? ""))
         .in("status", ["collecting", "processing"]).limit(1);
-      if (capture?.length || String(row.message_text ?? "").startsWith("Olá! Esta é a mensagem de teste do SDR - Para reuniões da Smart Dent.")) {
+      if (capture?.length || String(row.message_text ?? "").trim() === "Captura cancelada." || String(row.message_text ?? "").startsWith("Olá! Esta é a mensagem de teste do SDR - Para reuniões da Smart Dent.")) {
         await finish(runId, "skipped", { reason: "automacao_teste_sdr" }); return;
       }
     }
