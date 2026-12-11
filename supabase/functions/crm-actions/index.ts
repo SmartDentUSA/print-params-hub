@@ -32,7 +32,7 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { RI_SYSTEM_CTX, revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
+import { alreadyForwarded, impliedAction, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
 import { loadProductGroup, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
@@ -1478,9 +1478,15 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
       if (event.type === "response.output_text.delta") text += event.delta;
       else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou responder a esta mensagem.", 422);
     }
-    const schedMark = schedOn ? parseSchedMarker(text) : { text, hit: null };
+    let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(text) : { text, hit: null };
     // No teste nada é criado nem enviado: a marca do fluxo vira um aviso do que o sistema faria.
-    const marked = parseTeamMarker(schedMark.text);
+    let marked = parseTeamMarker(schedMark.text);
+    // Mesma rede de segurança do WhatsApp: promessa sem marca vira ação do sistema.
+    if (!schedMark.hit && !marked.hit && !alreadyForwarded(messages.filter((m) => m.role === "assistant").map((m) => m.content))) {
+      const implied = impliedAction(schedMark.text, schedOn);
+      if (implied === "offer" && !state.offer) schedMark = { text: schedMark.text, hit: { kind: "offer", product: null, preference: null } };
+      else if (implied === "team") marked = { text: schedMark.text, hit: { kind: "team", group: null, product: null } };
+    }
     const segments = segmentReply(marked.text, a.settings.segment_limit, a.settings.segment_min);
     if (schedMark.hit) {
       const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";

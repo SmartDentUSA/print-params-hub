@@ -153,3 +153,4 @@
 - [ ] Datas do recesso para bloquear na agenda do agente (aguarda o usuário).
 - [ ] Conteúdo do DentalCAD no catálogo (sem benefícios nem perguntas frequentes) e revisão da base técnica (aguarda o usuário).
 - [ ] Cadastro do celular de teste está como "ZEZE DA RESINA" (aguarda o usuário dizer qual cadastro é o dele).
+- [x] SDR: interesse comercial (preço, proposta, especialista) leva à oferta de horários com o nome do especialista; promessa de encaminhar sem ação passa a ser cumprida pelo sistema. Falta conferir numa conversa real.

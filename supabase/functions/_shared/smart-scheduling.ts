@@ -229,6 +229,8 @@ export function schedulingBlock(offer: ActiveOffer): string {
     "- Nenhum horário serve: pergunte uma vez qual seria o melhor dia e horário e use [[AGENDAR|<produto de interesse>|manha]] ou [[AGENDAR|<produto de interesse>|tarde]] para uma nova consulta.",
     "- Contato recusou a demonstração, ou ainda assim não foi possível agendar: escreva uma frase curta e termine com [[SEM_HORARIO|<motivo em poucas palavras>]]. O sistema envia o contato direto do vendedor e o grupo do produto.",
     "- Depois de [[HORARIO|n]] ou [[SEM_HORARIO|...]] não faça mais perguntas.",
+    "- Interesse comercial num produto (preço, proposta, condições de pagamento ou pedido para falar com um especialista): o caminho é a demonstração com o especialista. Responda o que souber em uma frase e termine com [[AGENDAR|<produto de interesse>]]; o sistema informa o nome do especialista e os horários. Não ofereça \"encaminhar ao comercial\" no lugar disso.",
+    "- Nunca escreva que vai encaminhar, registrar o atendimento ou consultar a agenda sem terminar a mesma mensagem com a marca correspondente: sem a marca nada acontece e o contato fica sem resposta.",
   ];
   if (offer?.options.length) {
     L.push(`\nOferta ativa (já enviada ao contato, agenda de ${first(offer.seller_name)}):`);
@@ -236,4 +238,27 @@ export function schedulingBlock(offer: ActiveOffer): string {
     L.push("Use exatamente estes horários; não ofereça outros.");
   } else L.push("\nNão há oferta de horários ativa nesta conversa.");
   return L.join("\n");
+}
+
+const plain = (t: string) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/**
+ * Rede de segurança: o agente prometeu encaminhar ou consultar a agenda, mas esqueceu a marca. O sistema cumpre a promessa.
+ * Com agendamento ligado, promessa sobre agenda/demonstração/assunto comercial vira oferta de horários; o resto vira encaminhamento ao time. Pergunta ("quer que eu encaminhe?") não é promessa.
+ */
+export function impliedAction(text: string, schedOn: boolean): "offer" | "team" | null {
+  const t = plain(text);
+  const promise = /\b(vou|irei|vamos)\s+(?:te\s+|lhe\s+|ja\s+|agora\s+)?(encaminh|registr|consult|pass|conect|direcion|transfer|acion)\w*/.test(t)
+    || /\bespecialista\b[^.?!]{0,60}\b(dara sequencia|vai continuar|vai entrar em contato|vai falar|falara|entrara em contato|dara continuidade)\b/.test(t);
+  if (!promise) return null;
+  if (schedOn && /\b(agenda|agendar|agendamento|demonstracao|horarios?|preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
+  return "team";
+}
+/** O sistema já passou o contato adiante nas últimas mensagens? Evita repetir o aviso a cada nova promessa do agente. */
+export function alreadyForwarded(assistantMessages: string[]): boolean {
+  return assistantMessages.slice(-8).some((m) => /seu atendimento foi registrado|quem vai te ajudar e |esta confirmada|pedido de demonstracao com/.test(plain(m)));
+}
+/** O produto só acompanha a ação implícita quando a própria resposta fala dele. */
+export function mentionsProduct(text: string, product: string | null | undefined): boolean {
+  const k = (v: string) => plain(v).replace(/[^a-z0-9]/g, "");
+  return !!product && k(product).length >= 4 && k(text).includes(k(product));
 }

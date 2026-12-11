@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
+import { alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
 
 // 2026-12-10 é quinta-feira; 11 sexta; 12-13 fim de semana; 14 segunda.
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00-03:00`);
@@ -92,4 +92,17 @@ Deno.test("marcas do agente e textos do roteiro", () => {
   const conf = confirmationMessage({ leadName: "Ana Souza", sellerName: "Lucas Silva", start: o[1].start, meetUrl: "https://meet.google.com/abc" });
   assert(conf.includes("Pronto, Ana!") && conf.includes("Horário: 17h00.") && conf.includes("Link da apresentação: https://meet.google.com/abc"));
   assert(schedulingBlock({ seller_name: "Lucas Silva", options: o, expires_at: "" }).includes("Opção 2: quinta-feira, 10/12, às 17h00"));
+});
+
+Deno.test("promessa sem marca vira ação do sistema; pergunta não", () => {
+  assertEquals(impliedAction("Vou encaminhar você a um especialista comercial para confirmar o valor e as condições de pagamento do Chairside Smart A. I. Pro.", true), "offer");
+  assertEquals(impliedAction("Vou consultar a agenda para sua demonstração.", true), "offer");
+  assertEquals(impliedAction("Vou encaminhar você a um especialista comercial para confirmar o valor.", false), "team");
+  assertEquals(impliedAction("Vou registrar que você precisa instalar o software do T300, e um especialista dará sequência ao atendimento.", true), "team");
+  assertEquals(impliedAction("Quer que eu encaminhe você ao comercial para confirmar o valor e as condições de pagamento?", true), null);
+  assertEquals(impliedAction("Você já teve contato com impressão 3D?", true), null);
+  assertEquals(alreadyForwarded(["Oi", "Seu atendimento foi registrado ✅ Quem vai te atender é Evandro."]), true);
+  assertEquals(alreadyForwarded(["Vou encaminhar você."]), false);
+  assertEquals(mentionsProduct("condições do Chairside Smart A. I. Pro.", "CHAIRSIDE SMART A.I. PRO"), true);
+  assertEquals(mentionsProduct("instalação do T300", "DentalCAD - Software CAD da exocad"), false);
 });

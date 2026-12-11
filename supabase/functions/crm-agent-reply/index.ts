@@ -13,7 +13,7 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { parseSchedMarker, schedulingBlock } from "../_shared/smart-scheduling.ts";
+import { alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
@@ -374,23 +374,34 @@ async function process(inboxId: string, wantDry: boolean) {
     // SDR Adaptativo (ligado por agente): contexto de produto, formulário oficial, histórico do lead e base técnica. Só leitura.
     let adaptive = "";
     let adaptiveSource: AdaptiveSource | null = null;
+    let adaptiveProduct: string | null = null;
     if (agent.settings?.adaptive?.enabled) {
       try {
         const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook });
         adaptive = "\n\n" + adaptiveBlock(ctx);
         adaptiveSource = ctx.source;
+        adaptiveProduct = (ctx.interest.current ?? ctx.interest.original)?.name ?? null;
         await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${(ctx.interest.current ?? ctx.interest.original)?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
       } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
     }
     // Agendamento de demonstração (ligado por agente): o modelo só sinaliza; horários, reunião e links são do sistema.
     const schedOn = !!agent.settings?.scheduling?.enabled;
     let sched = "";
-    if (schedOn) sched = "\n\n" + schedulingBlock(dry ? null : await activeOffer(sb, conv!.id).catch(() => null));
+    const openOffer = schedOn && !dry ? await activeOffer(sb, conv!.id).catch(() => null) : null;
+    if (schedOn) sched = "\n\n" + schedulingBlock(openOffer);
     const raw = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
-    const schedMark = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
+    let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
     const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
-    const marked = schedMark.hit ? { text: parseTeamMarker(reply).text, hit: null } : parseTeamMarker(reply);
+    let marked = schedMark.hit ? { text: parseTeamMarker(reply).text, hit: null } : parseTeamMarker(reply);
+    // Promessa sem marca ("vou encaminhar", "vou consultar a agenda"): o sistema cumpre, uma vez só por atendimento.
+    if (!schedMark.hit && !marked.hit && !alreadyForwarded(history.filter((m) => m.role === "assistant").map((m) => m.content))) {
+      const implied = impliedAction(reply, schedOn);
+      const product = mentionsProduct(reply, adaptiveProduct) ? adaptiveProduct : null;
+      if (implied === "offer" && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product, preference: null } };
+      else if (implied === "team") marked = { text: reply, hit: { kind: "team", group: null, product } };
+      if (implied) console.log("[crm-agent-reply] promessa sem marca →", implied);
+    }
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
     if (!segments.length) { await finish(runId, dry ? "dry_run_done" : "failed", { reason: "ia_sem_resposta" }); return; }
     if (dry && schedMark.hit) { await finish(runId, "dry_run_done", { reply: segments.join("\n---\n") + `\n---\n[agendamento: ${JSON.stringify(schedMark.hit)}]` }); return; }
