@@ -108,3 +108,10 @@
 ## Autoagendamento de palestrantes (eventos)
 - [x] Regras do evento: intervalo entre apresentações e tempo de apresentação, aplicadas na página de agendamento e conferidas no servidor.
 - [x] Por palestra (uso interno, no editor do evento): tipo de apresentação, lugares (aberto/reservados/ambos + quantidade), idioma e produto do portfólio; reagendamento do palestrante preserva esses dados.
+
+## Agendamento de demonstrações pelo agente SDR
+- [x] Motor de horários (regras do documento, 11 testes), oferta guardada, escolha, reunião criada pela mesma estrutura do CRM, encaminhamento sem reunião, briefing no negócio, pausa da automação e simulação no chat de teste.
+- [ ] Ligar a chave "Agendamento de demonstrações" no agente "SDR - Para reuniões" e conferir no chat de teste — depende do usuário (não alterei a configuração do agente).
+- [ ] Teste real de ponta a ponta (cria lead, negócio, reunião e Meet de verdade) — depende de o usuário autorizar e indicar o contato de homologação; não foi executado.
+- [ ] Etapa do negócio ao agendar pelo agente: hoje não muda (igual ao agendamento manual do CRM) — aguarda decisão do usuário.
+- [ ] Follow-up automático dos agentes continua só salvo (não executa), então não há follow-up a cancelar; ferramenta de agendamento ainda não é configurável pelo Construtor.

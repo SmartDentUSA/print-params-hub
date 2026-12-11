@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentProblems, aiResolvedShare, copyMonday, formatDuration, toDraft, type AgentDraft } from "./agents.ts";
+import { addBlockedDate, agentProblems, aiResolvedShare, copyMonday, formatDuration, toDraft, type AgentDraft } from "./agents.ts";
 
 const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
 const schedule = () => ({ enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(true), day(false)] });
@@ -74,4 +74,10 @@ test("mudanças do Construtor: configurações preservam fluxos; fluxos entram d
   assert.equal(tuned.settings.temperature, 0.4);
   assert.deepEqual(tuned.settings.playbooks, [flow]);
   assert.equal(tuned.settings.segment_limit, 350);
+});
+
+test("dias sem atendimento do agendamento: só datas válidas, sem repetir e em ordem", () => {
+  assert.deepEqual(addBlockedDate(["2026-12-31"], "2026-12-24"), ["2026-12-24", "2026-12-31"]);
+  assert.deepEqual(addBlockedDate(["2026-12-24"], "2026-12-24"), ["2026-12-24"]);
+  assert.deepEqual(addBlockedDate([], "24/12/2026"), []);
 });

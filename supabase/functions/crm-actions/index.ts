@@ -16,7 +16,7 @@ import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_s
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, meetingCalendarTitle, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -29,10 +29,13 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
+import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
+import { loadProductGroup, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
-const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
+import { scheduleCrmMeeting } from "../_shared/crm-meeting.ts";
+const MEETING_ENV = { supabaseUrl: SUPABASE_URL, lovableKey: LOVABLE_API_KEY, calendarKey: GOOGLE_CALENDAR_API_KEY, piperunKey: PIPERUN_KEY };
 const TASK_ACTIVITY_TYPE_ID = 54385;
 const BUCKET = "crm-deal-files";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -284,7 +287,7 @@ const AgentIn = z.object({
   is_active: z.boolean(), is_default: z.boolean(),
   instance_ids: z.array(uuid).max(50).default([]),
   conversion_origin: optText(200),
-  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional(), adaptive: z.object({ enabled: z.boolean() }).strict().optional() }).strict(),
+  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional(), adaptive: z.object({ enabled: z.boolean() }).strict().optional(), scheduling: z.object({ enabled: z.boolean(), blocked_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).default([]) }).strict().optional() }).strict(),
   tools: AgentToolsIn,
   followup: AgentFollowupIn,
 });
@@ -295,7 +298,13 @@ const BuilderMsgIn = z.object({ role: z.enum(["user", "assistant"]), content: z.
 const AgentBuilderIn = z.object({ agent: z.lazy(() => AgentDraftIn), messages: z.array(BuilderMsgIn).min(1).max(40) });
 // O rascunho da tela vai junto, para testar antes de salvar; nome pode estar vazio num agente novo.
 const AgentDraftIn = AgentIn.extend({ name: z.string().max(120), assistant_name: z.string().max(120) });
-const AgentChatIn = z.object({ agent: AgentDraftIn, messages: z.array(ChatMsgIn).min(1).max(40) });
+const SimOptionIn = z.object({ n: z.number().int().min(1).max(3), start: z.string().datetime(), end: z.string().datetime(), rule: z.string().max(80) }).strict();
+/** Estado do agendamento simulado: fica só na tela do teste, nunca é gravado. */
+const SchedSimIn = z.object({
+  seller_id: uuid.nullish(), now: z.string().datetime().nullish(),
+  offer: z.object({ seller_id: uuid, seller_name: z.string().max(200), product: z.string().max(200).nullable(), options: z.array(SimOptionIn).max(3) }).strict().nullish(),
+}).strict();
+const AgentChatIn = z.object({ agent: AgentDraftIn, messages: z.array(ChatMsgIn).min(1).max(40), sim: SchedSimIn.optional() });
 const AgentPreviewIn = z.object({ agent: AgentDraftIn });
 const ProposalAttachIn = z.object({ proposal_id: uuid, file_id: uuid });
 const ProposalStatusIn = z.object({ proposal_id: uuid, status: z.enum(["emitida", "enviada", "cancelada"]) });
@@ -643,74 +652,20 @@ async function actionActivityDelete(ctx: Ctx, raw: unknown) {
   return { ok: true };
 }
 
-async function createMeet(summary: string, description: string, startIso: string, endIso: string, attendees: string[] = []): Promise<{ url: string; eventId: string } | null> {
-  if (!LOVABLE_API_KEY || !GOOGLE_CALENDAR_API_KEY) return null;
-  try {
-    const r = await fetch(`${CAL}/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "X-Connection-Api-Key": GOOGLE_CALENDAR_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        summary, description,
-        start: { dateTime: startIso, timeZone: "America/Sao_Paulo" },
-        end: { dateTime: endIso, timeZone: "America/Sao_Paulo" },
-        // O vendedor entra como convidado da agenda (sem e-mail de convite) para não precisar pedir entrada na sala.
-        attendees: attendees.map((email) => ({ email })),
-        conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
-        extendedProperties: { private: { source: "crm-actions" } },
-      }),
-    });
-    const ev = await r.json().catch(() => null);
-    if (!r.ok) { console.warn("[crm-actions] calendar", r.status, JSON.stringify(ev).slice(0, 300)); return null; }
-    const ep = ev?.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video");
-    const url = ep?.uri ?? ev?.hangoutLink ?? null;
-    return url && ev?.id ? { url: String(url), eventId: String(ev.id) } : null;
-  } catch (e) { console.warn("[crm-actions] calendar error", e); return null; }
-}
-
 async function actionMeeting(ctx: Ctx, raw: unknown) {
   const input = parse(MeetingIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
   if (!deal) throw new HttpError("Negócio não encontrado.", 404);
-  const duration = input.duration_min ?? 45;
-  const start = new Date(input.start_at);
-  const end = new Date(start.getTime() + duration * 60_000);
-  // Título único na agenda: a análise pós-reunião localiza as anotações pelo nome do evento.
-  const calendarTitle = meetingCalendarTitle(input.title, deal.deal_title, crypto.randomUUID());
-  const sellerEmail = ctx.tm?.email && /@/.test(ctx.tm.email) ? [ctx.tm.email] : [];
-  const meet = await createMeet(calendarTitle, `Reunião agendada no CRM Smart Dent por ${ctx.displayName}.`, start.toISOString(), end.toISOString(), sellerEmail);
-  const meetUrl = meet?.url ?? null;
-  const piperunActivityId = await createPiperunActivity(deal, `Reunião: ${input.title}`, start.toISOString(), duration, meetUrl ? `Google Meet: ${meetUrl}` : "");
-  const pid = piperunDealId(deal);
-  if (pid && PIPERUN_KEY && meetUrl) {
-    await addDealNote(PIPERUN_KEY, pid, `<b>Reunião agendada</b> por ${esc(ctx.displayName)} (CRM Smart Dent)<br>${esc(input.title)}<br>Google Meet: <a href="${esc(meetUrl)}">${esc(meetUrl)}</a>`);
-  }
-  const { data: activity, error } = await sb.from("crm_activities").insert({
-    deal_id: deal.id, lead_id: await canonicalLeadId(deal.lead_id), kind: "reuniao", title: input.title,
-    due_at: start.toISOString(), meeting_url: meetUrl, assigned_team_member_id: ctx.tm?.id ?? null, assigned_name: ctx.tm?.nome_completo ?? null,
-    created_by: ctx.userId, created_by_name: ctx.displayName, piperun_activity_id: piperunActivityId,
-  }).select("*").single();
-  if (error) throw new HttpError("Não foi possível salvar a reunião.", 500);
-  // Uma linha por reunião na timeline: é também o estado que a análise pós-reunião acompanha (data do evento = início da reunião).
-  const leadId = await canonicalLeadId(deal.lead_id);
-  if (leadId) {
-    const { error: tlErr } = await sb.from("lead_activity_log").insert({
-      lead_id: leadId, event_type: "reuniao_agendada", event_timestamp: start.toISOString(),
-      entity_type: "deal", entity_id: String(deal.piperun_deal_id ?? deal.id), entity_name: input.title,
-      source_channel: "crm_nativo", dedupe_hash: `meet:crm:${activity.id}`,
-      event_data: {
-        status: meet ? "created" : "no_meet", title: input.title, start_at: start.toISOString(), meeting_url: meetUrl, meet_url: meetUrl,
-        calendar_event_id: meet?.eventId ?? null, calendar_title: calendarTitle, scheduled_start: start.toISOString(), scheduled_end: end.toISOString(),
-        deal_id: piperunDealId(deal), crm_deal_uuid: deal.id, crm_activity_id: activity.id,
-        seller_name: ctx.tm?.nome_completo ?? ctx.displayName, seller_team_member_id: ctx.tm?.id ?? null, by: ctx.displayName, fonte: "crm-actions",
-      },
+  // Mesma criação usada pelo agendamento do agente SDR (_shared/crm-meeting.ts).
+  let out;
+  try {
+    out = await scheduleCrmMeeting(sb, MEETING_ENV, {
+      deal, title: input.title, start: new Date(input.start_at), durationMin: input.duration_min ?? 45,
+      seller: ctx.tm ? { id: ctx.tm.id, nome_completo: ctx.tm.nome_completo, email: ctx.tm.email } : null,
+      byName: ctx.displayName, createdBy: ctx.userId, fonte: "crm-actions", description: `Reunião agendada no CRM Smart Dent por ${ctx.displayName}.`,
     });
-    if (tlErr) console.warn("[crm-actions] timeline reuniao_agendada", tlErr.message);
-    // Briefing pré-reunião: gerado em seguida, sem segurar o agendamento.
-    const ping = fetch(`${SUPABASE_URL}/functions/v1/crm-meeting-briefing`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.text()).catch(() => {});
-    // deno-lint-ignore no-explicit-any
-    (globalThis as any).EdgeRuntime?.waitUntil?.(ping);
-  }
-  return { ok: true, activity, meeting_url: meetUrl };
+  } catch (e) { console.error("[crm-actions] reunião", e); throw new HttpError("Não foi possível salvar a reunião.", 500); }
+  return { ok: true, activity: out.activity, meeting_url: out.meetUrl };
 }
 
 /** Funis ativos com suas etapas, para a troca de funil na janela do negócio. */
@@ -1370,9 +1325,90 @@ function aiFail(e: unknown): never {
   console.error("[crm-actions] IA", e);
   throw new HttpError("A IA não respondeu. Tente novamente.", 502);
 }
+type SimState = z.infer<typeof SchedSimIn>;
+type TraceStep = { label: string; detail: string; ok: boolean };
+const SIM_SELLER_COLS = "id, nome_completo, email, whatsapp_number, piperun_owner_id";
+/** Vendedores ativos para o agendamento simulado (no atendimento real o vendedor vem da distribuição do CRM). */
+async function actionAgentSimSellers(ctx: Ctx) {
+  requireAdmin(ctx, AGENT_ADMIN);
+  const { data } = await sb.from("team_members").select("id, nome_completo").eq("ativo", true).eq("role", "vendedor").order("nome_completo");
+  return { sellers: (data ?? []).map((t) => ({ id: t.id, name: t.nome_completo })), rules_version: SCHED_RULES_VERSION };
+}
+/**
+ * Agendamento no chat de teste: mesmas regras e a agenda real do vendedor escolhido (só leitura), mas nada é criado, enviado
+ * ou gravado; a oferta fica no estado da tela. O horário "agora" pode ser simulado para homologar as regras.
+ */
+async function simulateScheduling(a: AgentConfig, hit: SchedMark, sim: SimState, lastUser: string): Promise<{ segments: string[]; sim: SimState; trace: TraceStep[] }> {
+  const trace: TraceStep[] = [], segments: string[] = [];
+  const now = sim.now ? new Date(sim.now) : new Date();
+  const opt = (o: SchedOption) => { const l = slotLabel(o.start); return `Opção ${o.n}: ${l.day}, às ${l.time} (${o.rule})`; };
+  const keys = { lovable: LOVABLE_API_KEY, calendar: GOOGLE_CALENDAR_API_KEY };
+  const sellerOf = async (id?: string | null): Promise<SchedSeller | null> => {
+    let q = sb.from("team_members").select(SIM_SELLER_COLS).eq("ativo", true);
+    q = id ? q.eq("id", id) : q.eq("role", "vendedor").order("nome_completo");
+    return (await q.limit(1).maybeSingle()).data as SchedSeller | null;
+  };
+  const groupStep = async (product: string | null) => {
+    const group = await loadProductGroup(sb, product).catch(() => null);
+    trace.push({ label: "Grupo do produto", detail: group ? `${group.product}: ${group.link} (formulário ${group.form})` : `Nenhum grupo cadastrado no formulário oficial${product ? ` de "${product}"` : ""}; nada seria enviado.`, ok: !!group });
+    if (group) segments.push(`Entre também no nosso grupo de ${group.product}: ${group.link}`);
+  };
+  const sellerLink = (seller: SchedSeller, product: string | null) => {
+    const phone = String(seller.whatsapp_number ?? "").replace(/\D/g, "");
+    trace.push({ label: "Contato do vendedor", detail: phone ? `Link direto de ${seller.nome_completo} (mesmo mecanismo do Simulador de WhatsApp).` : `${seller.nome_completo} está sem WhatsApp cadastrado; o link não seria enviado.`, ok: !!phone });
+    if (phone) segments.push(`Fale direto com ${seller.nome_completo.split(" ")[0]} por aqui: https://wa.me/${phone}?text=${encodeURIComponent(`Olá ${seller.nome_completo.split(" ")[0]}, quero saber mais sobre ${product || "os produtos da Smart Dent"}.`)}`);
+  };
+  trace.push({ label: "Modo", detail: `Simulação · regras ${SCHED_RULES_VERSION} · agora = ${slotLabel(now.toISOString()).day} ${slotLabel(now.toISOString()).time}${sim.now ? " (horário simulado)" : ""}. Nada é criado, enviado ou gravado.`, ok: true });
+
+  if (hit.kind === "offer") {
+    const seller = await sellerOf(sim.seller_id);
+    if (!seller) { trace.push({ label: "Vendedor identificado", detail: "Nenhum vendedor ativo encontrado.", ok: false }); return { segments, sim, trace }; }
+    trace.push({ label: "Vendedor identificado", detail: `${seller.nome_completo} — escolhido no teste. No atendimento real o vendedor é o designado pelo CRM (Regra de Ouro) depois do cadastro do lead.`, ok: true });
+    const { from, to } = searchWindow(now);
+    const [{ busy, sources }, recent] = await Promise.all([loadSellerBusy(sb, seller, from, to, keys), recentOffered(sb, seller.id)]);
+    trace.push({ label: "Consulta da agenda", detail: `Agenda real (só leitura): ${sources.crm} reunião(ões) no CRM, ${sources.timeline} na timeline, ${sources.calendar == null ? "agenda Google indisponível" : `${sources.calendar} evento(s) na agenda Google`}, ${sources.holds} reserva(s) de outras conversas.`, ok: sources.calendar != null });
+    const { options, trace: t } = buildOptions({ now, busy, blockedDates: a.settings.scheduling?.blocked_dates ?? [], exclude: (sim.offer?.options ?? []).map((o) => o.start), recent, preference: hit.preference, seed: "teste" });
+    trace.push({ label: "Regras aplicadas", detail: `Opção 1: ${t.rule_option1}; ${t.days_scanned} dia(s) e ${t.free_slots_considered} horário(s) avaliados${hit.preference ? `; preferência: ${hit.preference}` : ""}.${t.notes.length ? " " + t.notes.join(" ") : ""}`, ok: true });
+    trace.push({ label: "Três opções selecionadas", detail: options.length ? options.map(opt).join(" · ") : "Nenhum horário livre.", ok: options.length > 0 });
+    if (!options.length) {
+      segments.push(directHandoffMessage(seller.nome_completo)); sellerLink(seller, hit.product); await groupStep(hit.product);
+      return { segments, sim: { ...sim, offer: null }, trace };
+    }
+    trace.push({ label: "Oferta persistida", detail: "Simulado: no atendimento real a oferta fica gravada com lead, negócio, vendedor, produto, conversa, validade de 48 h e versão das regras.", ok: true });
+    segments.push(offerMessage(seller.nome_completo, options));
+    return { segments, sim: { ...sim, offer: { seller_id: seller.id, seller_name: seller.nome_completo, product: hit.product, options } }, trace };
+  }
+  const offer = sim.offer ?? null;
+  const seller = offer ? await sellerOf(offer.seller_id) : await sellerOf(sim.seller_id);
+  if (hit.kind === "decline") {
+    trace.push({ label: "Escolha interpretada", detail: `Sem agendamento: ${hit.reason || "contato não quis agendar"}.`, ok: true });
+    if (seller) { segments.push(directHandoffMessage(seller.nome_completo)); sellerLink(seller, offer?.product ?? null); }
+    await groupStep(offer?.product ?? null);
+    trace.push({ label: "Registro simulado no CRM", detail: "O motivo e os horários oferecidos iriam para a timeline do lead e para uma nota no negócio; a automação pararia nesta conversa.", ok: true });
+    return { segments, sim: { ...sim, offer: null }, trace };
+  }
+  const option = offer?.options.find((o) => o.n === hit.n);
+  if (!offer || !option || !seller) {
+    trace.push({ label: "Escolha interpretada", detail: `Opção ${hit.n}, mas não há oferta ativa nesta conversa de teste.`, ok: false });
+    return { segments, sim, trace };
+  }
+  trace.push({ label: "Escolha interpretada", detail: `"${lastUser.slice(0, 120)}" → ${opt(option)}. O horário veio da oferta guardada, sem novo cálculo.`, ok: true });
+  const s = new Date(option.start), e = new Date(option.end);
+  const { busy } = await loadSellerBusy(sb, seller, new Date(s.getTime() - 4 * 3600_000), new Date(e.getTime() + 4 * 3600_000), keys);
+  const free = !busy.some((b) => new Date(b.start) < e && new Date(b.end) > s);
+  trace.push({ label: "Nova consulta da disponibilidade", detail: free ? "Horário continua livre na agenda real." : "Horário foi ocupado depois da oferta: o agente ofereceria novas opções.", ok: free });
+  if (!free) return { segments: ["Esse horário acabou de ser ocupado na agenda. Peça uma nova consulta para ver outras opções."], sim: { ...sim, offer: null }, trace };
+  trace.push({ label: "Resultado simulado do agendamento", detail: `Reunião de 30 min com ${seller.nome_completo} em ${slotLabel(option.start).day}, às ${slotLabel(option.start).time}. No atendimento real: Google Meet na agenda oficial, atividade no PipeRun e no negócio, com trava contra duplicidade.`, ok: true });
+  trace.push({ label: "Registro simulado no CRM", detail: "Reunião na aba Agendamentos do negócio, linha \"reunião agendada\" na timeline, briefing pré-reunião e nota com o resumo da qualificação.", ok: true });
+  trace.push({ label: "Resultado da notificação", detail: seller.email ? `Convite da agenda seria enviado para ${seller.email} e a atividade apareceria no PipeRun do vendedor.` : `${seller.nome_completo} está sem e-mail cadastrado: receberia só a atividade no PipeRun.`, ok: !!seller.email });
+  segments.push(confirmationMessage({ leadName: TEST_VARS.leadName, sellerName: seller.nome_completo, start: option.start, meetUrl: "https://meet.google.com/link-de-teste" }));
+  sellerLink(seller, offer.product); await groupStep(offer.product);
+  return { segments, sim: { ...sim, offer: null }, trace };
+}
+
 async function actionAgentTest(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
-  const { agent, messages } = parse(AgentChatIn, raw);
+  const { agent, messages, sim } = parse(AgentChatIn, raw);
   const a = agent as AgentConfig;
   // SDR Adaptativo no teste: só leitura (produto, formulário oficial e base técnica), sem lead e sem gravar nada.
   let adaptive = "";
@@ -1380,10 +1416,13 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
     try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null })); }
     catch (e) { console.error("[crm-actions] sdr adaptativo (teste)", e); }
   }
+  const schedOn = !!a.settings.scheduling?.enabled;
+  const state: SimState = sim ?? {};
+  const sched = schedOn ? "\n\n" + schedulingBlock(state.offer ? { seller_name: state.offer.seller_name, options: state.offer.options, expires_at: "" } : null) : "";
   try {
     const stream = await streamResponse({
       model: AGENT_MODEL, reasoning: { effort: "low" },
-      instructions: agentSystemPrompt(a, TEST_VARS, false) + adaptive,
+      instructions: agentSystemPrompt(a, TEST_VARS, false) + adaptive + sched,
       input: messages.slice(-a.settings.history_max).map((m) => ({ role: m.role, content: m.content })),
     });
     let text = "";
@@ -1391,13 +1430,19 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
       if (event.type === "response.output_text.delta") text += event.delta;
       else if (event.type === "response.refusal.delta") throw new HttpError("A IA recusou responder a esta mensagem.", 422);
     }
+    const schedMark = schedOn ? parseSchedMarker(text) : { text, hit: null };
     // No teste nada é criado nem enviado: a marca do fluxo vira um aviso do que o sistema faria.
-    const marked = parseTeamMarker(text);
+    const marked = parseTeamMarker(schedMark.text);
     const segments = segmentReply(marked.text, a.settings.segment_limit, a.settings.segment_min);
+    if (schedMark.hit) {
+      const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+      const out = await simulateScheduling(a, schedMark.hit, state, lastUser);
+      return { segments: [...segments, ...out.segments], sim: out.sim, trace: out.trace };
+    }
     if (marked.hit?.kind === "team") segments.push("[Teste] Aqui o sistema criaria o lead no CRM e enviaria o contato do vendedor" + (marked.hit.group ? " e o link do grupo." : "."));
     else if (marked.hit) segments.push("[Teste] Aqui a conversa passaria para uma pessoa da equipe.");
     if (!segments.length) throw new HttpError("A IA não devolveu resposta.", 502);
-    return { segments };
+    return { segments, ...(schedOn ? { sim: state } : {}) };
   } catch (e) { aiFail(e); }
 }
 const clampN = (v: unknown, min: number, max: number, int = true) => { const n = Number(v); if (!Number.isFinite(n)) return min; const c = Math.min(max, Math.max(min, n)); return int ? Math.round(c) : Math.round(c * 100) / 100; };
@@ -1437,7 +1482,7 @@ async function actionAgentBuilder(ctx: Ctx, raw: unknown) {
       if (typeof v === "string" && v.trim() && v.trim() !== String((cur as Record<string, unknown>)[k] ?? "").trim()) changes[k] = previews[k] = v.trim().slice(0, BUILDER_TEXT_LIMITS[k]);
     }
     if (out.settings) {
-      const { playbooks: _p, resources: _r, adaptive: _a, ...base } = cur.settings;
+      const { playbooks: _p, resources: _r, adaptive: _a, scheduling: _s, ...base } = cur.settings;
       const v = AgentSettingsBase.safeParse({
         temperature: clampN(out.settings.temperature, 0, 1, false), debounce_seconds: clampN(out.settings.debounce_seconds, 0, 45), wait_cadence: !!out.settings.wait_cadence,
         segment_limit: clampN(out.settings.segment_limit, 50, 2000), segment_min: clampN(out.settings.segment_min, 0, 500), history_max: clampN(out.settings.history_max, 1, 200),
@@ -1546,7 +1591,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
-  agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_builder: actionAgentBuilder,  ...revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline }),
+  agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_sim_sellers: (ctx) => actionAgentSimSellers(ctx), agent_builder: actionAgentBuilder,  ...revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline }),
 };
 
 Deno.serve(async (req) => {

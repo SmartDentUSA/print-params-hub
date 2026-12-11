@@ -44,10 +44,7 @@ export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
 };
 
 /** Instante → "YYYY-MM-DD HH:mm:ss" no horário de São Paulo (formato aceito pelo PipeRun). */
-export function piperunLocalDateTime(iso: string | Date): string {
-  const d = new Date(iso);
-  return new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 19).replace("T", " ");
-}
+export { meetingCalendarTitle, piperunLocalDateTime } from "../_shared/crm-meeting.ts";
 
 export function safeFileName(name: string): string {
   const base = String(name ?? "arquivo").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
@@ -206,8 +203,3 @@ export function splitSellers(rows: SellerRow[], activeNames: string[]) {
   return { active: kept, inactive };
 }
 
-/** Título do evento na agenda: único por reunião, para as anotações do Google serem atribuídas à reunião certa. */
-export function meetingCalendarTitle(title: string, dealTitle: string | null | undefined, uniqueId: string): string {
-  const code = uniqueId.replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase();
-  return [title.trim(), (dealTitle ?? "").trim(), `CRM ${code}`].filter(Boolean).join(" · ").slice(0, 300);
-}

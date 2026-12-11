@@ -4930,6 +4930,93 @@ export type Database = {
           },
         ]
       }
+      crm_agent_meeting_offers: {
+        Row: {
+          agent_id: string | null
+          booked_start: string | null
+          calendar_event_id: string | null
+          consulted_at: string
+          conversation_id: string | null
+          created_at: string
+          crm_activity_id: string | null
+          cycle: number | null
+          deal_id: string | null
+          expires_at: string
+          id: string
+          lead_id: string | null
+          meeting_url: string | null
+          options: NonNullable<Json>
+          product: string | null
+          result: string | null
+          result_detail: Json | null
+          rules_version: string
+          selected_option: number | null
+          seller_name: string | null
+          seller_team_member_id: string | null
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          booked_start?: string | null
+          calendar_event_id?: string | null
+          consulted_at?: string
+          conversation_id?: string | null
+          created_at?: string
+          crm_activity_id?: string | null
+          cycle?: number | null
+          deal_id?: string | null
+          expires_at: string
+          id?: string
+          lead_id?: string | null
+          meeting_url?: string | null
+          options?: NonNullable<Json>
+          product?: string | null
+          result?: string | null
+          result_detail?: Json | null
+          rules_version: string
+          selected_option?: number | null
+          seller_name?: string | null
+          seller_team_member_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          booked_start?: string | null
+          calendar_event_id?: string | null
+          consulted_at?: string
+          conversation_id?: string | null
+          created_at?: string
+          crm_activity_id?: string | null
+          cycle?: number | null
+          deal_id?: string | null
+          expires_at?: string
+          id?: string
+          lead_id?: string | null
+          meeting_url?: string | null
+          options?: NonNullable<Json>
+          product?: string | null
+          result?: string | null
+          result_detail?: Json | null
+          rules_version?: string
+          selected_option?: number | null
+          seller_name?: string | null
+          seller_team_member_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_agent_meeting_offers_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "crm_agent_conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_agent_messages: {
         Row: {
           content: string

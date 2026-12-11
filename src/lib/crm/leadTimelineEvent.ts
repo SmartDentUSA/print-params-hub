@@ -86,6 +86,9 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
     case "whatsapp_imagem": return out(`🖼️ Imagem ${d.direction === "outbound" ? "enviada" : "recebida"} pelo WhatsApp`, text(d.transcricao), ["WhatsApp"], { "Descrição": text(d.transcricao) });
     case "whatsapp_media_transcribed": return out(d.media_type === "image" ? "🖼️ Imagem lida pelo agente" : "🎧 Áudio transcrito pelo agente", preview, ["WhatsApp", "Agente"], { "Transcrição": preview, Agente: text(d.agent, 120) });
     case "whatsapp_agent_reply": return out("🤖 Resposta do agente no WhatsApp", preview, ["WhatsApp", "Agente"], { Mensagem: preview, Agente: text(d.agent, 120) });
+    case "sdr_meeting_offered": return out("🗓️ Agente ofereceu horários de demonstração", list(d.options), ["Agente", "Reunião"], { Horários: list(d.options), Produto: text(d.product, 200), Origem: text(d.origin, 200) });
+    case "sdr_meeting_booked": return out("✅ Demonstração agendada pelo agente", text(d.chosen, 200), ["Agente", "Reunião"], { "Horário escolhido": text(d.chosen, 200), "Horários oferecidos": list(d.options), Produto: text(d.product, 200), "Google Meet": text(d.meeting_url, 300), Origem: text(d.origin, 200), Pendências: list(d.problems) });
+    case "sdr_meeting_not_scheduled": return out("↪️ Agente encaminhou ao vendedor sem reunião", text(d.reason, 200), ["Agente"], { Motivo: text(d.reason, 300), "Horários oferecidos": list(d.options), Produto: text(d.product, 200), Origem: text(d.origin, 200), "Grupo enviado": text(d.group_link, 300) });
     case "whatsapp_message_received": return out("💬 Mensagem recebida no WhatsApp", preview, ["WhatsApp"], { Mensagem: preview });
     default: return null;
   }

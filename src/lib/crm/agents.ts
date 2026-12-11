@@ -45,7 +45,7 @@ export type AgentDraft = {
   instance_ids: string[];
   /** Origem CRM: identifica no CRM os leads qualificados por este agente. */
   conversion_origin: string;
-  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources; adaptive?: { enabled: boolean } };
+  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources; adaptive?: { enabled: boolean }; scheduling?: { enabled: boolean; blocked_dates: string[] } };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: AgentFollowupStep[] };
 };
@@ -148,4 +148,13 @@ export function formatDuration(seconds: number | null | undefined): string {
 export function aiResolvedShare(t: Partial<Record<AgentEventKind, number>>): number | null {
   const ai = Number(t.resolved_ai ?? 0), total = ai + Number(t.resolved_human ?? 0);
   return total ? (ai / total) * 100 : null;
+}
+
+/** Agendamento simulado no chat de teste: estado guardado só na tela. */
+export type SchedSimOption = { n: number; start: string; end: string; rule: string };
+export type SchedSim = { seller_id?: string | null; now?: string | null; offer?: { seller_id: string; seller_name: string; product: string | null; options: SchedSimOption[] } | null };
+export type SchedTraceStep = { label: string; detail: string; ok: boolean };
+/** Data bloqueada válida e ainda não listada (AAAA-MM-DD), em ordem. */
+export function addBlockedDate(list: string[], date: string): string[] {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !list.includes(date) ? [...list, date].sort() : list;
 }

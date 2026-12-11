@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { Bot, Check, CornerDownLeft, Loader2, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Bot, CalendarClock, Check, CircleAlert, CircleCheck, CornerDownLeft, Loader2, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { crmCall } from "@/lib/crm/api";
-import { BUILDER_FIELD_LABELS, BUILDER_QUOTA, type AgentDraft, type BuilderChanges, type BuilderField, type BuilderPreviews } from "@/lib/crm/agents";
+import { BUILDER_FIELD_LABELS, BUILDER_QUOTA, type AgentDraft, type BuilderChanges, type BuilderField, type BuilderPreviews, type SchedSim, type SchedTraceStep } from "@/lib/crm/agents";
 
 export type ChatMsg = { role: "user" | "assistant"; content: string };
 
@@ -38,15 +40,58 @@ function Composer({ placeholder, disabled, busy, onSend, label }: { placeholder:
   );
 }
 
-/** Chat de teste: conversa com o rascunho da tela (mesmo sem salvar). Não dispara ferramentas nem envia nada a leads. */
+/** Painel do agendamento simulado: vendedor e horário do teste, e o que cada ferramenta fez na última execução. */
+function SchedulingPanel({ sim, setSim, trace, busy }: { sim: SchedSim; setSim: (s: SchedSim) => void; trace: SchedTraceStep[] | null; busy: boolean }) {
+  const sellers = useQuery({ queryKey: ["crm-agent-sim-sellers"], queryFn: () => crmCall<{ sellers: { id: string; name: string }[]; rules_version: string }>("agent_sim_sellers", {}), staleTime: 5 * 60_000 });
+  const local = sim.now ? new Date(new Date(sim.now).getTime() - new Date(sim.now).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "";
+  return (
+    <details open className="border-b bg-muted/30 text-xs" aria-label="Execução das ferramentas">
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 font-medium"><CalendarClock className="h-3.5 w-3.5" /> Execução das ferramentas de agendamento <span className="ml-auto rounded-full border px-2 py-0.5 text-[10px] font-normal text-muted-foreground">Simulação: nada é criado nem enviado</span></summary>
+      <div className="space-y-2 px-3 pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={sim.seller_id ?? "auto"} disabled={busy} onValueChange={(v) => setSim({ ...sim, seller_id: v === "auto" ? null : v, offer: null })}>
+            <SelectTrigger aria-label="Vendedor do teste" className="h-8 w-52 text-xs"><SelectValue placeholder="Vendedor do teste" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">Primeiro vendedor ativo</SelectItem>
+              {(sellers.data?.sellers ?? []).map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Input type="datetime-local" aria-label="Horário simulado da conversa" value={local} disabled={busy} className="h-8 w-52 text-xs"
+            onChange={(e) => setSim({ ...sim, now: e.target.value ? new Date(e.target.value).toISOString() : null, offer: null })} />
+          <span className="text-muted-foreground">{sim.now ? "Horário simulado" : "Horário atual"}{sellers.data ? ` · regras ${sellers.data.rules_version}` : ""}</span>
+        </div>
+        {trace?.length ? (
+          <ol aria-label="Passos executados" className="space-y-1">
+            {trace.map((t, i) => (
+              <li key={i} className="flex gap-2 rounded border bg-background px-2 py-1.5">
+                {t.ok ? <CircleCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />}
+                <span><span className="font-medium">{t.label}:</span> {t.detail}</span>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="text-muted-foreground">Peça uma demonstração na conversa para ver a consulta da agenda, as regras aplicadas e as três opções. A agenda consultada é a real do vendedor, só para leitura.</p>}
+      </div>
+    </details>
+  );
+}
+
+/** Chat de teste: conversa com o rascunho da tela (mesmo sem salvar). Não cria reuniões nem envia nada a leads. */
 export function AgentTestChat({ draft, onClose, bare }: { draft: AgentDraft; onClose?: () => void; bare?: boolean }) {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [sim, setSim] = useState<SchedSim>({});
+  const [trace, setTrace] = useState<SchedTraceStep[] | null>(null);
+  const scheduling = !!draft.settings.scheduling?.enabled;
   const ask = useMutation({
-    mutationFn: (history: ChatMsg[]) => crmCall<{ segments: string[] }>("agent_test", { agent: draft, messages: history.slice(-40) }),
-    onSuccess: (out) => setMessages((m) => [...m, { role: "assistant", content: out.segments.join("\n\n") }]),
+    mutationFn: (history: ChatMsg[]) => crmCall<{ segments: string[]; sim?: SchedSim; trace?: SchedTraceStep[] }>("agent_test", { agent: draft, messages: history.slice(-40), ...(scheduling ? { sim } : {}) }),
+    onSuccess: (out) => {
+      setMessages((m) => [...m, { role: "assistant", content: out.segments.join("\n\n") }]);
+      if (out.sim) setSim(out.sim);
+      if (out.trace) setTrace(out.trace);
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const send = (text: string) => { const next = [...messages, { role: "user" as const, content: text }]; setMessages(next); ask.mutate(next); };
+  const reset = () => { setMessages([]); setTrace(null); setSim((s) => ({ ...s, offer: null })); };
   const initials = (draft.assistant_name || draft.name || "AG").slice(0, 2).toUpperCase();
   return (
     <section aria-label="Teste seu Agente" className={cn("flex min-h-0 flex-1 flex-col", !bare && "rounded-xl border bg-card")}>
@@ -56,9 +101,10 @@ export function AgentTestChat({ draft, onClose, bare }: { draft: AgentDraft; onC
           <h3 className="text-sm font-semibold">Teste seu Agente</h3>
           <p className="truncate text-xs text-muted-foreground">Converse para validar as respostas. Nada é enviado a leads.</p>
         </div>
-        <Button size="icon" variant="ghost" aria-label="Reiniciar conversa de teste" disabled={!messages.length || ask.isPending} onClick={() => setMessages([])}><RotateCcw className="h-4 w-4" /></Button>
+        <Button size="icon" variant="ghost" aria-label="Reiniciar conversa de teste" disabled={!messages.length || ask.isPending} onClick={reset}><RotateCcw className="h-4 w-4" /></Button>
         {onClose && <Button size="icon" variant="ghost" aria-label="Fechar teste" onClick={onClose}><X className="h-4 w-4" /></Button>}
       </header>
+      {scheduling && <SchedulingPanel sim={sim} setSim={setSim} trace={trace} busy={ask.isPending} />}
       <Bubbles messages={messages} busy={ask.isPending} empty={<><div className="rounded-xl bg-muted p-3"><Bot className="h-5 w-5" /></div>Envie uma mensagem para começar</>} />
       <Composer label="Mensagem de teste" placeholder="Digite uma mensagem..." busy={ask.isPending} onSend={send} />
     </section>

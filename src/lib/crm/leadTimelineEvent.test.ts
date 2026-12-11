@@ -35,3 +35,11 @@ describe("linha do tempo do lead — eventos do CRM", () => {
     assert.match(crmTimelineEntry({ event_type: "crm_proposal_refused", source_channel: "crm_nativo", event_data: { number: "SD-000010" } })!.title, /recusou/);
   });
 });
+
+test("agendamento pelo agente aparece na linha do tempo com horários, escolha e motivo", () => {
+  const offered = crmTimelineEntry({ event_type: "sdr_meeting_offered", source_channel: "crm_agente", event_data: { options: ["Opção 1: sexta-feira, 11/12, às 13h00", "Opção 2: sexta-feira, 11/12, às 17h00"], product: "Scanner" } })!;
+  assert.match(offered.title, /ofereceu horários/);
+  assert.match(offered.detail["Horários"], /13h00 · Opção 2/);
+  assert.equal(crmTimelineEntry({ event_type: "sdr_meeting_booked", source_channel: "crm_agente", event_data: { chosen: "Opção 2: sexta-feira, 11/12, às 17h00" } })!.detail["Horário escolhido"], "Opção 2: sexta-feira, 11/12, às 17h00");
+  assert.equal(crmTimelineEntry({ event_type: "sdr_meeting_not_scheduled", source_channel: "crm_agente", event_data: { reason: "Prefere falar depois" } })!.detail.Motivo, "Prefere falar depois");
+});

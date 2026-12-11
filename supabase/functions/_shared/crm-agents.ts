@@ -32,7 +32,9 @@ export type AgentConfig = {
   conversion_origin?: string | null;
   settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources;
     /** SDR Adaptativo: identifica o produto, lê o formulário oficial e o histórico do lead antes de cada resposta. */
-    adaptive?: { enabled: boolean } };
+    adaptive?: { enabled: boolean };
+    /** Agendamento de demonstrações: o agente oferece horários reais do vendedor e cria a reunião no CRM. Datas bloqueadas = recessos e pontos facultativos (AAAA-MM-DD). */
+    scheduling?: { enabled: boolean; blocked_dates: string[] } };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string }[] };
 };

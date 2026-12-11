@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Clock, Copy, Eye, Globe, Hash, Loader2, Plus, Repeat, Scissors, Smartphone, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarClock, Clock, Copy, Eye, Globe, Hash, Loader2, Plus, Repeat, Scissors, Smartphone, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { crmCall } from "@/lib/crm/api";
-import { AGENT_TOOL_HELP, AGENT_TOOL_KEYS, WEEK_DAY_LABELS, copyMonday, toggleInstance, type AgentDraft, type AgentSchedule, type AgentTool, type AgentToolKey, type CrmAgentList } from "@/lib/crm/agents";
+import { AGENT_TOOL_HELP, AGENT_TOOL_KEYS, WEEK_DAY_LABELS, copyMonday, toggleInstance, addBlockedDate, type AgentDraft, type AgentSchedule, type AgentTool, type AgentToolKey, type CrmAgentList } from "@/lib/crm/agents";
 
 export type TabProps = { draft: AgentDraft; set: (patch: Partial<AgentDraft>) => void; meta: CrmAgentList };
 
@@ -157,6 +157,31 @@ export function InstancesCard({ draft, set, meta }: Pick<TabProps, "set" | "meta
   );
 }
 
+/** Dias sem atendimento além dos fins de semana e feriados nacionais (recessos, pontos facultativos). */
+function BlockedDates({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [date, setDate] = useState("");
+  const br = (d: string) => d.split("-").reverse().join("/");
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">Fins de semana e feriados nacionais já ficam de fora. Inclua aqui recessos, Carnaval, Corpus Christi e outros dias sem atendimento. Férias ou folga de um vendedor: crie um evento de dia inteiro na agenda oficial com ele como convidado.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input type="date" aria-label="Dia sem atendimento" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 w-44 text-xs" />
+        <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!date || value.includes(date)} onClick={() => { onChange(addBlockedDate(value, date)); setDate(""); }}><Plus className="h-3.5 w-3.5" /> Adicionar dia</Button>
+      </div>
+      {value.length > 0 && (
+        <ul aria-label="Dias sem atendimento" className="flex flex-wrap gap-1.5">
+          {value.map((d) => (
+            <li key={d} className="flex items-center gap-1 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs">
+              {br(d)}
+              <button type="button" aria-label={`Remover ${br(d)}`} className="rounded-full p-0.5 hover:bg-muted" onClick={() => onChange(value.filter((x) => x !== d))}><X className="h-3 w-3" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function SettingsTab({ draft, set, meta }: TabProps) {
   const s = draft.settings;
   const upd = (patch: Partial<AgentDraft["settings"]>) => set({ settings: { ...s, ...patch } });
@@ -169,6 +194,11 @@ export function SettingsTab({ draft, set, meta }: TabProps) {
       <Card title="SDR Adaptativo" hint="Antes de cada resposta o agente identifica o produto no catálogo oficial, usa o formulário desse produto como roteiro de qualificação (sem menus), recupera o histórico do contato e consulta apenas o conhecimento validado. Nesta fase só lê dados: ainda não atualiza o cadastro nem a base de conhecimento." icon={Sparkles}
         action={<Switch aria-label="Ativar SDR Adaptativo" checked={!!s.adaptive?.enabled} onCheckedChange={(enabled) => upd({ adaptive: { enabled } })} />}>
         <p className="text-xs text-muted-foreground">{s.adaptive?.enabled ? "Ligado. Use o chat de teste para conferir antes de ativar o agente em um WhatsApp." : "Desligado. O agente responde só com as instruções e os fluxos configurados."}</p>
+      </Card>
+      <Card title="Agendamento de demonstrações" hint="O agente oferece três horários reais da agenda do vendedor designado pelo CRM (segunda a sexta, 08h30 às 17h30, 30 minutos), guarda a oferta, e quando o contato escolhe cria a reunião no negócio com Google Meet, igual ao agendamento manual. Sem horário aceito, envia o contato direto do vendedor e o grupo do produto. Não precisa de fluxo: as instruções do agente acionam a ferramenta." icon={CalendarClock}
+        action={<Switch aria-label="Ativar agendamento de demonstrações" checked={!!s.scheduling?.enabled} onCheckedChange={(enabled) => upd({ scheduling: { enabled, blocked_dates: s.scheduling?.blocked_dates ?? [] } })} />}>
+        {s.scheduling?.enabled ? <BlockedDates value={s.scheduling.blocked_dates ?? []} onChange={(blocked_dates) => upd({ scheduling: { enabled: true, blocked_dates } })} />
+          : <p className="text-xs text-muted-foreground">Desligado. O agente não oferece horários nem cria reuniões.</p>}
       </Card>
       <Card title="Comportamento do modelo" hint="Ajusta como o agente formula respostas." icon={Sparkles}>
         <div className="divide-y">

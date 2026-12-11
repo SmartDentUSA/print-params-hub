@@ -1,0 +1,95 @@
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
+
+// 2026-12-10 é quinta-feira; 11 sexta; 12-13 fim de semana; 14 segunda.
+const at = (day: string, hm: string) => new Date(`${day}T${hm}:00-03:00`);
+const hm = (iso: string) => { const l = slotLabel(iso); return `${l.day} ${l.time}`; };
+const run = (day: string, time: string, busy: Busy[] = [], extra = {}) => buildOptions({ now: at(day, time), busy, seed: "t", ...extra }).options.map((o) => hm(o.start));
+const block = (day: string, from: string, to: string): Busy => ({ start: at(day, from).toISOString(), end: at(day, to).toISOString() });
+
+Deno.test("09h00: primeira às 13h00 e segunda às 17h00", () => {
+  const o = run("2026-12-10", "09:00");
+  assertEquals(o[0], "quinta-feira, 10/12 13h00");
+  assertEquals(o[1], "quinta-feira, 10/12 17h00");
+  assert(o[2].startsWith("sexta-feira, 11/12"));
+});
+Deno.test("antes das 08h e até 11h00 priorizam 13h00; entre 11h e 13h, 13h30", () => {
+  assertEquals(run("2026-12-10", "07:10")[0], "quinta-feira, 10/12 13h00");
+  assertEquals(run("2026-12-10", "11:00")[0], "quinta-feira, 10/12 13h00");
+  assertEquals(run("2026-12-10", "11:01")[0], "quinta-feira, 10/12 13h30");
+  assertEquals(run("2026-12-10", "12:59")[0], "quinta-feira, 10/12 13h30");
+});
+Deno.test("14h00: primeira às 14h30 e segunda no próximo dia útil pela manhã", () => {
+  const o = run("2026-12-10", "14:00");
+  assertEquals(o[0], "quinta-feira, 10/12 14h30");
+  assertEquals(o[1], "sexta-feira, 11/12 08h30");
+  assert(o[2].startsWith("sexta-feira, 11/12") && o[2] !== o[1]);
+  // opção 2 já está na sexta de manhã: a terceira vai para a tarde
+  assert(Number(o[2].slice(-5, -3)) >= 12);
+});
+Deno.test("16h30: primeira às 17h00; depois das 16h30: próximo dia útil 08h30", () => {
+  assertEquals(run("2026-12-10", "16:30")[0], "quinta-feira, 10/12 17h00");
+  assertEquals(run("2026-12-10", "16:31")[0], "sexta-feira, 11/12 08h30");
+  assertEquals(run("2026-12-10", "13:10")[0], "quinta-feira, 10/12 14h00");
+});
+Deno.test("sexta após o expediente, sábado e domingo vão para segunda 08h30", () => {
+  for (const [d, t] of [["2026-12-11", "18:40"], ["2026-12-12", "10:00"], ["2026-12-13", "15:00"]]) {
+    const o = run(d, t);
+    assertEquals(o[0], "segunda-feira, 14/12 08h30");
+    assertEquals(o[1], "segunda-feira, 14/12 12h30");
+    assert(o[2].startsWith("terça-feira, 15/12"));
+  }
+});
+Deno.test("feriados nacionais e recessos informados são pulados", () => {
+  assert(nationalHolidays(2026).includes("2026-12-25") && nationalHolidays(2026).includes("2026-04-03")); // Natal e Sexta-feira Santa
+  assertEquals(run("2026-12-24", "17:00")[0], "segunda-feira, 28/12 08h30"); // 25 feriado, 26-27 fim de semana
+  assertEquals(run("2026-12-24", "17:00", [], { blockedDates: ["2026-12-28", "2026-12-29"] })[0], "quarta-feira, 30/12 08h30");
+  assertEquals(run("2026-12-25", "09:00")[0], "segunda-feira, 28/12 08h30");
+});
+Deno.test("agenda parcialmente ocupada: próxima disponibilidade, nunca horário ocupado", () => {
+  const busy = [block("2026-12-10", "13:00", "14:00"), block("2026-12-10", "16:45", "17:30")];
+  const o = run("2026-12-10", "09:00", busy);
+  assertEquals(o[0], "quinta-feira, 10/12 14h00");
+  assertEquals(o[1], "sexta-feira, 11/12 08h30"); // 18h00 passa das 17h00
+  assertEquals(new Set(o).size, 3);
+});
+Deno.test("agenda sem disponibilidade devolve só o que existe", () => {
+  const all = buildOptions({ now: at("2026-12-10", "09:00"), busy: [{ start: at("2026-12-01", "00:00").toISOString(), end: at("2027-03-01", "00:00").toISOString() }] });
+  assertEquals(all.options.length, 0);
+  // um único horário livre em todo o período
+  const one = buildOptions({ now: at("2026-12-10", "09:00"), busy: [{ start: at("2026-12-01", "00:00").toISOString(), end: at("2026-12-11", "10:00").toISOString() }, { start: at("2026-12-11", "10:30").toISOString(), end: at("2027-03-01", "00:00").toISOString() }] });
+  assertEquals(one.options.map((o) => hm(o.start)), ["sexta-feira, 11/12 10h00"]);
+  assert(offerMessage("Lucas Silva", one.options).includes("um horário disponível"));
+});
+Deno.test("oferta estável com a mesma semente; horários já recusados não voltam; preferência só mexe na opção 3", () => {
+  assertEquals(run("2026-12-10", "09:00"), run("2026-12-10", "09:00"));
+  const firstOffer = buildOptions({ now: at("2026-12-10", "09:00"), busy: [], seed: "t" }).options;
+  const again = buildOptions({ now: at("2026-12-10", "09:05"), busy: [], seed: "t", exclude: firstOffer.map((o) => o.start) }).options;
+  for (const o of again) assert(!firstOffer.some((f) => f.start === o.start));
+  const pref = run("2026-12-10", "09:00", [], { preference: "manha" });
+  assertEquals(pref[0], "quinta-feira, 10/12 13h00");
+  assert(Number(pref[2].slice(-5, -3)) < 12);
+});
+Deno.test("escolha por número e por linguagem natural", () => {
+  const o = buildOptions({ now: at("2026-12-10", "09:00"), busy: [], seed: "t" }).options;
+  assertEquals(parseChoice("Opção 2", o), 2);
+  assertEquals(parseChoice("2", o), 2);
+  assertEquals(parseChoice("pode ser a segunda", o), 2);
+  assertEquals(parseChoice("prefiro a primeira", o), 1);
+  assertEquals(parseChoice("às 17h fica bom", o), 2);
+  assertEquals(parseChoice("segunda-feira não posso", o), null);
+  assertEquals(parseChoice("nenhum serve", o), null);
+});
+Deno.test("marcas do agente e textos do roteiro", () => {
+  assertEquals(parseSchedMarker("Vou consultar a agenda. [[AGENDAR|Scanner BLZ INO200|tarde]]"), { text: "Vou consultar a agenda.", hit: { kind: "offer", product: "Scanner BLZ INO200", preference: "tarde" } });
+  assertEquals(parseSchedMarker("Perfeito! [[HORARIO|2]]").hit, { kind: "pick", n: 2 });
+  assertEquals(parseSchedMarker("Sem problema. [[SEM_HORARIO|prefere falar depois]]").hit, { kind: "decline", reason: "prefere falar depois" });
+  assertEquals(parseSchedMarker("[[AGENDAR|<produto de interesse>]]").hit, { kind: "offer", product: null, preference: null });
+  assertEquals(parseSchedMarker("Olá").hit, null);
+  const o = buildOptions({ now: at("2026-12-10", "09:00"), busy: [], seed: "t" }).options;
+  const msg = offerMessage("Lucas Silva", o);
+  assert(msg.startsWith("Encontrei três horários disponíveis na agenda de Lucas:") && msg.includes("Opção 1 — quinta-feira, 10/12, às 13h00.") && msg.endsWith("Qual desses horários funciona melhor para você?"));
+  const conf = confirmationMessage({ leadName: "Ana Souza", sellerName: "Lucas Silva", start: o[1].start, meetUrl: "https://meet.google.com/abc" });
+  assert(conf.includes("Pronto, Ana!") && conf.includes("Horário: 17h00.") && conf.includes("Link da apresentação: https://meet.google.com/abc"));
+  assert(schedulingBlock({ seller_name: "Lucas Silva", options: o, expires_at: "" }).includes("Opção 2: quinta-feira, 10/12, às 17h00"));
+});

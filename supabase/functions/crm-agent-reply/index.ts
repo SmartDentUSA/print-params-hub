@@ -13,6 +13,8 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
+import { parseSchedMarker, schedulingBlock } from "../_shared/smart-scheduling.ts";
+import { activeOffer, runScheduling } from "./scheduling.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, stopKeywordHit, withinSchedule } from "./logic.ts";
 
@@ -96,6 +98,7 @@ async function timeline(leadId: string | null, type: string, hash: string, data:
   if (error && error.code !== "23505") console.error("[crm-agent-reply] timeline", error.message);
 }
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const MEETING_ENV = { supabaseUrl: SUPABASE_URL, lovableKey: Deno.env.get("LOVABLE_API_KEY") ?? "", calendarKey: Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "", piperunKey: Deno.env.get("PIPERUN_API_KEY") ?? "" };
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 /** Formulário interno (inativo) com o nome da Origem CRM do agente: é por ele que o lead entra, como nos simuladores de WhatsApp. */
 async function ensureOriginForm(origin: string): Promise<string> {
@@ -110,7 +113,7 @@ async function ensureOriginForm(origin: string): Promise<string> {
  * Passa o contato ao time comercial pela regra dos simuladores de WhatsApp: entra pelo caminho oficial dos formulários
  * (Regra de Ouro e vendedor definido pelo CRM) e devolve o vendedor designado, quando já houver um.
  */
-async function registerTeamLead(o: { origin: string; name: string; phone: string; product: string | null; key: string }) {
+async function registerTeamLead(o: { origin: string; name: string; phone: string; product: string | null; key: string; onlyRegister?: boolean }) {
   const formId = await ensureOriginForm(o.origin);
   const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
@@ -124,6 +127,7 @@ async function registerTeamLead(o: { origin: string; name: string; phone: string
   const out = await r.json().catch(() => ({}));
   if (!r.ok || !out?.lead_id) throw new Error(`ingest_${r.status}: ${JSON.stringify(out).slice(0, 200)}`);
   const leadId = String(out.lead_id);
+  if (o.onlyRegister) return { leadId, seller: null };
   // O vendedor é definido logo depois do cadastro; espera um pouco por ele, como o simulador faz.
   for (let i = 0; i < 6; i++) {
     const { data: lead } = await sb.from("lia_attendances").select("proprietario_lead_crm, piperun_owner_id").eq("id", leadId).maybeSingle();
@@ -363,11 +367,18 @@ async function process(inboxId: string, wantDry: boolean) {
         await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${ctx.interest.original?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
       } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
     }
-    const reply = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive, history);
+    // Agendamento de demonstração (ligado por agente): o modelo só sinaliza; horários, reunião e links são do sistema.
+    const schedOn = !!agent.settings?.scheduling?.enabled;
+    let sched = "";
+    if (schedOn) sched = "\n\n" + schedulingBlock(dry ? null : await activeOffer(sb, conv!.id).catch(() => null));
+    const raw = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
+    const schedMark = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
+    const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
-    const marked = parseTeamMarker(reply);
+    const marked = schedMark.hit ? { text: parseTeamMarker(reply).text, hit: null } : parseTeamMarker(reply);
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
     if (!segments.length) { await finish(runId, dry ? "dry_run_done" : "failed", { reason: "ia_sem_resposta" }); return; }
+    if (dry && schedMark.hit) { await finish(runId, "dry_run_done", { reply: segments.join("\n---\n") + `\n---\n[agendamento: ${JSON.stringify(schedMark.hit)}]` }); return; }
     if (dry) { await finish(runId, "dry_run_done", { reply: segments.join("\n---\n") + (marked.hit ? `\n---\n[${marked.hit.kind === "team" ? "passaria ao time comercial" : "passaria para uma pessoa"}]` : "") }); return; }
 
     const sendText = async (seg: string): Promise<boolean> => {
@@ -393,6 +404,34 @@ async function process(inboxId: string, wantDry: boolean) {
     for (const url of links.ecommerce) await event({ ...base(), kind: "link_ecommerce", url });
     for (const url of links.knowledge) await event({ ...base(), kind: "link_knowledge", url });
     for (const c of agent.settings?.resources?.coupons ?? []) if (c.code && full.toUpperCase().includes(c.code.toUpperCase())) await event({ ...base(), kind: "coupon_sent", reason: c.code });
+    let schedSummary = "";
+    if (schedMark.hit) {
+      const phone = jid.endsWith("@s.whatsapp.net") ? digits(jid.split("@")[0]) : digits(realPhone(row.phone, jid));
+      try {
+        const out = await runScheduling({
+          sb, env: MEETING_ENV, agent: { id: agent.id, name: agent.name, assistant_name: agent.assistant_name, blockedDates: agent.settings?.scheduling?.blocked_dates ?? [] },
+          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, aiText,
+          register: async (product) => {
+            const first = !conv!.lead_id;
+            const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, product, key: `crmagent:${convKey()}`, onlyRegister: true });
+            conv!.lead_id = r.leadId;
+            await sb.from("crm_agent_conversations").update({ lead_id: r.leadId }).eq("id", conv!.id);
+            if (first) await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: product });
+            return { leadId: r.leadId };
+          },
+        }, schedMark.hit);
+        schedSummary = out.summary;
+        for (const ev of out.events) await event({ ...base(), kind: ev.kind, contact_name: contactName, reason: ev.reason, deal_id: ev.deal_id ?? null, member_name: ev.member_name ?? null });
+        // Reunião confirmada ou encaminhamento concluído: a automação para nesta conversa.
+        if (out.pause) await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
+      } catch (e) {
+        console.error("[crm-agent-reply] agendamento", e);
+        schedSummary = `erro: ${String((e as Error)?.message ?? e).slice(0, 200)}`;
+        await sendText("Tive um problema para consultar a agenda agora. Um especialista do nosso time comercial vai continuar com você por aqui.");
+        await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
+        await event({ ...base(), kind: "handoff", contact_name: contactName, reason: "Agendamento: falha ao consultar a agenda" });
+      }
+    }
     if (marked.hit?.kind === "human") {
       await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
       await event({ ...base(), kind: "handoff", contact_name: contactName, reason: "Fluxo: passou para uma pessoa" });
@@ -423,7 +462,7 @@ async function process(inboxId: string, wantDry: boolean) {
     await timeline(conv!.lead_id, "whatsapp_agent_reply", `crmagent:${runId}`, {
       agent: agent.name, instance: inst.instance, origin, preview_texto: full.slice(0, 2000), truncated: full.length > 2000,
     });
-    await finish(runId, "replied", { reply: segments.join("\n---\n") });
+    await finish(runId, "replied", { reply: segments.join("\n---\n"), ...(schedSummary ? { reason: `agendamento: ${schedSummary}`.slice(0, 300) } : {}) });
   } catch (e) {
     console.error("[crm-agent-reply] erro", e);
     await finish(runId, "failed", { reason: String((e as Error)?.message ?? e).slice(0, 300) });
