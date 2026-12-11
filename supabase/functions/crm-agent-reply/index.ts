@@ -267,14 +267,9 @@ async function process(inboxId: string, wantDry: boolean) {
       if ((sent ?? []).some((m) => automatedOutbound(m.raw_payload, "broadcast"))) { await finish(runId, "skipped", { reason: "resposta_de_campanha" }); return; }
     }
     const origin = agent.conversion_origin?.trim() || null;
-    // Mensagens da captura e o convite de teste não são um vendedor assumindo o SDR.
+    // No celular de teste autorizado, o que sai do número oficial são as automações já existentes (captura, agente de produto, convite de teste): nunca contam como pessoa assumindo o SDR.
     if (official && row.direction === "outbound" && authorizedSdrTest(agent.id, row.phone)) {
-      const { data: capture } = await sb.from("field_capture_sessions").select("id")
-        .eq("conversation_id", String((row.raw_payload as { conversation?: { id?: string } } | null)?.conversation?.id ?? ""))
-        .in("status", ["collecting", "processing"]).limit(1);
-      if (capture?.length || String(row.message_text ?? "").trim() === "Captura cancelada." || String(row.message_text ?? "").startsWith("Olá! Esta é a mensagem de teste do SDR - Para reuniões da Smart Dent.")) {
-        await finish(runId, "skipped", { reason: "automacao_teste_sdr" }); return;
-      }
+      await finish(runId, "skipped", { reason: "automacao_teste_sdr" }); return;
     }
     const now = new Date();
 
