@@ -15,7 +15,8 @@ import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { parseSchedMarker, schedulingBlock } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
-import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
+import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
+import { saveChatAnswers } from "../_shared/sdr-answers.ts";
 import { authorizedSdrTest, automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -372,10 +373,12 @@ async function process(inboxId: string, wantDry: boolean) {
     }
     // SDR Adaptativo (ligado por agente): contexto de produto, formulário oficial, histórico do lead e base técnica. Só leitura.
     let adaptive = "";
+    let adaptiveSource: AdaptiveSource | null = null;
     if (agent.settings?.adaptive?.enabled) {
       try {
         const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook });
         adaptive = "\n\n" + adaptiveBlock(ctx);
+        adaptiveSource = ctx.source;
         await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${(ctx.interest.current ?? ctx.interest.original)?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
       } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
     }
@@ -470,6 +473,11 @@ async function process(inboxId: string, wantDry: boolean) {
       }
       await event({ ...base(), kind: "handoff", contact_name: contactName, reason: seller ? `Fluxo: passou para ${seller.first}` : "Fluxo: time comercial" });
       if (group) { await sleep(2000); await sendText(`Enquanto isso, entre no nosso grupo: ${group}`); }
+    }
+    // O que o contato informou na conversa vai para a ficha (campos do formulário oficial que ainda estavam vazios). Falha aqui não afeta o atendimento.
+    if (adaptiveSource?.lead && adaptiveSource.form) {
+      try { await saveChatAnswers(sb, { ...adaptiveSource, history, aiText, key: runId, agent: agent.name }); }
+      catch (e) { console.error("[crm-agent-reply] respostas da conversa", e); }
     }
     await timeline(conv!.lead_id, "whatsapp_agent_reply", `crmagent:${runId}`, {
       agent: agent.name, instance: inst.instance, origin, preview_texto: full.slice(0, 2000), truncated: full.length > 2000,

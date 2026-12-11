@@ -171,6 +171,21 @@ export function CrmAgentDashboard() {
         </Panel>
       </div>
 
+      {(data.pending_handoffs?.length ?? 0) > 0 && (
+        <Panel eyebrow="Pendências" title="Encaminhamentos sem vendedor definido">
+          <p className="mb-2 text-xs text-muted-foreground">O agente passou estas conversas adiante, mas nenhum vendedor ficou responsável. Alguém precisa assumir.</p>
+          <ul aria-label="Encaminhamentos sem vendedor" className="divide-y text-sm">
+            {data.pending_handoffs!.map((h, i) => (
+              <li key={`${h.conversation_id}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
+                <span className="font-medium">{h.contact_name || "Contato sem nome"}</span>
+                <span className="text-xs text-muted-foreground">{formatDay(h.created_at)}</span>
+                <span className="w-full text-xs text-muted-foreground">{h.reason || "Motivo não registrado"}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
       <Panel eyebrow="Origem de conversão" title="Conversões por Origem CRM">
         {d.origins.length === 0 ? <Empty>Nenhuma conversão registrada no período.</Empty> : (
           <table aria-label="Conversões por Origem CRM" className="w-full text-sm">

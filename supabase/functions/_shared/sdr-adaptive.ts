@@ -122,6 +122,19 @@ export function qualification(fields: FormField[], values: Record<string, string
   return { known, missing, coverage: visible.length ? Math.round((known.length / visible.length) * 100) : null };
 }
 
+/** Itens obrigatórios que definem o perfil (área, especialidade, scanner, impressão 3D, CAD): sem eles a demonstração ainda não é oferecida. */
+const ESSENTIAL = /area|especialidade|scanner|digitaliza|impress|cad\b/;
+export function essentialMissing(q: Qualification | null): FormField[] {
+  return (q?.missing ?? []).filter((f) => f.required && ESSENTIAL.test(normText(`${f.label} ${f.db_column ?? ""}`)));
+}
+
+/** Trechos do catálogo mais ligados ao que o contato perguntou (palavras em comum, sem acento); empate mantém a ordem do cadastro. */
+export function pickRelevant(items: string[], query: string, n: number): string[] {
+  const said = new Set(tokens(query).filter((t) => t.length >= 3));
+  return items.map((text, i) => ({ text, i, score: said.size ? new Set(tokens(text).filter((t) => said.has(t))).size : 0 }))
+    .sort((a, b) => b.score - a.score || a.i - b.i).slice(0, n).sort((a, b) => a.i - b.i).map((x) => x.text);
+}
+
 export type AdaptiveContext = {
   interest: Interest;
   form: { name: string } | null;
@@ -178,6 +191,10 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   if (c.playbook?.perguntas.length) out.push(`## Playbook aprovado pela equipe (perguntas contextuais)\nUse SOMENTE quando o assunto surgir naturalmente e a informação ainda não for conhecida. Não são obrigatórias, não faça todas e nunca em sequência.\n${c.playbook.perguntas.map((q) => `- ${q}`).join("\n")}`);
   if (c.playbook?.conhecimento.length) out.push(`## Informações revisadas e publicadas pela equipe\n${c.playbook.conhecimento.map((k) => `- ${k}`).join("\n")}`);
   if (c.knowledge.length) out.push(`## Conhecimento validado sobre o produto (única fonte para afirmações técnicas)\n${c.knowledge.map((k) => `- ${k}`).join("\n")}`);
+  const essential = essentialMissing(q);
+  out.push(essential.length
+    ? `## Demonstração: ainda não ofereça\nFaltam informações essenciais do perfil (${essential.slice(0, 5).map((f) => f.label.trim()).join("; ")}). Esta regra vale MAIS que qualquer fluxo configurado: mesmo que um fluxo comece perguntando se o contato quer falar com um especialista ou marcar demonstração, NÃO faça essa pergunta agora. Primeiro explique o produto e pergunte o que falta, uma coisa por vez. Só trate de demonstração, especialista ou agendamento quando esses itens estiverem respondidos ou quando o próprio contato pedir.`
+    : "## Demonstração: liberada\nO perfil essencial já é conhecido: depois de responder à dúvida, pode oferecer a demonstração.");
   out.push([
     "## Como usar",
     "- Se o cadastro traz um nome de pessoa, trate o contato pelo primeiro nome já na primeira resposta; se não parecer nome de pessoa, não use.",

@@ -135,6 +135,8 @@ export type AgentDashboard = {
 export type AgentDashboardResponse = {
   agents: { id: string; name: string; conversion_origin: string | null; is_active: boolean }[];
   agent_id: string | null; period: string; range: { from: string; to: string; bucket: "day" | "week" | "month" }; dashboard: AgentDashboard;
+  /** Encaminhamentos do período que ficaram sem vendedor definido. */
+  pending_handoffs?: { conversation_id: string | null; contact_name: string | null; reason: string | null; created_at: string }[];
 };
 /** Duração média em texto curto; sem dados quando não há o que medir. */
 export function formatDuration(seconds: number | null | undefined): string {

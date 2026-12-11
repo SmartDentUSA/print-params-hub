@@ -18,7 +18,7 @@ export type BusySources = { crm: number; timeline: number; calendar: number | nu
  * de dia inteiro bloqueia o dia) e horários em reserva por outras conversas do agente. O compromisso de outro vendedor não
  * ocupa este; evento sem como saber de quem é conta como ocupado.
  */
-export async function loadSellerBusy(sb: any, seller: SchedSeller, from: Date, to: Date, keys: { lovable: string; calendar: string }, ignoreOfferId?: string | null): Promise<{ busy: Busy[]; sources: BusySources }> {
+export async function loadSellerBusy(sb: any, seller: SchedSeller, from: Date, to: Date, keys: { lovable: string; calendar: string }, ignoreOfferId?: string | null): Promise<{ busy: Busy[]; sources: BusySources; /** A agenda do Google não pôde ser lida: os horários NÃO podem ser tratados como livres. */ calendarFailed: boolean }> {
   const busy: Busy[] = [];
   const sources: BusySources = { crm: 0, timeline: 0, calendar: null, holds: 0, calendar_undetermined: 0 };
   const fromIso = from.toISOString(), toIso = to.toISOString();
@@ -59,7 +59,7 @@ export async function loadSellerBusy(sb: any, seller: SchedSeller, from: Date, t
       } else console.warn("[sdr-scheduling] agenda", r.status, (await r.text()).slice(0, 200));
     } catch (e) { console.warn("[sdr-scheduling] agenda", (e as Error)?.message ?? e); }
   }
-  return { busy, sources };
+  return { busy, sources, calendarFailed: sources.calendar === null };
 }
 
 /** Horários oferecidos há pouco pelo agente na agenda deste vendedor (evitados na opção de flexibilidade). */

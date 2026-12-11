@@ -168,6 +168,14 @@ export function confirmationMessage(i: { leadName: string | null; sellerName: st
     `${s} já terá acesso às informações que conversamos para preparar uma apresentação direcionada à sua realidade profissional.`,
   ].join("\n\n");
 }
+/** Reunião registrada no CRM, mas sem evento na agenda do Google: nunca dizer "confirmada"; o vendedor confirma e envia o link. */
+export function pendingMessage(i: { leadName: string | null; sellerName: string; start: string }): string {
+  const l = slotLabel(i.start), s = first(i.sellerName);
+  return [
+    `${i.leadName ? `${first(i.leadName)}, seu` : "Seu"} pedido de demonstração com ${s} está registrado para ${l.day}, às ${l.time}.`,
+    `Ainda falta a confirmação na agenda: ${s} vai confirmar esse horário e enviar o link da apresentação por aqui.`,
+  ].join("\n\n");
+}
 /** Encaminhamento sem reunião (texto do roteiro, sem artigo para servir a vendedoras e vendedores). */
 export function directHandoffMessage(sellerName: string): string {
   const s = first(sellerName);

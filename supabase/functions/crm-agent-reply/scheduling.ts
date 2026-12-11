@@ -7,7 +7,7 @@ import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { calendarEventIdFor, scheduleCrmMeeting, type MeetingEnv } from "../_shared/crm-meeting.ts";
 import { loadProductGroup, loadProductRef, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { BRIEFING_TITLES, demoTitle } from "../_shared/meeting-metadata.ts";
-import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
+import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, pendingMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
 
 const VENDAS = 18784;
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -113,11 +113,16 @@ async function context(d: SchedDeps, product: string | null) {
 async function offer(d: SchedDeps, product: string | null, preference: SchedPreference, lead: { leadId: string; seller: SchedSeller; deal: any; ticket: string }, intro?: string): Promise<SchedOutcome> {
   const now = new Date();
   const { from, to } = searchWindow(now);
-  const [{ busy, sources }, recent, prior] = await Promise.all([
+  const [{ busy, sources, calendarFailed }, recent, prior] = await Promise.all([
     loadSellerBusy(d.sb, lead.seller, from, to, { lovable: d.env.lovableKey, calendar: d.env.calendarKey }),
     recentOffered(d.sb, lead.seller.id),
     d.sb.from("crm_agent_meeting_offers").select("options").eq("conversation_id", d.conv.id).gte("created_at", new Date(now.getTime() - 7 * 86_400_000).toISOString()).limit(20),
   ]);
+  // Sem a leitura da agenda do Google não há como garantir horário livre: nada é oferecido e o vendedor assume.
+  if (calendarFailed) {
+    await d.sb.from("crm_agent_meeting_offers").update({ status: "superseded", updated_at: now.toISOString() }).eq("conversation_id", d.conv.id).eq("status", "offered");
+    return await direct(d, product, lead, "Agenda do Google indisponível no momento da consulta", null);
+  }
   const exclude = (prior.data ?? []).flatMap((r: any) => (r.options ?? []).map((o: any) => String(o.start)));
   const { options, trace } = buildOptions({ now, busy, blockedDates: d.agent.blockedDates, exclude, recent, preference, seed: `${d.conv.id}:${d.conv.cycle}` });
   await d.sb.from("crm_agent_meeting_offers").update({ status: "superseded", updated_at: now.toISOString() }).eq("conversation_id", d.conv.id).eq("status", "offered");
@@ -145,7 +150,7 @@ async function offer(d: SchedDeps, product: string | null, preference: SchedPref
 async function direct(d: SchedDeps, product: string | null, lead: { leadId: string; seller: SchedSeller | null; deal: any | null; ticket: string }, reason: string, offered: SchedOption[] | null): Promise<SchedOutcome> {
   if (!lead.seller) {
     await d.sendText("Seu atendimento foi registrado ✅ Um especialista do nosso time comercial vai continuar com você por aqui.");
-    return { leadId: lead.leadId, pause: true, events: [{ kind: "handoff", reason: `Sem reunião: ${reason} (sem vendedor definido)` }], summary: "encaminhado_sem_vendedor" };
+    return { leadId: lead.leadId, pause: true, events: [{ kind: "handoff", reason: `Pendência sem dono: ${reason} (sem vendedor definido)` }], summary: "pendencia_sem_vendedor" };
   }
   await d.sendText(directHandoffMessage(lead.seller.nome_completo));
   const sent = await sendSellerAndGroup(d, lead.seller, product, lead.ticket);
@@ -201,7 +206,12 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
   let free = !slotTaken && new Date(option.start).getTime() > Date.now();
   if (free) {
     const s = new Date(option.start), e = new Date(option.end);
-    const { busy } = await loadSellerBusy(d.sb, seller, new Date(s.getTime() - 4 * 3600_000), new Date(e.getTime() + 4 * 3600_000), { lovable: d.env.lovableKey, calendar: d.env.calendarKey }, open.id);
+    const { busy, calendarFailed } = await loadSellerBusy(d.sb, seller, new Date(s.getTime() - 4 * 3600_000), new Date(e.getTime() + 4 * 3600_000), { lovable: d.env.lovableKey, calendar: d.env.calendarKey }, open.id);
+    if (calendarFailed) {
+      // A nova conferência da agenda falhou: a reunião não é criada às cegas.
+      await d.sb.from("crm_agent_meeting_offers").update({ status: "failed", selected_option: hit.n, booked_start: null, result: "agenda_indisponivel", updated_at: new Date().toISOString() }).eq("id", open.id);
+      return await direct(d, product, lead, "Agenda do Google indisponível ao confirmar o horário escolhido", open.options);
+    }
     free = !busy.some((b) => new Date(b.start) < e && new Date(b.end) > s);
   }
   if (!free) {
@@ -238,9 +248,13 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
     status: "booked", result: meeting.problems.length ? "agendada_com_pendencias" : "agendada", crm_activity_id: meeting.activity.id, calendar_event_id: meeting.calendarEventId, meeting_url: meeting.meetUrl,
     result_detail: { ...(open.result_detail ?? {}), problems: meeting.problems, piperun_activity_id: meeting.piperunActivityId, meeting_id: meeting.meetingId, metadata_file_id: meeting.metadata?.integracoes.metadata_file_id ?? null }, updated_at: new Date().toISOString(),
   }).eq("id", open.id);
-  await d.sendText(confirmationMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start, meetUrl: meeting.meetUrl }));
+  // Sem evento na agenda do Google a reunião não está confirmada: o contato é avisado disso e o vendedor recebe a pendência.
+  const noEvent = meeting.problems.includes("agenda_google_sem_evento");
+  if (noEvent) facts.push("PENDÊNCIA: o evento não foi criado na agenda do Google. Confirmar o horário com o contato e enviar o link da apresentação.");
+  await d.sendText(noEvent ? pendingMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start }) : confirmationMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start, meetUrl: meeting.meetUrl }));
   const sent = await sendSellerAndGroup(d, seller, product, lead.ticket);
   await timeline(d.sb, lead.leadId, "sdr_meeting_booked", open.id, { offer_id: open.id, seller_name: seller.nome_completo, product, options: optionsText(open.options), chosen: `Opção ${hit.n}: ${l.day}, às ${l.time}`, meeting_url: meeting.meetUrl, origin: d.origin, problems: meeting.problems, seller_link_sent: sent.sellerSent, group_link: sent.groupSent, deal_id: deal.piperun_deal_id, crm_deal_uuid: deal.id, crm_activity_id: meeting.activity.id, meeting_id: meeting.meetingId });
   await writeBriefing(d, deal, lead.leadId, product, facts, open.id, summary);
+  if (noEvent) return { leadId: lead.leadId, pause: true, events: [{ kind: "handoff", reason: `Pendência: reunião de ${l.day}, às ${l.time}, sem evento na agenda — vendedor precisa confirmar`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_pendente_sem_evento: ${l.day} ${l.time}` };
   return { leadId: lead.leadId, pause: true, events: [{ kind: "meeting_scheduled", reason: `${l.day}, às ${l.time}`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_criada: ${l.day} ${l.time}${meeting.problems.length ? ` (pendências: ${meeting.problems.join(", ")})` : ""}` };
 }

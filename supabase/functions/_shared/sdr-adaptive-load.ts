@@ -3,7 +3,7 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
-import { fieldValues, normText, playbookLines, qualification, trackInterest, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { fieldValues, normText, pickRelevant, playbookLines, qualification, trackInterest, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
@@ -39,13 +39,17 @@ export async function loadForm(sb: any, productId: string): Promise<{ id: string
   return { id: form.id, name: form.name, fields: (rows ?? []).map((r: any) => ({ ...r, label: String(r.label ?? ""), options: Array.isArray(r.options) ? r.options.map(String) : [], required: !!r.required, order_index: Number(r.order_index ?? 0) })) };
 }
 
-async function loadKnowledge(sb: any, productId: string): Promise<string[]> {
+/** Descrição do catálogo e os benefícios e perguntas frequentes mais ligados ao que o contato perguntou (até 8), mais a base técnica revisada. */
+async function loadKnowledge(sb: any, productId: string, query: string): Promise<string[]> {
   const out: string[] = [];
   const { data: row } = await sb.from("system_a_catalog").select("description, extra_data").eq("id", productId).maybeSingle();
-  if (row?.description) out.push(clip(row.description, 500));
+  if (row?.description) out.push(clip(row.description, 1200));
   const extra = row?.extra_data ?? {};
-  for (const b of (Array.isArray(extra.benefits) ? extra.benefits : []).slice(0, 5)) out.push(`Benefício: ${clip(b, 200)}`);
-  for (const f of (Array.isArray(extra.faq) ? extra.faq : []).slice(0, 3)) if (f?.question && f?.answer) out.push(`Pergunta comum: ${clip(f.question, 140)} — ${clip(f.answer, 260)}`);
+  const catalog = [
+    ...(Array.isArray(extra.benefits) ? extra.benefits : []).filter((b: any) => typeof b === "string" && b.trim()).map((b: string) => `Benefício: ${clip(b, 220)}`),
+    ...(Array.isArray(extra.faq) ? extra.faq : []).filter((f: any) => f?.question && f?.answer).map((f: any) => `Pergunta comum: ${clip(f.question, 140)} — ${clip(f.answer, 320)}`),
+  ];
+  out.push(...pickRelevant(catalog, query, 8));
   const { data: ents } = await sb.from("rag_v3_entities").select("id").eq("system_a_id", productId).eq("active", true).limit(5);
   const ids = (ents ?? []).map((e: any) => e.id);
   if (ids.length) {
@@ -69,7 +73,9 @@ async function loadKnowledge(sb: any, productId: string): Promise<string[]> {
 
 const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
 
-export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean }): Promise<AdaptiveContext> {
+/** Dados brutos usados para montar o contexto: servem para gravar na ficha o que o contato respondeu na conversa. */
+export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string> };
+export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean }): Promise<AdaptiveContext & { source: AdaptiveSource }> {
   const [catalog, lead] = await Promise.all([
     safe("catálogo", () => loadCatalog(sb), [] as CatalogProduct[]),
     input.leadId ? safe("lead", async () => (await sb.from("lia_attendances").select("*").eq("id", input.leadId).is("merged_into", null).maybeSingle()).data as Record<string, unknown> | null, null) : Promise.resolve(null),
@@ -86,7 +92,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   const playbook = input.playbook && product ? await safe("playbook", async () => playbookLines(((await sb.from("crm_ri_recommendations").select("kind, status, product, payload").eq("status", "publicada").in("kind", ["playbook", "knowledge"]).limit(300)).data ?? []) as PublishedRec[], product.name), { perguntas: [], conhecimento: [] }) : undefined;
   const [form, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
-    product ? safe("conhecimento", () => loadKnowledge(sb, product.id), [] as string[]) : Promise.resolve([] as string[]),
+    product ? safe("conhecimento", () => loadKnowledge(sb, product.id, input.userMessages.slice(-3).join(" ")), [] as string[]) : Promise.resolve([] as string[]),
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
     lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
   ]);
@@ -96,9 +102,11 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   const history = timeline.filter((t) => t?.title && !TECHNICAL_EVENTS.has(String(t.event_type)))
     .filter((t) => { const k = normText(t.title); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12)
     .map((t) => `${String(t.event_timestamp ?? "").slice(0, 10)} — ${String(t.event_type) === "page_view" ? "Viu a página: " : ""}${clip(t.title, 110)}`);
+  const values = form ? fieldValues(form.fields, lead, answers) : {};
   return {
     interest, form: form ? { name: form.name } : null,
-    qualification: form ? qualification(form.fields, fieldValues(form.fields, lead, answers)) : null,
+    qualification: form ? qualification(form.fields, values) : null,
     lead: { known: !!lead, facts, history }, knowledge, playbook,
+    source: { lead, form, values },
   };
 }

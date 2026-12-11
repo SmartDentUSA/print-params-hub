@@ -145,3 +145,10 @@
 - [ ] Busca ao vivo no Google Drive para conteúdos e identificador da gravação do Meet — dependem de ampliar permissões do Google (não solicitado).
 - [x] 11/12/2026: atendente de produto antigo desligado no 5519992612348 (decisão do usuário); nesse celular responde só o SDR - Para reuniões; captura AUTO inalterada.
 - [ ] Envio do telefone no cadastro dos leads da loja sem e-mail (mesmo campo recusado) — aguardando autorização do usuário.
+
+## SDR - Para reuniões: lacunas fechadas em 11/12/2026 (aguardando teste real)
+- [x] Demonstração só depois do perfil essencial; conhecimento do catálogo por relevância; respostas do chat gravadas na ficha; agenda segura; pendências de encaminhamento no painel.
+- [ ] Teste real no celular 5519992612348 (nome → produto → qualificação → ficha → horários → reunião). Depende de mensagem do usuário.
+- [ ] Datas do recesso para bloquear na agenda do agente (aguarda o usuário).
+- [ ] Conteúdo do DentalCAD no catálogo (sem benefícios nem perguntas frequentes) e revisão da base técnica (aguarda o usuário).
+- [ ] Cadastro do celular de teste está como "ZEZE DA RESINA" (aguarda o usuário dizer qual cadastro é o dele).

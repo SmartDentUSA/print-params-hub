@@ -1321,7 +1321,11 @@ async function actionAgentDashboard(ctx: Ctx, raw: unknown) {
   const input = parse(AgentDashIn, raw);
   const period = input.period ?? "month";
   const range = dashboardRange(period);
-  const [agents, dash] = await Promise.all([
+  // Encaminhamentos que ficaram sem vendedor: pendências que alguém precisa assumir (não contam como atendimento concluído).
+  let pend = sb.from("crm_agent_events").select("conversation_id, contact_name, reason, created_at").eq("kind", "handoff").is("member_name", null).gte("created_at", range.from).lte("created_at", range.to).order("created_at", { ascending: false }).limit(30);
+  if (input.agent_id) pend = pend.eq("agent_id", input.agent_id);
+  const [pending, agents, dash] = await Promise.all([
+    pend,
     sb.from("crm_agents").select("id, name, conversion_origin, is_active").order("name"),
     sb.rpc("fn_crm_agent_dashboard", { p_agent: input.agent_id ?? null, p_from: range.from, p_to: range.to, p_prev_from: range.prevFrom, p_bucket: range.bucket }),
   ]);
@@ -1329,7 +1333,8 @@ async function actionAgentDashboard(ctx: Ctx, raw: unknown) {
     console.error("[crm-actions] agent_dashboard", agents.error?.message ?? dash.error?.message);
     throw new HttpError("Não foi possível carregar o dashboard dos agentes.", 500);
   }
-  return { agents: agents.data ?? [], agent_id: input.agent_id ?? null, period, range, dashboard: dash.data };
+  if (pending.error) console.error("[crm-actions] agent_dashboard pendências", pending.error.message);
+  return { agents: agents.data ?? [], agent_id: input.agent_id ?? null, period, range, dashboard: dash.data, pending_handoffs: pending.data ?? [] };
 }
 async function actionAgentDelete(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
@@ -1396,6 +1401,12 @@ async function simulateScheduling(a: AgentConfig, hit: SchedMark, sim: SimState,
     const { from, to } = searchWindow(now);
     const [{ busy, sources }, recent] = await Promise.all([loadSellerBusy(sb, seller, from, to, keys), recentOffered(sb, seller.id)]);
     trace.push({ label: "Consulta da agenda", detail: `Agenda real (só leitura): ${sources.crm} reunião(ões) no CRM, ${sources.timeline} na timeline, ${sources.calendar == null ? "agenda Google indisponível" : `${sources.calendar} evento(s) na agenda Google`}, ${sources.holds} reserva(s) de outras conversas.${sources.calendar_undetermined ? ` ${sources.calendar_undetermined} evento(s) da agenda sem responsável identificado contam como ocupado.` : ""} Compromissos de outros vendedores não ocupam este.`, ok: sources.calendar != null });
+    if (sources.calendar == null) {
+      // Mesma regra do atendimento real: sem ler a agenda do Google, nenhum horário é oferecido.
+      trace.push({ label: "Três opções selecionadas", detail: "Nenhuma: sem a leitura da agenda do Google o agente não oferece horários e encaminha ao vendedor.", ok: false });
+      segments.push(directHandoffMessage(seller.nome_completo)); sellerLink(seller, hit.product); await groupStep(hit.product);
+      return { segments, sim: { ...sim, offer: null }, trace };
+    }
     const { options, trace: t } = buildOptions({ now, busy, blockedDates: a.settings.scheduling?.blocked_dates ?? [], exclude: (sim.offer?.options ?? []).map((o) => o.start), recent, preference: hit.preference, seed: "teste" });
     trace.push({ label: "Regras aplicadas", detail: `Opção 1: ${t.rule_option1}; ${t.days_scanned} dia(s) e ${t.free_slots_considered} horário(s) avaliados${hit.preference ? `; preferência: ${hit.preference}` : ""}.${t.notes.length ? " " + t.notes.join(" ") : ""}`, ok: true });
     trace.push({ label: "Três opções selecionadas", detail: options.length ? options.map(opt).join(" · ") : "Nenhum horário livre.", ok: options.length > 0 });
