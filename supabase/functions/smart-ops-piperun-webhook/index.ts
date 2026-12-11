@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { computeTagsFromStage, mergeTagsCrm, sendCampaignViaSellFlux, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/sellflux-field-map.ts";
+import { computeTagsFromStage, mergeTagsCrm, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/sellflux-field-map.ts";
 import {
   PIPELINES,
   STAGES_VENDAS,
@@ -484,8 +484,6 @@ Deno.serve(async (req) => {
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const MANYCHAT_API_KEY = Deno.env.get("MANYCHAT_API_KEY");
-    const SELLFLUX_WEBHOOK_CAMPANHAS = Deno.env.get("SELLFLUX_WEBHOOK_CAMPANHAS");
 
     // ─── Secret Validation ───
     const WEBHOOK_SECRET = Deno.env.get("PIPERUN_WEBHOOK_SECRET");
@@ -655,7 +653,6 @@ Deno.serve(async (req) => {
 
     let leadId: string;
     let leadNome: string;
-    let leadTelefone: string | null;
     let leadProduto: string | null;
     let leadStatus: string;
     let currentTagsCrm: string[] | null;
@@ -886,7 +883,6 @@ Deno.serve(async (req) => {
       console.log("[piperun-webhook] Lead CRIADO:", newLead.id, "| deal:", dealId);
       leadId = newLead.id;
       leadNome = newLead.nome;
-      leadTelefone = newLead.telefone_normalized;
       leadProduto = newLead.produto_interesse;
       leadStatus = newLead.lead_status;
       currentTagsCrm = newLead.tags_crm;
@@ -894,7 +890,6 @@ Deno.serve(async (req) => {
     } else {
       leadId = currentLead.id;
       leadNome = currentLead.nome;
-      leadTelefone = currentLead.telefone_normalized;
       leadProduto = currentLead.produto_interesse;
       leadStatus = currentLead.lead_status;
       currentTagsCrm = currentLead.tags_crm;
@@ -1605,7 +1600,7 @@ Deno.serve(async (req) => {
       teamMember = data;
     }
 
-    // ─── SellFlux welcome (preferred) ───
+    // ─── Boas-vindas ───
     let messageStatus = "skipped";
     let errorDetails: string | null = null;
 
@@ -1626,39 +1621,8 @@ Deno.serve(async (req) => {
     if (!welcomeEnabled) {
       messageStatus = "skipped";
       errorDetails = "boas_vindas_desativada";
-    } else if (SELLFLUX_WEBHOOK_CAMPANHAS && leadTelefone && isNewLead) {
-      const { data: fullLead } = await supabase
-        .from("lia_attendances")
-        .select("*")
-        .eq("id", leadId)
-        .single();
-
-      if (fullLead) {
-        const result = await sendCampaignViaSellFlux(SELLFLUX_WEBHOOK_CAMPANHAS, fullLead as Record<string, unknown>, "BOAS_VINDAS_NOVO_LEAD");
-        messageStatus = result.success ? "enviado" : "erro";
-        if (!result.success) errorDetails = result.response;
-      }
-    } else if (MANYCHAT_API_KEY && leadTelefone) {
-      try {
-        const mcRes = await fetch("https://api.manychat.com/fb/sending/sendFlow", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${MANYCHAT_API_KEY}`,
-          },
-          body: JSON.stringify({
-            subscriber_id: leadTelefone,
-            flow_ns: "boas_vindas_lead",
-          }),
-        });
-        const mcData = await mcRes.json();
-        messageStatus = mcRes.ok ? "enviado" : "erro";
-        if (!mcRes.ok) errorDetails = JSON.stringify(mcData).slice(0, 500);
-      } catch (mcErr) {
-        messageStatus = "erro";
-        errorDetails = String(mcErr);
-      }
     }
+    // SellFlux/ManyChat removidos (dez/2026): boas-vindas ficam sem canal até ter um no WhatsApp.
 
     // Log message
     await supabase.from("message_logs").insert({

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { replaceVariables, sendViaSellFlux, mergeTagsCrm, formatPhoneForWhatsApp } from "../_shared/sellflux-field-map.ts";
+import { replaceVariables, mergeTagsCrm, formatPhoneForWhatsApp } from "../_shared/sellflux-field-map.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,8 +22,6 @@ Deno.serve(async (req) => {
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const MANYCHAT_API_KEY = Deno.env.get("MANYCHAT_API_KEY");
-    const SELLFLUX_API_TOKEN = Deno.env.get("SELLFLUX_API_TOKEN");
 
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
@@ -38,14 +36,6 @@ Deno.serve(async (req) => {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-
-    const { data: csMember } = await supabase
-      .from("team_members")
-      .select("id, whatsapp_number, nome_completo")
-      .eq("role", "cs")
-      .eq("ativo", true)
-      .limit(1)
-      .single();
 
     let totalProcessed = 0;
 
@@ -82,64 +72,7 @@ Deno.serve(async (req) => {
           await supabase.from("lia_attendances").update({ tags_crm: newTags }).eq("id", lead.id);
         }
 
-        // ─── SellFlux path ───
-        if (SELLFLUX_API_TOKEN && rule.mensagem_wa && lead.telefone_normalized) {
-          const leadRecord = lead as Record<string, unknown>;
-          const result = await sendViaSellFlux(SELLFLUX_API_TOKEN, leadRecord, rule.mensagem_wa);
-
-          await supabase.from("message_logs").insert({
-            lead_id: lead.id,
-            team_member_id: csMember?.id || null,
-            tipo: `sellflux_cs_${rule.id}`,
-            mensagem_preview: `[SellFlux CS] ${rule.tipo}: template ${rule.mensagem_wa} para ${lead.nome}`.slice(0, 200),
-            status: result.success ? "enviado" : "erro",
-            error_details: result.success ? null : result.response,
-          });
-
-          totalProcessed++;
-          continue;
-        }
-
-        // ─── ManyChat path ───
-        if (rule.manychat_ativo !== false && rule.template_manychat && MANYCHAT_API_KEY && lead.telefone_normalized) {
-          let messageStatus = "skipped";
-          let errorDetails: string | null = null;
-
-          try {
-            const mcRes = await fetch("https://api.manychat.com/fb/sending/sendFlow", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${MANYCHAT_API_KEY}`,
-              },
-              body: JSON.stringify({
-                subscriber_id: lead.telefone_normalized,
-                flow_ns: rule.template_manychat,
-              }),
-            });
-            const mcData = await mcRes.json();
-            messageStatus = mcRes.ok ? "enviado" : "erro";
-            if (!mcRes.ok) errorDetails = JSON.stringify(mcData).slice(0, 500);
-          } catch (mcErr) {
-            messageStatus = "erro";
-            errorDetails = String(mcErr);
-          }
-
-          await supabase.from("message_logs").insert({
-            lead_id: lead.id,
-            team_member_id: csMember?.id || null,
-            whatsapp_number: csMember?.whatsapp_number || null,
-            tipo: `cs_${rule.template_manychat}`,
-            mensagem_preview: `CS ${rule.tipo}: ${rule.template_manychat} para ${lead.nome}`,
-            status: messageStatus,
-            error_details: errorDetails,
-          });
-
-          totalProcessed++;
-          continue;
-        }
-
-        // ─── WhatsApp path (fallback) ───
+        // ─── WhatsApp path ───
         if (rule.wa_ativo && lead.telefone_normalized) {
           const waTipo = rule.wa_tipo || "text";
           let teamMemberId: string | null = null;

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { sendCampaignViaSellFlux, mergeTagsCrm, computeStagnationTag } from "../_shared/sellflux-field-map.ts";
+import { mergeTagsCrm, computeStagnationTag } from "../_shared/sellflux-field-map.ts";
 import { moveDealToStage, ETAPA_TO_STAGE } from "../_shared/piperun-field-map.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
 
@@ -27,14 +27,11 @@ Deno.serve(async (req) => {
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const MANYCHAT_API_KEY = Deno.env.get("MANYCHAT_API_KEY");
-    const SELLFLUX_WEBHOOK_CAMPANHAS = Deno.env.get("SELLFLUX_WEBHOOK_CAMPANHAS");
     const PIPERUN_API_KEY = Deno.env.get("PIPERUN_API_KEY");
 
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
     const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 
     const { data: leads, error: fetchError } = await supabase
       .from("lia_attendances")
@@ -53,28 +50,10 @@ Deno.serve(async (req) => {
 
     const now = Date.now();
     let advanced = 0;
-    let messagesSent = 0;
-    let messagesError = 0;
+    const messagesSent = 0;
+    const messagesError = 0;
     let aiDecisions = 0;
 
-    const { data: rules } = await supabase
-      .from("cs_automation_rules")
-      .select("trigger_event, template_manychat, mensagem_wa, produto_interesse")
-      .eq("ativo", true)
-      .like("trigger_event", "est%");
-
-    const rulesMap = new Map<string, { template: string; sellflux_template?: string; produto?: string }>();
-    if (rules) {
-      for (const r of rules) {
-        if (r.trigger_event && (r.template_manychat || r.mensagem_wa)) {
-          rulesMap.set(r.trigger_event, {
-            template: r.template_manychat || "",
-            sellflux_template: r.mensagem_wa || undefined,
-            produto: r.produto_interesse || undefined,
-          });
-        }
-      }
-    }
 
     for (const lead of leads || []) {
       const updatedAt = new Date(lead.updated_at).getTime();
@@ -197,105 +176,7 @@ Deno.serve(async (req) => {
 
       console.log(`[stagnant-processor] ${lead.nome}: ${currentStatus} → ${nextStatus}${stagnationTag ? ` +TAG:${stagnationTag}` : ""}`);
 
-      // Check automation rule for new stage
-      const rule = rulesMap.get(nextStatus);
-      if (!rule || !lead.telefone_normalized) continue;
-
-      // ── Generate AI-powered reactivation message if strategy available ──
-      let aiMessage: string | null = null;
-      if (aiStrategy && LOVABLE_API_KEY) {
-        try {
-          const msgRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${LOVABLE_API_KEY}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "google/gemini-2.5-flash-lite",
-              messages: [{
-                role: "user",
-                content: `Escreva uma mensagem WhatsApp de reativação para ${lead.nome}.\nEstratégia:\n- Ângulo: ${aiStrategy.angulo}\n- Tom: ${aiStrategy.tom}\n- CTA: ${aiStrategy.cta}\n- Produto: ${lead.produto_interesse || "odontologia digital"}\nRegras: máximo 3 linhas, linguagem natural, NÃO mencionar que é automático.`,
-              }],
-              temperature: 0.7,
-              max_tokens: 150,
-            }),
-            signal: AbortSignal.timeout(6000),
-          });
-          if (msgRes.ok) {
-            const msgData = await msgRes.json();
-            const msgUsage = extractUsage(msgData);
-            await logAIUsage({
-              functionName: "smart-ops-stagnant-processor",
-              actionLabel: "gemini-reactivation-message",
-              model: "google/gemini-2.5-flash-lite",
-              promptTokens: msgUsage.prompt_tokens,
-              completionTokens: msgUsage.completion_tokens,
-            });
-            aiMessage = msgData.choices?.[0]?.message?.content?.trim() || null;
-          }
-        } catch (e) {
-          console.warn(`[stagnant-processor] Gemini msg failed for ${lead.id}:`, e);
-        }
-      }
-
-      // ─── SellFlux path (preferred) ───
-      if (SELLFLUX_WEBHOOK_CAMPANHAS && rule.sellflux_template) {
-        const result = await sendCampaignViaSellFlux(
-          SELLFLUX_WEBHOOK_CAMPANHAS,
-          lead as Record<string, unknown>,
-          rule.sellflux_template
-        );
-
-        await supabase.from("message_logs").insert({
-          lead_id: lead.id,
-          tipo: `estagnacao_${nextStatus}`,
-          mensagem_preview: `[SellFlux] Estagnação: ${lead.nome} → ${nextStatus} (template: ${rule.sellflux_template})`.slice(0, 200),
-          status: result.success ? "enviado" : "erro",
-          error_details: result.success ? null : result.response,
-        });
-
-        if (result.success) messagesSent++;
-        else messagesError++;
-        continue;
-      }
-
-      // ─── ManyChat fallback ───
-      if (MANYCHAT_API_KEY && rule.template) {
-        let msgStatus = "skipped";
-        let errorDetails: string | null = null;
-
-        try {
-          const mcRes = await fetch("https://api.manychat.com/fb/sending/sendFlow", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${MANYCHAT_API_KEY}`,
-            },
-            body: JSON.stringify({
-              subscriber_id: lead.telefone_normalized,
-              flow_ns: rule.template,
-            }),
-          });
-          const mcData = await mcRes.json();
-          msgStatus = mcRes.ok ? "enviado" : "erro";
-          if (!mcRes.ok) errorDetails = JSON.stringify(mcData).slice(0, 500);
-          if (mcRes.ok) messagesSent++;
-          else messagesError++;
-        } catch (mcErr) {
-          msgStatus = "erro";
-          errorDetails = String(mcErr);
-          messagesError++;
-        }
-
-        await supabase.from("message_logs").insert({
-          lead_id: lead.id,
-          tipo: `estagnacao_${nextStatus}`,
-          mensagem_preview: `Funil estagnação: ${lead.nome} avançou para ${nextStatus}`,
-          status: msgStatus,
-          error_details: errorDetails,
-        });
-      }
+      // Envio de mensagem (SellFlux/ManyChat) removido em dez/2026: aqui só avança etapa e tags.
     }
 
     // ─── Clean-up: auto-discard leads with sem_interesse from whatsapp_inbox ───

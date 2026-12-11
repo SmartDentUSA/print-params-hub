@@ -540,23 +540,10 @@ async function dispararCobrancas(supabase: ReturnType<typeof createClient>) {
         .select("email,telefone_normalized,nome,omie_score,omie_classificacao").eq("id", p.lead_id).single()
       if (!lead?.email) continue
       try {
-        const url = Deno.env.get("SELLFLUX_WEBHOOK_URL")
-        if (url) {
-          await fetch(url, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: lead.email, telefone: lead.telefone_normalized, nome: lead.nome,
-              tag: `cobranca_${dias}dias`, valor_parcela: p.valor,
-              data_vencimento: p.data_vencimento, numero_parcela: p.numero_parcela,
-              total_parcelas: p.total_parcelas, dias_vencido: dias,
-              omie_score: lead.omie_score,
-              omie_classificacao: lead.omie_classificacao,
-            })
-          })
-        }
+        // Envio via SellFlux removido (dez/2026). Hoje nenhum canal envia a cobrança; só registra.
         await (supabase as any).from("omie_parcelas").update({
           cobranca_enviada_em: new Date().toISOString(),
-          cobranca_canal: "sellflux",
+          cobranca_canal: null,
           cobranca_count: (p.cobranca_count ?? 0) + 1
         }).eq("id", p.id)
         await (supabase as any).from("deal_status_history").insert({

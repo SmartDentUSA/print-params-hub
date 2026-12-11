@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { sendCampaignViaSellFlux, mergeTagsCrm } from "../_shared/sellflux-field-map.ts";
+import { mergeTagsCrm } from "../_shared/sellflux-field-map.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,7 +33,6 @@ type OutreachType = "acompanhamento" | "reengajamento" | "primeira_duvida" | "re
 
 interface OutreachRule {
   type: OutreachType;
-  sellflux_template_id: string; // placeholder — fill with real IDs
   lia_tag: string;
   filter: (lead: OutreachCandidate, nowMs: number) => boolean;
   messageBuilder: (lead: OutreachCandidate) => string; // WhatsApp fallback
@@ -42,7 +41,6 @@ interface OutreachRule {
 const OUTREACH_RULES: OutreachRule[] = [
   {
     type: "acompanhamento",
-    sellflux_template_id: "PROACTIVE_ACOMPANHAMENTO",
     lia_tag: "LIA_PROATIVO_1",
     filter: (lead, nowMs) => {
       const hasProposal = lead.ultima_etapa_comercial === "proposta_enviada" || lead.lead_status === "proposta_enviada";
@@ -54,7 +52,6 @@ const OUTREACH_RULES: OutreachRule[] = [
   },
   {
     type: "reengajamento",
-    sellflux_template_id: "PROACTIVE_REENGAJAMENTO",
     lia_tag: "LIA_PROATIVO_1",
     filter: (lead, nowMs) => {
       const isHot = lead.temperatura_lead === "quente" || (lead.score || 0) >= 60;
@@ -66,7 +63,6 @@ const OUTREACH_RULES: OutreachRule[] = [
   },
   {
     type: "primeira_duvida",
-    sellflux_template_id: "PROACTIVE_PRIMEIRA_DUVIDA",
     lia_tag: "LIA_PROATIVO_1",
     filter: (lead, nowMs) => {
       const isNew = lead.lead_status === "qualificado" || lead.lead_status === "novo";
@@ -78,7 +74,6 @@ const OUTREACH_RULES: OutreachRule[] = [
   },
   {
     type: "recuperacao",
-    sellflux_template_id: "PROACTIVE_RECUPERACAO",
     lia_tag: "LIA_PROATIVO_1",
     filter: (lead, nowMs) => {
       const isLost = lead.lead_status === "perdida" || lead.lead_status === "perdido";
@@ -98,7 +93,6 @@ Deno.serve(async (req) => {
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const SELLFLUX_WEBHOOK_CAMPANHAS = Deno.env.get("SELLFLUX_WEBHOOK_CAMPANHAS");
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
     const body = await req.json().catch(() => ({}));
@@ -157,41 +151,7 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      // ─── SellFlux Campaign path (preferred) ───
-      if (SELLFLUX_WEBHOOK_CAMPANHAS) {
-        try {
-          const result = await sendCampaignViaSellFlux(SELLFLUX_WEBHOOK_CAMPANHAS, lead as Record<string, unknown>, matchedRule.sellflux_template_id);
-
-          if (result.success) {
-            sent++;
-            const newTags = mergeTagsCrm(lead.tags_crm, [liaTag]);
-            await supabase.from("lia_attendances").update({
-              proactive_sent_at: new Date().toISOString(),
-              proactive_count: count + 1,
-              tags_crm: newTags,
-            }).eq("id", lead.id);
-            results.push({ lead: lead.nome, type: matchedRule.type, status: "sent", provider: "sellflux" });
-          } else {
-            errors++;
-            results.push({ lead: lead.nome, type: matchedRule.type, status: "error", provider: "sellflux" });
-          }
-
-          await supabase.from("message_logs").insert({
-            lead_id: lead.id,
-            tipo: `proactive_${matchedRule.type}`,
-            mensagem_preview: `[SellFlux] ${matchedRule.sellflux_template_id}`.slice(0, 200),
-            status: result.success ? "enviado" : "erro",
-            error_details: result.success ? null : result.response,
-          });
-        } catch (sendErr) {
-          errors++;
-          console.error(`[proactive-outreach] SellFlux error for ${lead.nome}:`, sendErr);
-          results.push({ lead: lead.nome, type: matchedRule.type, status: "exception", provider: "sellflux" });
-        }
-        continue;
-      }
-
-      // ─── WhatsApp fallback ───
+      // ─── WhatsApp ───
       const message = matchedRule.messageBuilder(lead);
 
       let teamMemberId: string | null = null;

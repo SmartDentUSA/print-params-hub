@@ -1,5 +1,4 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { sendLeadToSellFlux, sendCampaignViaSellFlux } from "../_shared/sellflux-field-map.ts";
 import { mergeSmartLead } from "../_shared/lead-enrichment.ts";
 import { validateLeadIdentity, logRejectedLead, sanitizeDisplayName } from "../_shared/lead-identity-guard.ts";
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
@@ -2072,37 +2071,6 @@ Deno.serve(async (req) => {
       EdgeRuntime.waitUntil(liaAssignPromise);
       // @ts-ignore
       EdgeRuntime.waitUntil(cognitivePromise);
-    }
-
-    // ─── Sync lead to SellFlux ───
-    const SELLFLUX_WEBHOOK_LEADS = Deno.env.get("SELLFLUX_WEBHOOK_LEADS");
-    const SELLFLUX_WEBHOOK_CAMPANHAS = Deno.env.get("SELLFLUX_WEBHOOK_CAMPANHAS");
-    const sellfluxData: Record<string, unknown> = {
-      ...incomingData,
-      ...(existingLead || {}),
-      nome: incomingData.nome || existingLead?.nome,
-      email: incomingData.email || existingLead?.email,
-      telefone_normalized: incomingData.telefone_normalized || existingLead?.telefone_normalized,
-    };
-
-    // V2 webhook (Campanhas) — creates/updates contact + triggers automation
-    if (SELLFLUX_WEBHOOK_CAMPANHAS) {
-      try {
-        const sfResult = await sendCampaignViaSellFlux(SELLFLUX_WEBHOOK_CAMPANHAS, sellfluxData, "ingest_lead");
-        console.log("[ingest-lead] SellFlux campaign sync:", sfResult.success ? "OK" : "FAIL", sfResult.status);
-      } catch (e) {
-        console.warn("[ingest-lead] SellFlux campaign sync error:", e);
-      }
-    }
-
-    // V1 webhook (Leads) — updates existing contact data
-    if (SELLFLUX_WEBHOOK_LEADS) {
-      try {
-        const sfResult = await sendLeadToSellFlux(SELLFLUX_WEBHOOK_LEADS, sellfluxData);
-        console.log("[ingest-lead] SellFlux lead update:", sfResult.success ? "OK" : "FAIL", sfResult.status);
-      } catch (e) {
-        console.warn("[ingest-lead] SellFlux lead update error:", e);
-      }
     }
 
     // Respostas normalizadas do formulário (todos os campos respondidos)
