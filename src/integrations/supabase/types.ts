@@ -42022,6 +42022,24 @@ export type Database = {
         }
         Returns: Json
       }
+      fn_crm_board_filtered: {
+        Args: {
+          p_all: boolean
+          p_area?: string
+          p_from?: string
+          p_limit?: number
+          p_origin?: string
+          p_owner_id: number
+          p_owner_name: string
+          p_pipeline: number
+          p_product?: string
+          p_search?: string
+          p_sort?: string
+          p_specialty?: string
+          p_status?: string
+        }
+        Returns: Json
+      }
       fn_crm_dashboard: {
         Args: {
           p_all: boolean

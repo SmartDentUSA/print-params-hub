@@ -19,6 +19,7 @@ import { CrmDealCard, CrmDealCardView, type CardActions } from "./CrmDealCard";
 import { CrmDealDialog } from "./CrmDealDialog";
 import { ActivityDialog, NoteDialog, type DealRef } from "./CrmQuickDialogs";
 import { CrmStageSettings } from "./CrmStageSettings";
+import { CrmBoardFilters, type ContactFilters } from "./CrmBoardFilters";
 
 const PAGE = 40;
 const SORTS: Record<string, string> = { recent: "Mais recentes", oldest: "Mais antigas", created: "Criados por último", value: "Maior valor" };
@@ -58,6 +59,13 @@ export function CrmBoard() {
   const search = params.get("crm_q") ?? "";
   const sort = params.get("crm_sort") ?? "recent";
   const period = params.get("crm_period") ?? "all";
+  const status = params.get("crm_status") ?? "open";
+  const filters = { origin: params.get("crm_origin") ?? "", product: params.get("crm_product") ?? "", area: params.get("crm_area") ?? "", specialty: params.get("crm_specialty") ?? "" };
+  const applyFilters = (next: ContactFilters) => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    for (const [key, value] of Object.entries(next)) { if (value.trim()) p.set(`crm_${key}`, value.trim()); else p.delete(`crm_${key}`); }
+    return p;
+  }, { replace: true });
   const owner = params.get("crm_owner");
   const pipelineId = Number(params.get("crm_pipeline") ?? 18784);
   const openDealId = params.get("crm_deal");
@@ -65,7 +73,7 @@ export function CrmBoard() {
   const [searchInput, setSearchInput] = useState(search);
   useEffect(() => { setSearchInput(search); }, [search]);
   const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner, pipelineId]);
+  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner, pipelineId, status, filters.origin, filters.product, filters.area, filters.specialty]);
 
   const [dragging, setDragging] = useState<CrmCard | null>(null);
   const [conversation, setConversation] = useState<DealRef | null>(null);
@@ -73,11 +81,12 @@ export function CrmBoard() {
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit];
+  const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit, status, filters.origin, filters.product, filters.area, filters.specialty];
   const q = useQuery({
     queryKey, placeholderData: keepPreviousData, refetchInterval: 120_000,
     queryFn: () => crmCall<CrmBoardResponse>("board", {
       pipeline_id: pipelineId, owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
+      status, origin: filters.origin || null, product: filters.product || null, area: filters.area || null, specialty: filters.specialty || null,
     }),
   });
   const data = q.data;
@@ -154,7 +163,7 @@ export function CrmBoard() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{data.pipeline.display_name}</h1>
-          <p className="text-sm text-muted-foreground">Negócios em aberto de {ownerLabel}</p>
+          <p className="text-sm text-muted-foreground">Negócios {({ open: "em aberto", won: "ganhos", lost: "perdidos", deleted: "excluídos" } as Record<string, string>)[status]} de {ownerLabel}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <form className="relative" onSubmit={(e) => { e.preventDefault(); setParam("crm_q", searchInput.trim() || null); }}>
@@ -179,6 +188,10 @@ export function CrmBoard() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Select value={status} onValueChange={(v) => setParam("crm_status", v === "open" ? null : v)}>
+          <SelectTrigger aria-label="Situação do negócio" className="h-9 w-[170px]"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="open">Em aberto</SelectItem><SelectItem value="won">Ganhos</SelectItem><SelectItem value="lost">Perdidos</SelectItem><SelectItem value="deleted">Excluídos</SelectItem></SelectContent>
+        </Select>
         <Select value={String(data.pipeline.piperun_pipeline_id)} onValueChange={(v) => {
           setParams((prev) => {
             const next = new URLSearchParams(prev);
@@ -222,9 +235,11 @@ export function CrmBoard() {
         </p>
       </div>
 
+      <CrmBoardFilters filters={filters} onApply={applyFilters} />
+
       {unknown && unknown.count > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          {unknown.count} negócio(s) em aberto estão numa etapa que não foi reconhecida e não aparecem nas colunas.
+          {unknown.count} negócio(s) estão numa etapa que não foi reconhecida.
         </p>
       )}
 
@@ -235,9 +250,10 @@ export function CrmBoard() {
             const t = totals.get(s.id);
             return (
               <Column key={s.id} stage={s} cards={cards} count={t?.count ?? 0} value={t?.value ?? 0} actions={actions}
-                canLoadMore={(t?.count ?? 0) > cards.length} onLoadMore={() => setLimit((l) => l + PAGE)} dropDisabled={move.isPending} />
+                canLoadMore={(t?.count ?? 0) > cards.length} onLoadMore={() => setLimit((l) => l + PAGE)} dropDisabled={move.isPending || status !== "open"} />
             );
           })}
+          {unknown && unknown.count > 0 && <Column stage={{ id: "unmapped", piperun_stage_id: 0, piperun_name: "Sem etapa", display_name: "Sem etapa reconhecida", position: 999, color: null, allow_win: false, allow_lose: false }} cards={cardsByStage.get(null) ?? []} count={unknown.count} value={unknown.value} actions={actions} canLoadMore={unknown.count > (cardsByStage.get(null)?.length ?? 0)} onLoadMore={() => setLimit((l) => l + PAGE)} dropDisabled />}
         </div>
         <DragOverlay>{dragging && <div className="w-[284px]"><CrmDealCardView card={dragging} stage={data.stages.find((s) => s.id === dragging.stage_id)} dragging /></div>}</DragOverlay>
       </DndContext>

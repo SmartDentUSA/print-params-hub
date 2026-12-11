@@ -183,6 +183,9 @@ const BoardIn = z.object({
   pipeline_id: z.number().int().optional(), owner: z.string().max(64).optional().nullable(),
   search: z.string().max(120).optional().nullable(), limit: z.number().int().min(1).max(500).optional(),
   sort: z.enum(["recent", "oldest", "created", "value"]).optional(), period_days: z.number().int().min(1).max(3650).optional().nullable(),
+  status: z.enum(["open", "won", "lost", "deleted"]).default("open"),
+  origin: z.string().trim().max(120).nullable().optional(), product: z.string().trim().max(120).nullable().optional(),
+  area: z.string().trim().max(120).nullable().optional(), specialty: z.string().trim().max(120).nullable().optional(),
 });
 const DealIn = z.object({ deal_id: uuid });
 const MoveIn = z.object({ deal_id: uuid, stage_id: uuid });
@@ -356,9 +359,10 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
 
   const { all, ownerId, ownerName, ownerKey, sellers } = await ownerScope(ctx, input.owner);
   const from = input.period_days ? new Date(Date.now() - input.period_days * 86400_000).toISOString() : null;
-  const { data: board, error } = await sb.rpc("fn_crm_board", {
+  const { data: board, error } = await sb.rpc("fn_crm_board_filtered", {
     p_pipeline: pipelineId, p_all: all, p_owner_id: ownerId, p_owner_name: ownerName,
     p_search: input.search?.trim() || null, p_limit: input.limit ?? 40, p_sort: input.sort ?? "recent", p_from: from,
+    p_status: input.status, p_origin: input.origin || null, p_product: input.product || null, p_area: input.area || null, p_specialty: input.specialty || null,
   });
   if (error) throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
   // Read only the canonical contacts already returned by the authorized board,
