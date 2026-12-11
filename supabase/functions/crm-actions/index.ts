@@ -15,6 +15,7 @@ import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { boardContact } from "./board-contact.ts";
+import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock } from "../_shared/omie-order.ts";
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
@@ -500,6 +501,31 @@ async function actionLostReasons() {
   return { reasons };
 }
 
+async function exportWonDeal(ctx: Ctx, deal: any) {
+  let proposal: any = null;
+  try {
+    const { data } = await sb.from("crm_proposals").select("*").eq("deal_id", deal.id).eq("status", "assinada").order("responded_at", { ascending: false }).limit(1).maybeSingle();
+    proposal = data;
+    const block = omieProposalBlock(proposal as any);
+    if (block) throw new OmieExportError(block, 409);
+    const leadId = await canonicalLeadId(deal.lead_id);
+    if (!leadId) throw new OmieExportError("Este negócio não está ligado a um lead canônico.", 409);
+    const { data: lead } = await sb.from("lia_attendances").select("id, omie_codigo_cliente").eq("id", leadId).is("merged_into", null).maybeSingle();
+    if (!lead) throw new OmieExportError("O cadastro canônico do cliente não foi encontrado.", 409);
+    const omie = await exportAcceptedProposalToOmie(sb, { deal, proposal, lead });
+    await logTimeline(deal, "crm_omie_order_created", `${deal.id}:${omie.orderCode}`, {
+      proposal_id: proposal.id, proposal_number: proposal.number, omie_client_code: omie.clientCode,
+      omie_order_code: omie.orderCode, omie_order_number: omie.orderNumber, omie_stage: "50", omie_stage_name: "Faturar", reused: omie.reused,
+    }, ctx);
+    return omie;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await logTimeline(deal, "crm_omie_export_failed", `${deal.id}:${Date.now()}`, { proposal_id: proposal?.id ?? null, proposal_number: proposal?.number ?? null, error: message.slice(0, 1200) }, ctx);
+    if (e instanceof OmieExportError) throw new HttpError(e.message, e.status);
+    throw e;
+  }
+}
+
 async function actionClose(ctx: Ctx, raw: unknown) {
   const input = parse(CloseIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
@@ -507,6 +533,8 @@ async function actionClose(ctx: Ctx, raw: unknown) {
   if (deal.status !== "aberta") throw new HttpError("Este negócio já está fechado.", 409);
   const blocked = closeBlock(await currentStage(deal), input.outcome);
   if (blocked) throw new HttpError(blocked, 409);
+  // No funil Vendas, a Omie confirma cliente + pedido em Faturar antes de qualquer fechamento.
+  const omie = input.outcome === "won" && Number(deal.pipeline_id) === 18784 ? await exportWonDeal(ctx, deal) : null;
   const first = isCrmFirst(deal.pipeline_id);
   const now = new Date();
   const closedAt = piperunLocalDateTime(now);
@@ -516,14 +544,15 @@ async function actionClose(ctx: Ctx, raw: unknown) {
     : { status: 3, lost_reason_id: input.lost_reason_id, reason_close: input.comment ?? "", closed_at: closedAt };
   if (!first) {
     const res = await piperunPut(PIPERUN_KEY, `deals/${requirePiperun(deal)}`, payload);
-    if (!res.success) throw new HttpError(`O PipeRun recusou marcar como ${input.outcome === "won" ? "ganho" : "perdido"}. Nada foi alterado.`, 502);
+    if (!res.success) throw new HttpError(`O PipeRun recusou marcar como ${input.outcome === "won" ? "ganho" : "perdido"}. O pedido Omie ${omie?.orderNumber ?? omie?.orderCode ?? ""} foi preservado; tente o Ganho novamente para concluir o CRM sem duplicá-lo.`, 502);
   }
-  await sb.from("deals").update(input.outcome === "won"
+  const { error: closeError } = await sb.from("deals").update(input.outcome === "won"
     ? { status: "ganha", closed_at: now.toISOString() }
     : { status: "perdida", closed_at: now.toISOString(), loss_reason: input.lost_reason_name ?? null, loss_comment: input.comment ?? null }).eq("id", deal.id);
+  if (closeError) throw new HttpError("O fechamento não foi gravado no CRM. O pedido Omie foi preservado; tente novamente sem criar outro pedido.", 500);
   const sent = first ? await pushLater(deal, "fechamento", (pid) => piperunPut(PIPERUN_KEY, `deals/${pid}`, payload)) : true;
-  await logTimeline(deal, "crm_deal_closed_manual", `${deal.id}:${input.outcome}`, { outcome: input.outcome, reason: input.lost_reason_name ?? null, comment: input.comment ?? null, piperun_synced: sent }, ctx);
-  return { ok: true, piperun_synced: sent };
+  await logTimeline(deal, "crm_deal_closed_manual", `${deal.id}:${input.outcome}`, { outcome: input.outcome, reason: input.lost_reason_name ?? null, comment: input.comment ?? null, piperun_synced: sent, omie_order_code: omie?.orderCode ?? null, omie_order_number: omie?.orderNumber ?? null }, ctx);
+  return { ok: true, piperun_synced: sent, omie };
 }
 
 /** Grava a nota no PipeRun (quando há negócio lá), no CRM e na timeline do lead. */

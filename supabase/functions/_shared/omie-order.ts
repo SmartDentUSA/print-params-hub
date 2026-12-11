@@ -1,0 +1,281 @@
+// Ganho no CRM → cliente e pedido de venda na Omie.
+// A proposta aceita é a fonte dos dados; nenhum valor ou código é inferido no cliente.
+
+export type OmieParty = {
+  entity: "pf" | "pj";
+  name?: string | null;
+  document?: string | null;
+  trade_name?: string | null;
+  state_registration?: string | null;
+  contact_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: {
+    street?: string | null; number?: string | null; complement?: string | null; district?: string | null;
+    postal_code?: string | null; city?: string | null; state?: string | null;
+  };
+};
+
+export type OmieProposal = {
+  id: string;
+  number: string;
+  status: string;
+  party: OmieParty;
+  items: Array<{ name: string; sku?: string | null; quantity: number; unit_price: number; list_price?: number | null }>;
+  totals: { total: number; freight?: number | null; payment_discount?: number | null };
+  payment_method?: string | null;
+  installments?: number | null;
+  freight_type?: string | null;
+  payment_terms?: {
+    ps?: { method?: string | null; entry_date?: string | null; entry_pct?: number | null; installments?: number | null; first_term_days?: number | null; interval_days?: number | null; due_day?: number | null };
+    mrr?: { first_date?: string | null; due_day?: number | null; comment?: string | null };
+    carrier?: string | null;
+  } | null;
+};
+
+export class OmieExportError extends Error {
+  constructor(message: string, public status = 502) { super(message); }
+}
+
+const text = (v: unknown) => { const s = String(v ?? "").trim(); return s || null; };
+const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
+const cut = (v: unknown, max: number) => (text(v) ?? "").slice(0, max) || undefined;
+const defined = <T extends Record<string, unknown>>(obj: T) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null)) as T;
+
+/** Dados mínimos para faturamento. Complemento e inscrição estadual são opcionais. */
+export function omiePartyMissing(party: OmieParty | null | undefined): string[] {
+  if (!party) return ["dados de PF ou PJ"];
+  const missing: string[] = [];
+  const pj = party.entity === "pj";
+  if (!text(party.name)) missing.push(pj ? "Razão social" : "Nome completo");
+  const doc = digits(party.document);
+  if (doc.length !== (pj ? 14 : 11)) missing.push(pj ? "CNPJ" : "CPF");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(party.email) ?? "")) missing.push("E-mail");
+  if (digits(party.phone).length < 10) missing.push("Telefone");
+  const a = party.address ?? {};
+  if (!text(a.street)) missing.push("Logradouro");
+  if (!text(a.number)) missing.push("Número do endereço");
+  if (!text(a.district)) missing.push("Bairro");
+  if (digits(a.postal_code).length !== 8) missing.push("CEP");
+  if (!text(a.city)) missing.push("Cidade");
+  if (!/^[A-Za-z]{2}$/.test(text(a.state) ?? "")) missing.push("UF");
+  return missing;
+}
+
+/** Bloqueia antes de qualquer chamada ao PipeRun ou à Omie. */
+export function omieProposalBlock(proposal: OmieProposal | null | undefined): string | null {
+  if (!proposal || proposal.status !== "assinada") return "Para dar Ganho em Vendas, é obrigatório ter uma proposta aceita pelo cliente.";
+  const missing = omiePartyMissing(proposal.party);
+  if (missing.length) return `A proposta aceita não tem todos os dados de ${proposal.party?.entity === "pj" ? "PJ" : "PF"}: ${missing.join(", ")}. Atualize o contato e gere uma nova proposta para o cliente aceitar.`;
+  if (!Array.isArray(proposal.items) || proposal.items.length === 0) return "A proposta aceita não tem itens para enviar à Omie.";
+  const withoutSku = proposal.items.filter((i) => !text(i.sku));
+  if (withoutSku.length) return `Todos os itens precisam do SKU usado como código Omie. Faltante em: ${withoutSku.map((i) => i.name).join("; ")}.`;
+  return null;
+}
+
+function dateParts(now: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+
+function isoToDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return { year, month, day };
+}
+
+function addDays(base: { year: number; month: number; day: number }, days: number) {
+  const d = new Date(Date.UTC(base.year, base.month - 1, base.day + days, 12));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+function withDueDay(base: { year: number; month: number; day: number }, dueDay?: number | null) {
+  if (!dueDay) return base;
+  const last = new Date(Date.UTC(base.year, base.month, 0)).getUTCDate();
+  return { ...base, day: Math.min(Math.max(1, Math.trunc(dueDay)), last) };
+}
+
+const brDate = (d: { year: number; month: number; day: number }) => `${String(d.day).padStart(2, "0")}/${String(d.month).padStart(2, "0")}/${d.year}`;
+const isoDate = (d: { year: number; month: number; day: number }) => `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+
+export type OmieInstallment = { data_vencimento: string; numero_parcela: number; percentual: number; valor: number; tipo_documento?: string };
+
+/** Parcelas customizadas da Omie (código 999), preservando o total aceito até o último centavo. */
+export function buildOmieInstallments(proposal: OmieProposal, now = new Date()): OmieInstallment[] {
+  const total = money(proposal.totals.total);
+  const ps = proposal.payment_terms?.ps ?? {};
+  const mrr = proposal.payment_terms?.mrr ?? {};
+  const count = Math.max(1, Math.min(999, Math.trunc(ps.installments ?? proposal.installments ?? 1)));
+  const entryPct = Math.max(0, Math.min(100, Number(ps.entry_pct) || 0));
+  const entryValue = ps.entry_date && entryPct > 0 ? money(total * entryPct / 100) : 0;
+  const financed = money(total - entryValue);
+  const values: Array<{ value: number; date: string }> = [];
+  if (entryValue > 0 && entryValue < total) values.push({ value: entryValue, date: ps.entry_date! });
+  const firstDays = Math.max(0, Math.trunc(ps.first_term_days ?? 30));
+  const interval = Math.max(1, Math.trunc(ps.interval_days ?? 30));
+  const base = mrr.first_date && !ps.method && !proposal.payment_method ? isoToDate(mrr.first_date) : dateParts(now);
+  let assigned = 0;
+  for (let i = 0; i < count; i++) {
+    const value = i === count - 1 ? money(financed - assigned) : money(financed / count);
+    assigned = money(assigned + value);
+    values.push({ value, date: isoDate(addDays(withDueDay(addDays(base, firstDays + i * interval), ps.due_day ?? mrr.due_day), 0)) });
+  }
+  if (!values.length) values.push({ value: total, date: isoDate(addDays(base, firstDays)) });
+  let pctAssigned = 0;
+  return values.map((v, i) => {
+    const percentual = i === values.length - 1 ? money(100 - pctAssigned) : money(total > 0 ? v.value * 100 / total : 100 / values.length);
+    pctAssigned = money(pctAssigned + percentual);
+    const method = ps.method ?? proposal.payment_method;
+    return { data_vencimento: brDate(isoToDate(v.date)), numero_parcela: i + 1, percentual, valor: v.value, ...(method === "Boleto" ? { tipo_documento: "BOL" } : {}) };
+  });
+}
+
+export function buildOmieClientPayload(party: OmieParty, opts: { integrationCode: string; omieCode?: number | null; byDocument?: boolean }): Record<string, unknown> {
+  const phone = digits(party.phone);
+  const national = phone.startsWith("55") && phone.length >= 12 ? phone.slice(2) : phone;
+  const payload = defined({
+    razao_social: cut(party.name, 60),
+    nome_fantasia: cut(party.trade_name ?? party.name, 100),
+    cnpj_cpf: digits(party.document),
+    email: cut(party.email, 500),
+    telefone1_ddd: cut(national.slice(0, 2), 5),
+    telefone1_numero: cut(national.slice(2), 15),
+    contato: cut(party.contact_name, 100),
+    endereco: cut(party.address?.street, 60),
+    endereco_numero: cut(party.address?.number, 60),
+    complemento: cut(party.address?.complement, 60),
+    bairro: cut(party.address?.district, 60),
+    cep: digits(party.address?.postal_code),
+    cidade: cut(party.address?.city, 40),
+    estado: cut(party.address?.state?.toUpperCase(), 2),
+    inscricao_estadual: cut(party.state_registration, 20),
+  });
+  if (opts.byDocument) return payload; // UpsertClienteCpfCnpj rejeita códigos de cliente/integração.
+  return { ...payload, ...(opts.omieCode ? { codigo_cliente_omie: opts.omieCode } : { codigo_cliente_integracao: opts.integrationCode }) };
+}
+
+export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; now?: Date }) {
+  const { dealId, proposal, clientCode } = input;
+  const parcels = buildOmieInstallments(proposal, input.now);
+  const freight = money(proposal.totals.freight ?? 0);
+  const discount = money(proposal.totals.payment_discount ?? 0);
+  const freightType = (proposal.freight_type ?? "").toUpperCase();
+  return {
+    cabecalho: defined({
+      codigo_cliente: clientCode,
+      codigo_pedido_integracao: `CRM:${dealId}`,
+      data_previsao: brDate(dateParts(input.now ?? new Date())),
+      etapa: "50", // Faturar, conforme a API oficial de Pedidos de Venda.
+      quantidade_itens: proposal.items.length,
+      codigo_parcela: "999",
+      qtde_parcelas: parcels.length,
+      ...(discount > 0 ? { tipo_desconto_pedido: "V", valor_desconto_pedido: discount } : {}),
+    }),
+    det: proposal.items.map((item, index) => ({
+      ide: { codigo_item_integracao: String(index + 1) },
+      produto: {
+        codigo_produto: String(item.sku).trim(),
+        descricao: String(item.name).slice(0, 120),
+        quantidade: Number(item.quantity),
+        unidade: "UN",
+        valor_unitario: money(item.unit_price),
+      },
+    })),
+    frete: { modalidade: freightType.startsWith("FOB") ? "1" : freightType.startsWith("CIF") ? "0" : "9", ...(freight > 0 ? { valor_frete: freight } : {}) },
+    informacoes_adicionais: { consumidor_final: "S", enviar_email: "N" },
+    observacoes: { obs_venda: [`Proposta ${proposal.number} aceita no CRM Smart Dent`, proposal.payment_terms?.carrier ? `Transportadora: ${proposal.payment_terms.carrier}` : null].filter(Boolean).join(" | ").slice(0, 2000) },
+    lista_parcelas: { parcela: parcels },
+  };
+}
+
+async function omieCall(endpoint: string, call: string, param: Record<string, unknown>, fetchImpl: typeof fetch): Promise<any> {
+  const appKey = Deno.env.get("OMIE_APP_KEY");
+  const appSecret = Deno.env.get("OMIE_APP_SECRET");
+  if (!appKey || !appSecret) throw new OmieExportError("A conexão com a Omie não está configurada.", 503);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetchImpl(`https://app.omie.com.br/api/v1${endpoint}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ call, app_key: appKey, app_secret: appSecret, param: [param] }), signal: controller.signal,
+    });
+    const raw = await res.text();
+    const data = raw ? JSON.parse(raw) : {};
+    const apiError = data?.faultstring || data?.error || (data?.fatal ? data?.description : null);
+    if (!res.ok || apiError) throw new OmieExportError(`Omie recusou ${call}: ${String(apiError || `HTTP ${res.status}`).slice(0, 700)}`, 502);
+    return data;
+  } catch (e) {
+    if (e instanceof OmieExportError) throw e;
+    throw new OmieExportError(`A Omie não respondeu em ${call}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 750), 502);
+  } finally { clearTimeout(timeout); }
+}
+
+const responseClientCode = (data: any) => Number(data?.codigo_cliente_omie ?? data?.codigo_cliente ?? data?.clientes_cadastro?.codigo_cliente_omie) || null;
+const responseOrder = (data: any) => {
+  const p = data?.pedido_venda_produto ?? data;
+  const c = p?.cabecalho ?? p;
+  return { code: Number(c?.codigo_pedido) || null, number: text(c?.numero_pedido), integration: text(c?.codigo_pedido_integracao) };
+};
+
+/** Executa com uma trava por negócio; uma resposta perdida pode ser repetida sem criar outro pedido. */
+export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id: string }; proposal: OmieProposal; lead: { id: string; omie_codigo_cliente?: number | null } }, fetchImpl: typeof fetch = fetch) {
+  const block = omieProposalBlock(input.proposal);
+  if (block) throw new OmieExportError(block, 409);
+  const key = `CRM:${input.deal.id}`;
+  const { data: existing } = await sb.from("crm_omie_exports").select("*").eq("deal_id", input.deal.id).maybeSingle();
+  if (existing?.status === "done") {
+    if (existing.proposal_id !== input.proposal.id) throw new OmieExportError(`Este negócio já tem o pedido ${existing.omie_order_number ?? existing.omie_order_code} ligado a outra proposta. Nenhum novo pedido foi criado.`, 409);
+    return { clientCode: Number(existing.omie_client_code), orderCode: Number(existing.omie_order_code), orderNumber: existing.omie_order_number ?? null, reused: true };
+  }
+  if (existing?.status === "processing" && existing.locked_at && Date.now() - new Date(existing.locked_at).getTime() < 120_000) {
+    throw new OmieExportError("Já existe um envio deste negócio para a Omie em andamento. Aguarde e tente novamente.", 409);
+  }
+  let claimed = false;
+  if (!existing) {
+    const { error } = await sb.from("crm_omie_exports").insert({ deal_id: input.deal.id, proposal_id: input.proposal.id, idempotency_key: key, status: "processing", attempts: 1, locked_at: new Date().toISOString() });
+    claimed = !error;
+  } else {
+    const { data } = await sb.from("crm_omie_exports").update({ proposal_id: input.proposal.id, status: "processing", attempts: Number(existing.attempts ?? 0) + 1, locked_at: new Date().toISOString(), last_error: null })
+      .eq("id", existing.id).eq("status", existing.status).eq("updated_at", existing.updated_at).select("id").maybeSingle();
+    claimed = !!data;
+  }
+  if (!claimed) throw new OmieExportError("Outro envio deste negócio começou ao mesmo tempo. Aguarde e tente novamente.", 409);
+
+  try {
+    let clientCode = Number(input.lead.omie_codigo_cliente) || null;
+    if (clientCode) {
+      await omieCall("/geral/clientes/", "UpsertCliente", buildOmieClientPayload(input.proposal.party, { integrationCode: `CRM:${input.lead.id}:${input.proposal.party.entity}`, omieCode: clientCode }), fetchImpl);
+    } else {
+      const upsert = await omieCall("/geral/clientes/", "UpsertClienteCpfCnpj", buildOmieClientPayload(input.proposal.party, { integrationCode: "", byDocument: true }), fetchImpl);
+      clientCode = responseClientCode(upsert);
+      if (!clientCode) {
+        const list = await omieCall("/geral/clientes/", "ListarClientes", { pagina: 1, registros_por_pagina: 1, apenas_importado_api: "N", clientesFiltro: { cnpj_cpf: digits(input.proposal.party.document) } }, fetchImpl);
+        clientCode = responseClientCode(list?.clientes_cadastro?.[0]);
+      }
+    }
+    if (!clientCode) throw new OmieExportError("A Omie atualizou o cliente, mas não devolveu o código necessário para o pedido.", 502);
+    await sb.from("lia_attendances").update({ omie_codigo_cliente: clientCode }).eq("id", input.lead.id).is("merged_into", null);
+
+    let order: { code: number | null; number: string | null; integration: string | null };
+    try {
+      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode }), fetchImpl));
+    } catch (firstError) {
+      // Se a primeira resposta se perdeu depois da gravação, recupera pelo código único em vez duplicar.
+      try {
+        const found = responseOrder(await omieCall("/produtos/pedido/", "ConsultarPedido", { codigo_pedido_integracao: key }, fetchImpl));
+        if (!found.code || found.integration !== key) throw firstError;
+        order = found;
+      } catch {
+        throw firstError;
+      }
+    }
+    if (!order.code) throw new OmieExportError("A Omie não devolveu o código do pedido. Confira antes de tentar novamente.", 502);
+    await sb.from("crm_omie_exports").update({ status: "done", omie_client_code: clientCode, omie_order_code: order.code, omie_order_number: order.number, locked_at: null, last_error: null }).eq("deal_id", input.deal.id);
+    return { clientCode, orderCode: order.code, orderNumber: order.number, reused: false };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await sb.from("crm_omie_exports").update({ status: "error", omie_client_code: null, locked_at: null, last_error: message.slice(0, 1500) }).eq("deal_id", input.deal.id).eq("status", "processing");
+    throw e;
+  }
+}

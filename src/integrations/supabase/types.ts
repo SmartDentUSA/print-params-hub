@@ -5364,6 +5364,55 @@ export type Database = {
           },
         ]
       }
+      crm_omie_exports: {
+        Row: {
+          attempts: number
+          created_at: string
+          deal_id: string
+          id: string
+          idempotency_key: string
+          last_error: string | null
+          locked_at: string | null
+          omie_client_code: number | null
+          omie_order_code: number | null
+          omie_order_number: string | null
+          proposal_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          deal_id: string
+          id?: string
+          idempotency_key: string
+          last_error?: string | null
+          locked_at?: string | null
+          omie_client_code?: number | null
+          omie_order_code?: number | null
+          omie_order_number?: string | null
+          proposal_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          deal_id?: string
+          id?: string
+          idempotency_key?: string
+          last_error?: string | null
+          locked_at?: string | null
+          omie_client_code?: number | null
+          omie_order_code?: number | null
+          omie_order_number?: string | null
+          proposal_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       crm_pipeline_stages: {
         Row: {
           aliases: string[]
