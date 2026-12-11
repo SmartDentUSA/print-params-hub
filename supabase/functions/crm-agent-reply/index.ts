@@ -15,6 +15,7 @@ import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
+import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
 import { authorizedSdrTest, automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, stopKeywordHit, withinSchedule } from "./logic.ts";
@@ -131,21 +132,11 @@ async function registerTeamLead(o: { origin: string; name: string; phone: string
   if (!r.ok || !out?.lead_id) throw new Error(`ingest_${r.status}: ${JSON.stringify(out).slice(0, 200)}`);
   const leadId = String(out.lead_id);
   if (o.onlyRegister) return { leadId, seller: null };
-  // O vendedor é definido logo depois do cadastro; espera um pouco por ele, como o simulador faz.
-  for (let i = 0; i < 6; i++) {
-    const { data: lead } = await sb.from("lia_attendances").select("proprietario_lead_crm, piperun_owner_id").eq("id", leadId).maybeSingle();
-    let member: { nome_completo: string; whatsapp_number: string | null } | null = null;
-    if (lead?.piperun_owner_id) member = (await sb.from("team_members").select("nome_completo, whatsapp_number").eq("piperun_owner_id", lead.piperun_owner_id).limit(1).maybeSingle()).data;
-    const ownerName = member?.nome_completo || lead?.proprietario_lead_crm || "";
-    if (!member && ownerName) member = (await sb.from("team_members").select("nome_completo, whatsapp_number").ilike("nome_completo", ownerName).limit(1).maybeSingle()).data;
-    const sellerPhone = digits(member?.whatsapp_number);
-    if (ownerName && !/distribuidor/i.test(ownerName) && sellerPhone) {
-      const { data: deal } = await sb.from("deals").select("piperun_deal_id").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-      return { leadId, seller: { first: ownerName.split(" ")[0], phone: sellerPhone, ticket: deal?.piperun_deal_id ? String(deal.piperun_deal_id) : leadId.slice(0, 8) } };
-    }
-    await sleep(4000);
-  }
-  return { leadId, seller: null };
+  // O vendedor é o dono do negócio aberto no Funil de vendas, lido só depois de o CRM terminar a distribuição.
+  const { seller, deal } = await assignedSeller(sb, leadId);
+  const sellerPhone = digits(seller?.whatsapp_number);
+  if (!seller || !sellerPhone) return { leadId, seller: null };
+  return { leadId, seller: { first: seller.nome_completo.split(" ")[0], phone: sellerPhone, ticket: deal?.piperun_deal_id ? String(deal.piperun_deal_id) : leadId.slice(0, 8) } };
 }
 const finish = (runId: string, status: string, patch: Record<string, unknown> = {}) =>
   sb.from("crm_agent_runs").update({ status, finished_at: new Date().toISOString(), ...patch }).eq("id", runId);

@@ -5,11 +5,11 @@
 // deno-lint-ignore-file no-explicit-any
 import { addDealNote } from "../_shared/piperun-field-map.ts";
 import { calendarEventIdFor, scheduleCrmMeeting, type MeetingEnv } from "../_shared/crm-meeting.ts";
+import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadProductGroup, loadProductRef, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { BRIEFING_TITLES, demoTitle } from "../_shared/meeting-metadata.ts";
 import { buildOptions, confirmationMessage, directHandoffMessage, offerMessage, pendingMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
 
-const VENDAS = 18784;
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const first = (n: string) => n.trim().split(/\s+/)[0];
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -29,25 +29,8 @@ export type SchedDeps = {
 };
 export type SchedOutcome = { leadId: string | null; pause: boolean; events: { kind: string; reason: string | null; deal_id?: string | null; member_name?: string | null }[]; summary: string };
 
-/** Vendedor designado e negócio aberto do Funil de vendas, lidos depois do cadastro oficial. */
-async function assigned(sb: any, leadId: string): Promise<{ seller: SchedSeller | null; deal: any | null }> {
-  for (let i = 0; i < 6; i++) {
-    const { data: lead } = await sb.from("lia_attendances").select("id, proprietario_lead_crm, piperun_owner_id").eq("id", leadId).maybeSingle();
-    const cols = "id, nome_completo, email, whatsapp_number, piperun_owner_id";
-    let seller: SchedSeller | null = null;
-    if (lead?.piperun_owner_id) seller = (await sb.from("team_members").select(cols).eq("ativo", true).eq("piperun_owner_id", String(lead.piperun_owner_id)).limit(1).maybeSingle()).data;
-    const ownerName = String(lead?.proprietario_lead_crm ?? "");
-    if (!seller && ownerName) seller = (await sb.from("team_members").select(cols).eq("ativo", true).ilike("nome_completo", ownerName).limit(1).maybeSingle()).data;
-    if (seller && !/distribuidor/i.test(seller.nome_completo)) {
-      const { data: deals } = await sb.from("deals").select("id, piperun_deal_id, lead_id, owner_id, owner_name, deal_title, status, pipeline_id, product").eq("lead_id", leadId).eq("status", "aberta").eq("pipeline_id", VENDAS).order("created_at", { ascending: false }).limit(5);
-      const deal = (deals ?? []).find((x: any) => String(x.owner_id ?? "") === String(seller!.piperun_owner_id ?? "")) ?? deals?.[0] ?? null;
-      if (deal) return { seller, deal };
-      if (i >= 3) return { seller, deal: null };
-    }
-    await new Promise((r) => setTimeout(r, 4000));
-  }
-  return { seller: null, deal: null };
-}
+/** Vendedor designado e negócio aberto do Funil de vendas, lidos depois do cadastro oficial (dono do negócio, nunca um dono antigo do cadastro). */
+const assigned = (sb: any, leadId: string): Promise<{ seller: SchedSeller | null; deal: any | null }> => assignedSeller(sb, leadId) as any;
 
 async function timeline(sb: any, leadId: string | null, type: string, key: string, data: Record<string, unknown>) {
   if (!leadId) return;
