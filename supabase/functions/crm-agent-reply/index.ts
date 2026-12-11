@@ -118,7 +118,7 @@ async function registerTeamLead(o: { origin: string; name: string; phone: string
   const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
     body: JSON.stringify({
-      source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone_raw: o.phone,
+      source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone: `+${o.phone}`, telefone_raw: o.phone,
       ...(o.product ? { produto_interesse: o.product } : {}),
       utm_source: "crm_agente", utm_medium: "whatsapp_agente", utm_campaign: o.origin, submission_id: o.key,
       form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : [])],
