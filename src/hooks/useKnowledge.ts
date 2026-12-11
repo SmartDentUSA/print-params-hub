@@ -1,3 +1,4 @@
+import { repairArticleJsonLd } from "../../supabase/functions/_shared/article-language";
 import { useState, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -107,7 +108,10 @@ function pickAllowed<T extends Record<string, any>>(obj: T): Record<string, any>
   const sanitized: Record<string, any> = {};
   for (const key of ALLOWED_CONTENT_KEYS) {
     if (key in obj) {
-      sanitized[key] = obj[key];
+      const value = obj[key];
+      sanitized[key] = /^content_html(?:_en|_es)?$/.test(key) && typeof value === 'string'
+        ? repairArticleJsonLd(value)
+        : value;
     }
   }
   return sanitized;

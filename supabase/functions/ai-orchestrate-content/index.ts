@@ -1,3 +1,4 @@
+import { repairArticleJsonLd } from "../_shared/article-language.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -824,16 +825,9 @@ Estrutura mínima obrigatória:
 
   </article>
 
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "HowTo",
-    "name": "Título do procedimento",
-    "step": []
-  }
-  </script>
-
 [RÓTULO: CONCLUSAO_VOZ_EAT]
+
+Não gere JSON-LD no HTML. O sistema publica os dados estruturados a partir dos campos do artigo.
 
 ${aiPrompt ? `
 **INSTRUÇÕES ADICIONAIS DO USUÁRIO:**
@@ -1124,7 +1118,7 @@ Você DEVE extrair e gerar o campo "veredictData" no JSON de resposta.
       console.warn('⚠️ Nenhuma FAQ gerada pela IA');
     }
 
-    let generatedHTML = parsedResponse.html;
+    let generatedHTML = repairArticleJsonLd(parsedResponse.html);
     const generatedFAQs = parsedResponse.faqs;
     const veredictData = (parsedResponse as any).veredictData || null;
 

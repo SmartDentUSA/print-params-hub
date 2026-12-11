@@ -1,18 +1,26 @@
 export type ArticleLanguage = 'pt' | 'en' | 'es';
 
-/** Repair URL auto-linking that older editors accidentally applied inside JSON-LD. */
+// Match only the type attribute, not data-type. Both quoted and bare values are valid HTML.
+const JSON_LD_SCRIPT = /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi;
+const JSON_LD_TYPE = /(?:^|\s)type\s*=\s*(?:"application\/ld\+json"|'application\/ld\+json'|application\/ld\+json(?=\s|$))/i;
+
+/** Preserve valid JSON-LD; repair only the known URL auto-link pattern or suppress the invalid block. */
 export function repairArticleJsonLd(html: string): string {
-  return html.replace(/<script\b([^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*)>([\s\S]*?)<\/script>/gi, (whole, attrs, json) => {
+  return html.replace(JSON_LD_SCRIPT, (whole, attrs: string, json: string) => {
+    // Consume complete attributes so a type-like phrase inside another attribute isn't mistaken for type.
+    const attributes = attrs.match(/[^\s=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s]+))?/g) || [];
+    if (!attributes.some((attribute) => JSON_LD_TYPE.test(attribute))) return whole;
     try { JSON.parse(json); return whole; } catch { /* Try only the known auto-link corruption. */ }
     const repaired = json.replace(/<a\s[^>]*>(https?:\/\/[^<]+)<\/a>/gi, '$1');
     try {
       const value = JSON.parse(repaired);
+      if (!value || typeof value !== 'object') return '';
       return `<script${attrs}>${JSON.stringify(value).replace(/</g, '\\u003c')}</script>`;
-    } catch { return whole; }
+    } catch { return ''; }
   });
 }
 
-export function hasArticleTranslation(article: any, language: ArticleLanguage): boolean {
+export function hasArticleTranslation(article: Partial<Record<'title_en' | 'title_es' | 'content_html_en' | 'content_html_es', string | null>>, language: ArticleLanguage): boolean {
   return language === 'pt' || Boolean(article[`title_${language}`]?.trim() && article[`content_html_${language}`]?.trim());
 }
 

@@ -1,3 +1,4 @@
+import { repairArticleJsonLd } from "../../supabase/functions/_shared/article-language";
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { Breadcrumb } from '@/components/Breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -401,21 +402,22 @@ export function KnowledgeContentViewer({ content }: KnowledgeContentViewerProps)
   ];
 
   const processedHTML = (() => {
-    if (!displayContent.content_html) return '';
+    const articleHtml = repairArticleJsonLd(displayContent.content_html || '');
+    if (!articleHtml) return '';
     try {
       const result = prettifyLinkLabels(
-        renderAuthorSignaturePlaceholders(displayContent.content_html, content.authors, language as 'pt' | 'en' | 'es'),
+        renderAuthorSignaturePlaceholders(articleHtml, content.authors, language as 'pt' | 'en' | 'es'),
         language
       );
       // Safeguard: if processing zeroed out the content, fall back to raw HTML
       if (!result && displayContent.content_html) {
         console.warn('KnowledgeContentViewer: processedHTML empty after transforms, using raw content_html');
-        return displayContent.content_html;
+        return articleHtml;
       }
       return result;
     } catch (err) {
       console.error('KnowledgeContentViewer: error processing HTML, using raw content_html', err);
-      return displayContent.content_html;
+      return articleHtml;
     }
   })();
 

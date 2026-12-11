@@ -1,3 +1,4 @@
+import { decodePublicSlug, legacySeoResinSlug, seoResinSlug } from "../_shared/seo-public.ts";
 import { articleText } from "../_shared/article-text.ts";
 import { localizeArticle, hasArticleTranslation, type ArticleLanguage } from "../_shared/article-language.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
@@ -952,19 +953,6 @@ function escapeHtml(text: string | undefined | null): string {
     .trim();
 }
 
-// FASE 4: Normalização de slugs
-function normalizeSlug(text: string): string {
-  return (text || '')
-    .toLowerCase()
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // Remove acentos
-    .replace(/[^\w\s-]/g, '') // Remove caracteres especiais
-    .replace(/\s+/g, '-') // Espaços → hífens
-    .replace(/-+/g, '-') // Remove hífens duplicados
-    .replace(/^-|-$/g, ''); // Remove hífens nas pontas
-}
-
 // ===== GTM TRACKING PIXELS =====
 const GTM_CONTAINER_ID = 'GTM-NZ64Q899';
 
@@ -1133,6 +1121,7 @@ async function generateBrandHTML(brandSlug: string, supabase: any): Promise<stri
     return '';
   }
   const brand = brandRes.data;
+  brandSlug = encodeURIComponent(brandSlug);
   if (!brand) return '';
 
   const modelsCount = brand.models?.length || 0;
@@ -1208,6 +1197,8 @@ async function generateModelHTML(brandSlug: string, modelSlug: string, supabase:
     return '';
   }
   const model = modelRes.data;
+  brandSlug = encodeURIComponent(brandSlug);
+  modelSlug = encodeURIComponent(modelSlug);
   if (!model) { console.log('Model not found:', modelSlug); return ''; }
 
   if (resinsRes.error) {
@@ -1280,7 +1271,7 @@ async function generateModelHTML(brandSlug: string, modelSlug: string, supabase:
       <h2>Resinas Disponíveis (${resinsCount})</h2>
       <ul>
         ${uniqueResins.map((r: any) => {
-          const resinSlug = `${r.resin_manufacturer}-${r.resin_name}`.toLowerCase().replace(/\s+/g, '-');
+          const resinSlug = seoResinSlug(`${r.resin_manufacturer}-${r.resin_name}`);
           return `<li><a href="/${brandSlug}/${modelSlug}/${resinSlug}">${r.resin_name}</a></li>`;
         }).join('') || ''}
       </ul>
@@ -1312,17 +1303,23 @@ async function generateResinHTML(brandSlug: string, modelSlug: string, resinSlug
     return '';
   }
 
-  const paramData = paramSets.find((p: any) => {
-    const dbSlug = normalizeSlug(`${p.resin_manufacturer}-${p.resin_name}`);
-    const requestSlug = normalizeSlug(resinSlug);
-    return dbSlug === requestSlug;
-  }) || paramSets[0];
+  const requestSlug = seoResinSlug(resinSlug);
+  const candidates = paramSets.filter((p: any) => p.resin_name?.trim());
+  const sourceSlug = (p: any) => `${p.resin_manufacturer}-${p.resin_name}`;
+  const aliases = candidates.filter((p: any) => legacySeoResinSlug(sourceSlug(p)) === resinSlug);
+  const aliasTargets = new Set(aliases.map((p: any) => seoResinSlug(sourceSlug(p))));
+  const paramData = candidates.find((p: any) => seoResinSlug(sourceSlug(p)) === requestSlug)
+    || (aliasTargets.size === 1 ? aliases[0] : undefined);
+  if (!paramData) return '';
 
   const { data: resinData, error: resinError } = await supabase
     .from('resins').select('*').eq('manufacturer', paramData.resin_manufacturer).eq('name', paramData.resin_name).eq('active', true).maybeSingle();
   if (resinError) console.error('Supabase error fetching resin:', resinError.message);
 
   const params = paramData;
+  brandSlug = encodeURIComponent(brandSlug);
+  modelSlug = encodeURIComponent(modelSlug);
+  resinSlug = encodeURIComponent(seoResinSlug(sourceSlug(paramData)));
   const baseUrl = 'https://www.smartdent.com.br';
   const resinName = params.resin_name;
   const resinManufacturer = params.resin_manufacturer;
@@ -2797,8 +2794,8 @@ async function generateDistribuidoresHTML(supabase: any): Promise<string> {
   <meta property="og:url" content="${canonical}" />
   <meta property="og:type" content="website" />
   ${buildAIHeadTags({ context: contextText, title, description, image: `${baseUrl}/og-fluxo-digital.jpg`, canonicalUrl: canonical })}
-  <script type="application/ld+json">${JSON.stringify(itemListSchema)}</script>
-  <script type="application/ld+json">${JSON.stringify(breadcrumbs)}</script>
+  <script type="application/ld+json">${safeLd(itemListSchema)}</script>
+  <script type="application/ld+json">${safeLd(breadcrumbs)}</script>
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:1100px;margin:0 auto;padding:1.5rem;color:#1e293b">
   <header style="margin-bottom:1.5rem">
@@ -2901,8 +2898,8 @@ async function generateEventosHTML(supabase: any): Promise<string> {
   <meta property="og:url" content="${canonical}" />
   <meta property="og:type" content="website" />
   ${buildAIHeadTags({ context: contextText, title, description, image: `${baseUrl}/og-fluxo-digital.jpg`, canonicalUrl: canonical })}
-  <script type="application/ld+json">${JSON.stringify(itemListSchema)}</script>
-  <script type="application/ld+json">${JSON.stringify(breadcrumbs)}</script>
+  <script type="application/ld+json">${safeLd(itemListSchema)}</script>
+  <script type="application/ld+json">${safeLd(breadcrumbs)}</script>
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:900px;margin:0 auto;padding:1.5rem;color:#1e293b">
   <header style="margin-bottom:1.5rem">
@@ -3075,9 +3072,10 @@ Deno.serve(async (req) => {
   
   // FIXED: Read original path from query parameter (set by Vercel rewrite)
   const originalPath = url.searchParams.get('originalPath') || '';
-  const path = originalPath.replace(/^\/+$/, '').replace(/^\//, ''); // Remove leading/trailing slashes
+  const [originalPathname, originalQuery = ''] = originalPath.split('?', 2);
+  const path = originalPathname.replace(/^\/+|\/+$/g, '');
   const segments = path.length === 0 ? [] : path.split('/').filter(Boolean);
-  const tab = (url.searchParams.get('tab') || '').toLowerCase();
+  const tab = (url.searchParams.get('tab') || new URLSearchParams(originalQuery).get('tab') || '').toLowerCase();
 
   // The old landing page was indexed under a slug with a trailing non-breaking
   // space (`/suport-resurces%C2%A0/`). Decode and normalize it so crawlers get
@@ -3180,11 +3178,11 @@ Deno.serve(async (req) => {
     } else if (segments.length === 0) {
       html = await generateHomepageHTML(supabase);
     } else if (segments.length === 1) {
-      html = await generateBrandHTML(segments[0], supabase);
+      html = await generateBrandHTML(decodePublicSlug(segments[0]), supabase);
     } else if (segments.length === 2) {
-      html = await generateModelHTML(segments[0], segments[1], supabase);
+      html = await generateModelHTML(decodePublicSlug(segments[0]), decodePublicSlug(segments[1]), supabase);
     } else if (segments.length === 3) {
-      html = await generateResinHTML(segments[0], segments[1], segments[2], supabase);
+      html = await generateResinHTML(decodePublicSlug(segments[0]), decodePublicSlug(segments[1]), decodePublicSlug(segments[2]), supabase);
     } else {
       notFoundReason = 'unknown_route';
     }

@@ -17,7 +17,6 @@ Deno.serve((req) => {
     'sitemap-conhecimento-pt.xml',
     'sitemap-conhecimento-en.xml',
     'sitemap-conhecimento-es.xml',
-    'sitemap-documentos.xml',
     'video-sitemap.xml',
   ];
   const entries = children.map((name) => `  <sitemap><loc>${BASE}/${name}</loc><lastmod>${now}</lastmod></sitemap>`).join('\n');
