@@ -18,6 +18,14 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
 }) {
   const phone = phoneDigits(card.telefone);
   const next = card.next_activity;
+  const equipment = (value: string | boolean | null | undefined) => value === true ? "Sim" : value === false ? "Não" : value?.trim() || "Não informado";
+  const contactFields = [
+    ["Origem do lead", card.origem_lead || "Não informada"],
+    ["Área de atuação", card.area_atuacao || "Não informada"],
+    ["Especialidade", card.especialidade || "Não informada"],
+    ["Tem scanner", equipment(card.tem_scanner)],
+    ["Tem impressora", equipment(card.tem_impressora)],
+  ];
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
     <div className={cn("rounded-xl border bg-card p-3 text-left shadow-sm transition-shadow hover:shadow-md", dragging && "rotate-1 shadow-lg ring-2 ring-primary/30")}>
@@ -36,6 +44,14 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
         <span className="truncate">{card.produto || "Sem produto"}</span>
         {Number(card.value) > 0 && <span className="ml-auto shrink-0 font-medium text-foreground">{formatBRL(card.value)}</span>}
       </div>
+      <dl className="mt-2.5 space-y-1 text-[11px] leading-4">
+        {contactFields.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-[92px_minmax(0,1fr)] gap-2">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
       <div className="mt-2.5 flex items-center gap-1.5">
         <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-md border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[11px] font-medium text-primary">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: stage?.color ?? "hsl(var(--primary))" }} />

@@ -14,6 +14,7 @@ import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
+import { boardContact } from "./board-contact.ts";
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
@@ -352,9 +353,22 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     p_search: input.search?.trim() || null, p_limit: input.limit ?? 40, p_sort: input.sort ?? "recent", p_from: from,
   });
   if (error) throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
+  // Read only the canonical contacts already returned by the authorized board,
+  // in bounded batches: never rejoin the full funnel or make per-card requests.
+  const cards = Array.isArray(board?.cards) ? board.cards : [];
+  const leadIds = [...new Set<string>(cards.map((card: { lead_id?: string | null }) => card.lead_id).filter((id: unknown): id is string => typeof id === "string"))];
+  const contacts = new Map<string, Record<string, unknown>>();
+  for (let offset = 0; offset < leadIds.length; offset += 200) {
+    const { data: rows, error: contactError } = await sb.from("lia_attendances")
+      .select("id, origem_primeiro_contato, origem_campanha, form_name, source, area_atuacao, especialidade, tem_scanner, tem_impressora")
+      .is("merged_into", null).in("id", leadIds.slice(offset, offset + 200));
+    if (contactError) throw new HttpError("Não foi possível carregar os dados dos contatos: " + contactError.message, 500);
+    for (const row of rows ?? []) contacts.set(row.id, row);
+  }
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined) })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
-    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board,
+    pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,
   };
 }
 

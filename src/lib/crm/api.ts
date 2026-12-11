@@ -39,6 +39,8 @@ export type CrmCard = {
   stage_id: string | null; stage_name: string | null; created_at: string | null; last_at: string | null;
   lead_id: string | null; nome: string; telefone: string | null; email: string | null; produto: string | null; empresa: string | null;
   next_activity: CrmNextActivity | null; open_activities: number;
+  origem_lead?: string | null; area_atuacao?: string | null; especialidade?: string | null;
+  tem_scanner?: string | boolean | null; tem_impressora?: string | boolean | null;
 };
 export type CrmBoardResponse = {
   me: { name: string; is_admin: boolean; team_member_id: string | null };
