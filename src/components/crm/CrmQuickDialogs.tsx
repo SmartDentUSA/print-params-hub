@@ -207,6 +207,41 @@ export function MeetingDialog({ deal, onClose }: { deal: DealRef | null; onClose
   );
 }
 
+export function ReopenDealDialog({ deal, onClose }: { deal: DealRef | null; onClose: () => void }) {
+  const refresh = useCrmRefresh();
+  const [reason, setReason] = useState("");
+  useEffect(() => { if (deal) setReason(""); }, [deal?.id]);
+  const save = useMutation({
+    mutationFn: () => crmCall<{ piperun_synced?: boolean; omie_order_number?: string | null }>("reopen", { deal_id: deal!.id, reason: reason.trim() }),
+    onSuccess: (r) => {
+      const omie = r?.omie_order_number ? ` O pedido ${r.omie_order_number} continua na Omie.` : "";
+      if (r?.piperun_synced === false) toast.warning(`Negócio reaberto. Salvo no CRM; o PipeRun ainda não recebeu.${omie}`); else toast.success(`Negócio reaberto.${omie}`);
+      refresh(deal!.id); onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Dialog open={!!deal} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Reabrir negócio ganho</DialogTitle>
+          <DialogDescription>{deal?.nome} — o negócio volta para Em aberto na mesma etapa. Um pedido já enviado à Omie não é alterado.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="crm-reopen-reason">Motivo da reabertura</Label>
+          <Textarea id="crm-reopen-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={2000} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || reason.trim().length < 3}>
+            {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Reabrir
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function CloseDealDialog({ deal, outcome, onClose, onDone }: {
   deal: DealRef | null; outcome: "won" | "lost"; onClose: () => void; onDone?: () => void;
 }) {

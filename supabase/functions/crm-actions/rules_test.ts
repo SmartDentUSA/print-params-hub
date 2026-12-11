@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { canAccessDeal, closeBlock, contractParty, defaultContractEntity, ownsDeal, piperunLocalDateTime, proposalTotals, safeFileName } from "./rules.ts";
+import { canAccessDeal, closeBlock, reopenBlock, contractParty, defaultContractEntity, ownsDeal, piperunLocalDateTime, proposalTotals, safeFileName } from "./rules.ts";
 
 const seller = { isAdmin: false, ownerId: 51616, name: "Janaína Santos" };
 
@@ -151,4 +151,14 @@ Deno.test("troca de funil: PipeRun confirma antes, exceto entre funis KOL; etapa
   assertEquals(targetStage(stages, "c")?.id, "c");
   assertEquals(targetStage(stages, "de-outro-funil"), null);
   assertEquals(targetStage([]), null);
+});
+
+Deno.test("reabrir: só administrador, só negócio ganho e sem segundo negócio aberto em Vendas", () => {
+  const base = { status: "ganha", isAdmin: true, pipelineId: 18784, otherOpenSalesDeals: 0 };
+  assertEquals(reopenBlock(base), null);
+  assertEquals(typeof reopenBlock({ ...base, isAdmin: false }), "string");
+  assertEquals(typeof reopenBlock({ ...base, status: "perdida" }), "string");
+  assertEquals(typeof reopenBlock({ ...base, status: "aberta" }), "string");
+  assertEquals(typeof reopenBlock({ ...base, otherOpenSalesDeals: 1 }), "string");
+  assertEquals(reopenBlock({ ...base, pipelineId: 107400, otherOpenSalesDeals: 1 }), null);
 });

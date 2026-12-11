@@ -20,7 +20,7 @@ import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
-  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
+  ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -192,6 +192,7 @@ const DealIn = z.object({ deal_id: uuid });
 const MoveIn = z.object({ deal_id: uuid, stage_id: uuid });
 const MovePipelineIn = z.object({ deal_id: uuid, pipeline_id: uuid, stage_id: uuid.optional().nullable() });
 const CloseIn = z.object({ deal_id: uuid, outcome: z.enum(["won", "lost"]), lost_reason_id: z.number().int().optional().nullable(), lost_reason_name: z.string().max(200).optional().nullable(), comment: z.string().max(2000).optional().nullable() });
+const ReopenIn = z.object({ deal_id: uuid, reason: z.string().trim().min(3).max(2000) });
 const NoteIn = z.object({ deal_id: uuid, body: z.string().trim().min(1).max(5000) });
 const VoiceNoteIn = z.object({ deal_id: uuid, audio_base64: z.string().min(100).max(VOICE_NOTE_MAX_BASE64), mime_type: z.string().trim().min(5).max(80), duration_seconds: z.number().int().min(1).max(600) });
 const ActivityIn = z.object({
@@ -465,6 +466,7 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
     pipelines,
     can_edit_owner: ctx.actor.isAdmin,
+    can_reopen: ctx.actor.isAdmin && deal.status === "ganha",
   };
 }
 
@@ -553,6 +555,36 @@ async function actionClose(ctx: Ctx, raw: unknown) {
   const sent = first ? await pushLater(deal, "fechamento", (pid) => piperunPut(PIPERUN_KEY, `deals/${pid}`, payload)) : true;
   await logTimeline(deal, "crm_deal_closed_manual", `${deal.id}:${input.outcome}`, { outcome: input.outcome, reason: input.lost_reason_name ?? null, comment: input.comment ?? null, piperun_synced: sent, omie_order_code: omie?.orderCode ?? null, omie_order_number: omie?.orderNumber ?? null }, ctx);
   return { ok: true, piperun_synced: sent, omie };
+}
+
+/** Desfaz um Ganho. O pedido já criado na Omie não é alterado; um novo Ganho com a mesma proposta reaproveita esse pedido. */
+async function actionReopen(ctx: Ctx, raw: unknown) {
+  const input = parse(ReopenIn, raw);
+  const deal = await loadDeal(ctx, input.deal_id);
+  if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+  let others = 0;
+  const leadId = await canonicalLeadId(deal.lead_id);
+  if (Number(deal.pipeline_id) === 18784 && leadId) {
+    const { count, error } = await sb.from("deals").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("pipeline_id", 18784).eq("status", "aberta").neq("id", deal.id);
+    if (error) throw new HttpError("Não foi possível conferir os outros negócios deste cliente. Tente novamente.", 503);
+    others = count ?? 0;
+  }
+  const blocked = reopenBlock({ status: deal.status, isAdmin: ctx.actor.isAdmin, pipelineId: deal.pipeline_id, otherOpenSalesDeals: others });
+  if (blocked) throw new HttpError(blocked, ctx.actor.isAdmin ? 409 : 403);
+  const first = isCrmFirst(deal.pipeline_id);
+  const pid = piperunDealId(deal);
+  const payload = { status: 0 };
+  if (!first && pid && PIPERUN_KEY) {
+    const res = await piperunPut(PIPERUN_KEY, `deals/${pid}`, payload);
+    if (!res.success) throw new HttpError("O PipeRun recusou reabrir o negócio. Nada foi alterado.", 502);
+  }
+  const { data: reopened, error } = await sb.from("deals").update({ status: "aberta", closed_at: null }).eq("id", deal.id).eq("status", "ganha").select("id").maybeSingle();
+  if (error) throw new HttpError("A reabertura não foi gravada no CRM. Tente novamente.", 500);
+  if (!reopened) throw new HttpError("Este negócio já não está como Ganho.", 409);
+  const sent = first ? await pushLater(deal, "reabertura", (id) => piperunPut(PIPERUN_KEY, `deals/${id}`, payload)) : true;
+  const { data: omie } = await sb.from("crm_omie_exports").select("omie_order_code, omie_order_number").eq("deal_id", deal.id).eq("status", "done").maybeSingle();
+  await logTimeline(deal, "crm_deal_reopened", `${deal.id}:${Date.now()}`, { reason: input.reason, previous_closed_at: deal.closed_at ?? null, piperun_synced: sent, omie_order_code: omie?.omie_order_code ?? null, omie_order_number: omie?.omie_order_number ?? null }, ctx);
+  return { ok: true, piperun_synced: sent, omie_order_number: omie?.omie_order_number ?? (omie?.omie_order_code ? String(omie.omie_order_code) : null) };
 }
 
 /** Grava a nota no PipeRun (quando há negócio lá), no CRM e na timeline do lead. */
@@ -1668,7 +1700,7 @@ async function actionProposalLink(ctx: Ctx, raw: unknown) {
 }
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
-  board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose,
+  board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose, reopen: actionReopen,
   add_note: actionNote, add_voice_note: actionVoiceNote, transcribe_activity_audio: actionTranscribeActivityAudio, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
   whatsapp_call_info: actionWhatsAppCallInfo, whatsapp_call: actionWhatsAppCall,

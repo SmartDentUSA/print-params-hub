@@ -166,3 +166,5 @@
 - Omie (11/12/2026): pedido do Ganho usa categoria 1.01.03 e conta Bradesco (padrão dos pedidos por integração) e converte o SKU no código interno do produto. Aguardando: novo clique em Ganho na SD-000009 e definição da conta para vendas no cartão.
 
 - Omie (11/12/2026, decisão do usuário): categoria 1.01.03 confirmada; o Ganho só gera o pedido de venda, nada no financeiro. Conta por forma de pagamento não será tratada. Aguardando novo clique em Ganho na SD-000009.
+
+- Reabrir Ganho (11/12/2026): opção criada para administradores, mantendo o pedido da Omie. Confirmado pelo usuário: só administradores reabrem. Aguardando resposta: o que fazer com o pedido da Omie. Falta ver funcionando num negócio real (PipeRun aceitando a reabertura).

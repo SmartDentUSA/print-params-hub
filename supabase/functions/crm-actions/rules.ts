@@ -37,6 +37,14 @@ export function closeBlock(stage: StageLocks | null, outcome: "won" | "lost"): s
   return null;
 }
 
+/** Reabrir desfaz um Ganho: só administradores, só negócio ganho e nunca criando um segundo negócio aberto em Vendas para o mesmo lead. */
+export function reopenBlock(input: { status: string | null; isAdmin: boolean; pipelineId: unknown; otherOpenSalesDeals: number }): string | null {
+  if (!input.isAdmin) return "Só administradores reabrem um negócio ganho.";
+  if (input.status !== "ganha") return "Só é possível reabrir um negócio que está como Ganho.";
+  if (Number(input.pipelineId) === 18784 && input.otherOpenSalesDeals > 0) return "Este cliente já tem outro negócio aberto no funil de Vendas. Feche-o antes de reabrir este.";
+  return null;
+}
+
 export const ACTIVITY_KINDS = ["ligacao", "reuniao", "follow_up", "tarefa"] as const;
 export type ActivityKind = typeof ACTIVITY_KINDS[number];
 export const ACTIVITY_LABEL: Record<ActivityKind, string> = {

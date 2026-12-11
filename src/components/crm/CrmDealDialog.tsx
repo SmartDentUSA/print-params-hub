@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRightLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Mail,
-  FileText, MessageCircle, PenLine, Plus, Trash2, Video, X,
+  FileText, MessageCircle, PenLine, Plus, RotateCcw, Trash2, Video, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ import { CrmStagePath } from "./CrmStagePath";
 import { MeetingReports } from "./CrmMeetingReport";
 import { MeetingBriefings } from "./CrmMeetingBriefing";
 import { ProposalDialog, ProposalsTab } from "./CrmProposals";
-import { ActivityDialog, CloseDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
+import { ActivityDialog, CloseDealDialog, ReopenDealDialog, MeetingDialog, NoteDialog, useCrmRefresh, type DealRef } from "./CrmQuickDialogs";
 import "@/styles/intelligence-dark.css";
 import "@/styles/crm.css";
 
@@ -76,6 +76,7 @@ function buildFeed(events: CrmEvent[], notes: CrmNote[], media: CrmMedia[] = [])
       reuniao_briefing: { title: "Briefing pré-reunião — em Agendamentos", detail: d.briefing?.resumo_executivo ?? (d.status === "generating" ? "Sendo preparado…" : null) },
       reuniao_analisada: { title: "Reunião analisada — relatório em Agendamentos", detail: d.analysis?.resumo ?? null },
       crm_deal_closed_manual: { title: d.outcome === "won" ? "Negócio marcado como ganho" : "Negócio marcado como perdido", detail: [d.reason, d.comment].filter(Boolean).join(" · ") },
+      crm_deal_reopened: { title: "Negócio reaberto", detail: [d.reason, d.omie_order_number ? `Pedido ${d.omie_order_number} mantido na Omie` : null].filter(Boolean).join(" · ") },
       crm_owner_changed: { title: `Responsável alterado: ${d.from ?? "—"} → ${d.to ?? "—"}` },
       crm_whatsapp_call_requested: { title: d.permission_request ? "Autorização de ligação solicitada pelo WhatsApp" : "Ligação solicitada pelo WhatsApp", detail: d.seller_name },
       crm_proposal_created: { title: `Proposta ${d.number ?? ""} criada`, detail: d.total != null ? formatBRL(d.total) : null },
@@ -109,6 +110,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   const [meetingFor, setMeetingFor] = useState<DealRef | null>(null);
   const [proposing, setProposing] = useState(false);
   const [closing, setClosing] = useState<{ deal: DealRef; outcome: "won" | "lost" } | null>(null);
+  const [reopening, setReopening] = useState<DealRef | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const q = useQuery({
@@ -263,6 +265,9 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                       <Button variant="outline" className="border-destructive/40 bg-destructive/5 text-destructive hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => setClosing({ deal: ref, outcome: "lost" })}>Perdido</Button>
                     </div>
+                  )}
+                  {d.can_reopen && d.deal.status === "ganha" && (
+                    <Button variant="outline" className="w-full justify-start" onClick={() => setReopening(ref)}><RotateCcw className="h-4 w-4" /> Reabrir</Button>
                   )}
                 </div>
 
@@ -428,6 +433,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
       <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
       <MeetingDialog deal={meetingFor} onClose={() => setMeetingFor(null)} />
       {d && <ProposalDialog key={d.deal.id} d={d} open={proposing} onClose={() => setProposing(false)} />}
+      <ReopenDealDialog deal={reopening} onClose={() => setReopening(null)} />
       <CloseDealDialog deal={closing?.deal ?? null} outcome={closing?.outcome ?? "won"} onClose={() => setClosing(null)} />
     </>
   );
