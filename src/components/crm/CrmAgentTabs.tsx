@@ -130,7 +130,10 @@ export function InstancesCard({ draft, set, meta }: Pick<TabProps, "set" | "meta
   return (
     <Card title="Instâncias de WhatsApp" icon={Smartphone}
       hint="Escolha em quais instâncias ativas este agente é usado. Cada instância atende por um agente só."
-      action={<span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">{ids.length} selecionada{ids.length === 1 ? "" : "s"}</span>}>
+      action={<div className="flex flex-wrap justify-end gap-2 text-[11px] text-muted-foreground">
+        <span className="rounded-full border px-2 py-0.5">{list.filter((i) => i.connected).length} conectadas</span>
+        <span className="rounded-full border px-2 py-0.5">{ids.length} selecionada{ids.length === 1 ? "" : "s"} neste agente</span>
+      </div>}>
       {list.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">Nenhuma instância ativa e conectada no momento.</p>
       ) : (

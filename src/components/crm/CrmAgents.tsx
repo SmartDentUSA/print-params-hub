@@ -40,7 +40,7 @@ export function CrmAgents() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("crm_agent");
   const open = (id: string | null) => setParams((prev) => { const n = new URLSearchParams(prev); if (id === "novo") n.delete("crm_agent_tab"); if (id) n.set("crm_agent", id); else { n.delete("crm_agent"); n.delete("crm_agent_tab"); } return n; }, { replace: true });
-  const q = useQuery({ queryKey: ["crm-agents"], queryFn: () => crmCall<CrmAgentList>("agent_list") });
+  const q = useQuery({ queryKey: ["crm-agents"], queryFn: () => crmCall<CrmAgentList>("agent_list"), staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchInterval: 30_000 });
   const [removing, setRemoving] = useState<CrmAgent | null>(null);
   const [adding, setAdding] = useState(false);
   const [seed, setSeed] = useState<AgentSeed | null>(null);
