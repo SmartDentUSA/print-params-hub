@@ -14,7 +14,7 @@ import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentC
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -160,6 +160,20 @@ async function resolveLead(inboxLeadId: string | null, remoteJid: string) {
   return null;
 }
 
+/**
+ * Destino do envio pela Evolution. Contato com identificador oculto (@lid) não aceita envio pelo identificador:
+ * usa o número real que o próprio WhatsApp informou nas mensagens dessa conversa. Nunca usa o telefone do cadastro
+ * do lead, porque um vínculo errado mandaria a resposta para outra pessoa.
+ */
+async function evolutionTarget(instance: string, jid: string, inboxId: string): Promise<string> {
+  if (!jid.endsWith("@lid")) return jid;
+  // O número real é gravado logo depois da chegada da mensagem; relê na hora de enviar.
+  const { data } = await sb.from("whatsapp_inbox").select("id, phone").eq("instance_name", instance).eq("remote_jid", jid).eq("direction", "inbound").order("created_at", { ascending: false }).limit(20);
+  const rows = data ?? [];
+  const pick = (r?: { phone: string | null }) => realPhone(r?.phone, jid);
+  return pick(rows.find((r) => r.id === inboxId)) ?? rows.map(pick).find(Boolean) ?? jid;
+}
+
 async function process(inboxId: string, wantDry: boolean) {
   const { data: row } = await sb.from("whatsapp_inbox")
     .select("id, created_at, direction, message_text, media_type, media_url, lead_id, instance_name, team_member_id, wa_message_id, is_group, sender_name, remote_jid, phone, raw_payload")
@@ -226,7 +240,7 @@ async function process(inboxId: string, wantDry: boolean) {
       inst = {
         id: tm.id, label: tm.nome_completo, instance: tm.evolution_instance_name, official: false,
         send: async (text) => {
-          const r = await evo("/message/sendText", tm as Instance, { number: String(row.remote_jid), text });
+          const r = await evo("/message/sendText", tm as Instance, { number: await evolutionTarget(String(row.instance_name), String(row.remote_jid), inboxId), text });
           return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
         },
         media: () => downloadMedia(tm as Instance, jidKey),

@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId } from "./logic.ts";
+import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId, realPhone } from "./logic.ts";
 
 const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
 const week = { enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(false), day(false)] };
@@ -54,4 +54,11 @@ Deno.test("disparo de campanha e automação não contam como pessoa assumindo a
   assertEquals(automatedOutbound({ message: { automationId: "a1", broadcastId: null } }, "broadcast"), false);
   assertEquals(automatedOutbound({ message: { automationId: "a1" } }, "any"), true);
   assertEquals(automatedOutbound({ message: { broadcastId: null, automationId: null, text: "oi" } }, "any"), false);
+});
+
+Deno.test("realPhone aceita só número real e nunca o identificador oculto", () => {
+  assertEquals(realPhone("5516997501531", "270900884713608@lid"), "5516997501531");
+  assertEquals(realPhone("270900884713608", "270900884713608@lid"), null);
+  assertEquals(realPhone(null, "270900884713608@lid"), null);
+  assertEquals(realPhone("1234567890123", "1234567890123@lid"), null);
 });

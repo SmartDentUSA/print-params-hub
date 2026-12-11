@@ -79,3 +79,10 @@ export function automatedOutbound(rawPayload: unknown, scope: "broadcast" | "any
   const has = (k: string) => m[k] != null && String(m[k]).trim() !== "";
   return scope === "broadcast" ? has("broadcastId") : ["broadcastId", "automationId", "workflowId", "sequenceId", "executionId"].some(has);
 }
+
+/** Número real de WhatsApp (10 a 13 dígitos) diferente do identificador oculto da conversa; senão, nada. */
+export function realPhone(phone: string | null | undefined, jid: string): string | null {
+  const d = String(phone ?? "").replace(/\D/g, "");
+  const lid = String(jid).split("@")[0].replace(/\D/g, "");
+  return d.length >= 10 && d.length <= 13 && d !== lid ? d : null;
+}
