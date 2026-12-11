@@ -159,7 +159,7 @@ export function buildOmieClientPayload(party: OmieParty, opts: { integrationCode
 const orderCategory = () => text(Deno.env.get("OMIE_ORDER_CATEGORY")) ?? "1.01.03";
 const orderAccount = () => Number(Deno.env.get("OMIE_ORDER_ACCOUNT")) || 6917002074;
 
-export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; productCodes: Record<string, number>; now?: Date }) {
+export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; productCodes: Record<string, number>; now?: Date; integrationKey?: string }) {
   const { dealId, proposal, clientCode, productCodes } = input;
   const parcels = buildOmieInstallments(proposal, input.now);
   const freight = money(proposal.totals.freight ?? 0);
@@ -168,7 +168,7 @@ export function buildOmieOrderPayload(input: { dealId: string; proposal: OmiePro
   return {
     cabecalho: defined({
       codigo_cliente: clientCode,
-      codigo_pedido_integracao: `CRM:${dealId}`,
+      codigo_pedido_integracao: input.integrationKey ?? `CRM:${dealId}`,
       data_previsao: brDate(dateParts(input.now ?? new Date())),
       etapa: "50", // Faturar, conforme a API oficial de Pedidos de Venda.
       quantidade_itens: proposal.items.length,
@@ -278,8 +278,9 @@ const responseOrder = (data: any) => {
 export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id: string }; proposal: OmieProposal; lead: { id: string; omie_codigo_cliente?: number | null } }, fetchImpl: typeof fetch = fetch) {
   const block = omieProposalBlock(input.proposal);
   if (block) throw new OmieExportError(block, 409);
-  const key = `CRM:${input.deal.id}`;
   const { data: existing } = await sb.from("crm_omie_exports").select("*").eq("deal_id", input.deal.id).maybeSingle();
+  // Depois de uma reabertura que excluiu o pedido, a chave ganha um sufixo novo e nunca reutiliza a do pedido excluído.
+  const key = text(existing?.idempotency_key) ?? `CRM:${input.deal.id}`;
   if (existing?.status === "done") {
     if (existing.proposal_id !== input.proposal.id) throw new OmieExportError(`Este negócio já tem o pedido ${existing.omie_order_number ?? existing.omie_order_code} ligado a outra proposta. Nenhum novo pedido foi criado.`, 409);
     return { clientCode: Number(existing.omie_client_code), orderCode: Number(existing.omie_order_code), orderNumber: existing.omie_order_number ?? null, reused: true };
@@ -306,7 +307,7 @@ export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id:
 
     let order: { code: number | null; number: string | null; integration: string | null };
     try {
-      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode, productCodes }), fetchImpl));
+      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode, productCodes, integrationKey: key }), fetchImpl));
     } catch (firstError) {
       // Se a primeira resposta se perdeu depois da gravação, recupera pelo código único em vez duplicar.
       try {
@@ -325,4 +326,35 @@ export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id:
     await sb.from("crm_omie_exports").update({ status: "error", omie_client_code: null, locked_at: null, last_error: message.slice(0, 1500) }).eq("deal_id", input.deal.id).eq("status", "processing");
     throw e;
   }
+}
+
+export const OMIE_INVOICED_MESSAGE = "Este pedido não pode ser excluído por ter sido faturado.";
+
+/**
+ * Reabertura de um Ganho: exclui o pedido somente enquanto ele está na etapa 50 (Faturar).
+ * Fora dela lança 409 antes de alterar qualquer coisa. Sem pedido gravado, não chama a Omie.
+ */
+export async function removeOmieOrderForReopen(sb: any, dealId: string, fetchImpl: typeof fetch = fetch): Promise<{ deleted: boolean; orderNumber: string | null }> {
+  const { data: row } = await sb.from("crm_omie_exports").select("*").eq("deal_id", dealId).maybeSingle();
+  if (!row) return { deleted: false, orderNumber: null };
+  if (row.status === "processing" && row.locked_at && Date.now() - new Date(row.locked_at).getTime() < 120_000) throw new OmieExportError("Há um envio deste negócio para a Omie em andamento. Aguarde e tente novamente.", 409);
+  if (row.status !== "done" || !row.omie_order_code) return { deleted: false, orderNumber: null };
+  const orderCode = Number(row.omie_order_code);
+  const orderNumber = text(row.omie_order_number) ?? String(orderCode);
+  let gone = false;
+  try {
+    const found = await omieCall("/produtos/pedido/", "ConsultarPedido", { codigo_pedido: orderCode }, fetchImpl);
+    const stage = text((found?.pedido_venda_produto ?? found)?.cabecalho?.etapa);
+    if (stage !== "50") throw new OmieExportError(OMIE_INVOICED_MESSAGE, 409);
+  } catch (e) {
+    // Pedido já excluído direto na Omie: não há o que excluir, só liberar o negócio.
+    if (e instanceof OmieExportError && e.status !== 409 && /n[ãa]o (est[áa] )?(cadastrad|encontrad|localizad)/i.test(e.message)) gone = true; else throw e;
+  }
+  if (!gone) await omieCall("/produtos/pedido/", "ExcluirPedido", { codigo_pedido: orderCode }, fetchImpl);
+  const round = Number(String(row.idempotency_key ?? "").split(":r")[1] ?? 0) + 1;
+  await sb.from("crm_omie_exports").update({
+    status: "error", omie_order_code: null, omie_order_number: null, locked_at: null,
+    idempotency_key: `CRM:${dealId}:r${round}`, last_error: `Pedido ${orderNumber} excluído da Omie na reabertura do negócio.`,
+  }).eq("deal_id", dealId);
+  return { deleted: !gone, orderNumber };
 }

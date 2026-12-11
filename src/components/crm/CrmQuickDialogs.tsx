@@ -212,9 +212,9 @@ export function ReopenDealDialog({ deal, onClose }: { deal: DealRef | null; onCl
   const [reason, setReason] = useState("");
   useEffect(() => { if (deal) setReason(""); }, [deal?.id]);
   const save = useMutation({
-    mutationFn: () => crmCall<{ piperun_synced?: boolean; omie_order_number?: string | null }>("reopen", { deal_id: deal!.id, reason: reason.trim() }),
+    mutationFn: () => crmCall<{ piperun_synced?: boolean; omie_order_deleted?: boolean; omie_order_number?: string | null }>("reopen", { deal_id: deal!.id, reason: reason.trim() }),
     onSuccess: (r) => {
-      const omie = r?.omie_order_number ? ` O pedido ${r.omie_order_number} continua na Omie.` : "";
+      const omie = r?.omie_order_deleted ? ` O pedido ${r.omie_order_number} foi excluído da Omie.` : "";
       if (r?.piperun_synced === false) toast.warning(`Negócio reaberto. Salvo no CRM; o PipeRun ainda não recebeu.${omie}`); else toast.success(`Negócio reaberto.${omie}`);
       refresh(deal!.id); onClose();
     },
@@ -225,7 +225,7 @@ export function ReopenDealDialog({ deal, onClose }: { deal: DealRef | null; onCl
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Reabrir negócio ganho</DialogTitle>
-          <DialogDescription>{deal?.nome} — o negócio volta para Em aberto na mesma etapa. Um pedido já enviado à Omie não é alterado.</DialogDescription>
+          <DialogDescription>{deal?.nome} — o negócio volta para Em aberto na mesma etapa. Se o pedido estiver em Faturar na Omie, ele será excluído; se já foi faturado, a reabertura não acontece.</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="crm-reopen-reason">Motivo da reabertura</Label>

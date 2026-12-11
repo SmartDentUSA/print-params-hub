@@ -15,7 +15,7 @@ import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
 import { normalizeEmptyQualifications } from "./contact-qualifications.ts";
 import { boardContact } from "./board-contact.ts";
-import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock } from "../_shared/omie-order.ts";
+import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock, removeOmieOrderForReopen } from "../_shared/omie-order.ts";
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
@@ -557,7 +557,7 @@ async function actionClose(ctx: Ctx, raw: unknown) {
   return { ok: true, piperun_synced: sent, omie };
 }
 
-/** Desfaz um Ganho. O pedido já criado na Omie não é alterado; um novo Ganho com a mesma proposta reaproveita esse pedido. */
+/** Desfaz um Ganho. Pedido da Omie em Faturar é excluído antes; fora de Faturar a reabertura é recusada sem alterar nada. */
 async function actionReopen(ctx: Ctx, raw: unknown) {
   const input = parse(ReopenIn, raw);
   const deal = await loadDeal(ctx, input.deal_id);
@@ -571,20 +571,24 @@ async function actionReopen(ctx: Ctx, raw: unknown) {
   }
   const blocked = reopenBlock({ status: deal.status, isAdmin: ctx.actor.isAdmin, pipelineId: deal.pipeline_id, otherOpenSalesDeals: others });
   if (blocked) throw new HttpError(blocked, ctx.actor.isAdmin ? 409 : 403);
+  let omie: { deleted: boolean; orderNumber: string | null };
+  try { omie = await removeOmieOrderForReopen(sb, deal.id); }
+  catch (e) { if (e instanceof OmieExportError) throw new HttpError(e.message, e.status); throw e; }
+  if (omie.deleted) await logTimeline(deal, "crm_omie_order_deleted", `${deal.id}:${omie.orderNumber}:${Date.now()}`, { omie_order_number: omie.orderNumber, reason: input.reason }, ctx);
+  const kept = omie.deleted ? ` O pedido ${omie.orderNumber} já foi excluído da Omie; tente reabrir novamente.` : " Nada foi alterado.";
   const first = isCrmFirst(deal.pipeline_id);
   const pid = piperunDealId(deal);
   const payload = { status: 0 };
   if (!first && pid && PIPERUN_KEY) {
     const res = await piperunPut(PIPERUN_KEY, `deals/${pid}`, payload);
-    if (!res.success) throw new HttpError("O PipeRun recusou reabrir o negócio. Nada foi alterado.", 502);
+    if (!res.success) throw new HttpError(`O PipeRun recusou reabrir o negócio.${kept}`, 502);
   }
   const { data: reopened, error } = await sb.from("deals").update({ status: "aberta", closed_at: null }).eq("id", deal.id).eq("status", "ganha").select("id").maybeSingle();
-  if (error) throw new HttpError("A reabertura não foi gravada no CRM. Tente novamente.", 500);
+  if (error) throw new HttpError(`A reabertura não foi gravada no CRM.${kept}`, 500);
   if (!reopened) throw new HttpError("Este negócio já não está como Ganho.", 409);
   const sent = first ? await pushLater(deal, "reabertura", (id) => piperunPut(PIPERUN_KEY, `deals/${id}`, payload)) : true;
-  const { data: omie } = await sb.from("crm_omie_exports").select("omie_order_code, omie_order_number").eq("deal_id", deal.id).eq("status", "done").maybeSingle();
-  await logTimeline(deal, "crm_deal_reopened", `${deal.id}:${Date.now()}`, { reason: input.reason, previous_closed_at: deal.closed_at ?? null, piperun_synced: sent, omie_order_code: omie?.omie_order_code ?? null, omie_order_number: omie?.omie_order_number ?? null }, ctx);
-  return { ok: true, piperun_synced: sent, omie_order_number: omie?.omie_order_number ?? (omie?.omie_order_code ? String(omie.omie_order_code) : null) };
+  await logTimeline(deal, "crm_deal_reopened", `${deal.id}:${Date.now()}`, { reason: input.reason, previous_closed_at: deal.closed_at ?? null, piperun_synced: sent, omie_order_deleted: omie.deleted, omie_order_number: omie.orderNumber }, ctx);
+  return { ok: true, piperun_synced: sent, omie_order_deleted: omie.deleted, omie_order_number: omie.orderNumber };
 }
 
 /** Grava a nota no PipeRun (quando há negócio lá), no CRM e na timeline do lead. */

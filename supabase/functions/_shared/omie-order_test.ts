@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
+import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, removeOmieOrderForReopen, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
 
 const proposal: OmieProposal = {
   id: "ccc55ba9-1204-44ca-b2e7-f030151f6d04",
@@ -134,4 +134,42 @@ Deno.test("SKU inexistente ou produto inativo bloqueia antes de criar o pedido",
   await assertRejects(() => resolveOmieProducts(proposal.items, omieFetch([{ faultstring: "ERROR: Produto não cadastrado" }]).fetchImpl), Error, "não foi localizado");
   await assertRejects(() => resolveOmieProducts(proposal.items, omieFetch([{ codigo_produto: 1, codigo: "1899", inativo: "S" }]).fetchImpl), Error, "inativo");
   assertThrows(() => buildOmieOrderPayload({ dealId: "d", proposal, clientCode: 1, productCodes: {} }), Error, "não foi localizado");
+});
+
+function exportsTable(row: Record<string, unknown> | null) {
+  const updates: Array<Record<string, unknown>> = [];
+  const sb = { from: () => ({
+    select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: row }) }) }),
+    update: (v: Record<string, unknown>) => { updates.push(v); return { eq: () => Promise.resolve({ error: null }) }; },
+  }) };
+  return { sb, updates };
+}
+const doneRow = { deal_id: "d1", status: "done", omie_order_code: 7530276807, omie_order_number: "16838", idempotency_key: "CRM:d1" };
+
+Deno.test("reabrir: pedido em Faturar (etapa 50) é excluído e o próximo Ganho usa chave nova", async () => {
+  const mock = omieFetch([{ pedido_venda_produto: { cabecalho: { etapa: "50" } } }, { codigo_status: "0" }]);
+  const t = exportsTable(doneRow);
+  assertEquals(await removeOmieOrderForReopen(t.sb, "d1", mock.fetchImpl), { deleted: true, orderNumber: "16838" });
+  assertEquals(mock.calls.map((c) => c.call), ["ConsultarPedido", "ExcluirPedido"]);
+  assertEquals(mock.calls[1].param, { codigo_pedido: 7530276807 });
+  assertEquals(t.updates[0].idempotency_key, "CRM:d1:r1");
+  assertEquals(t.updates[0].omie_order_code, null);
+});
+
+Deno.test("reabrir: pedido fora de Faturar bloqueia com a mensagem de faturado e não exclui nada", async () => {
+  const mock = omieFetch([{ pedido_venda_produto: { cabecalho: { etapa: "60" } } }]);
+  const t = exportsTable(doneRow);
+  await assertRejects(() => removeOmieOrderForReopen(t.sb, "d1", mock.fetchImpl), Error, "Este pedido não pode ser excluído por ter sido faturado.");
+  assertEquals(mock.calls.map((c) => c.call), ["ConsultarPedido"]);
+  assertEquals(t.updates.length, 0);
+});
+
+Deno.test("reabrir: sem pedido gravado não chama a Omie; falha da Omie não libera a reabertura", async () => {
+  const none = omieFetch([]);
+  assertEquals(await removeOmieOrderForReopen(exportsTable(null).sb, "d1", none.fetchImpl), { deleted: false, orderNumber: null });
+  assertEquals(await removeOmieOrderForReopen(exportsTable({ ...doneRow, status: "error", omie_order_code: null }).sb, "d1", none.fetchImpl), { deleted: false, orderNumber: null });
+  assertEquals(none.calls.length, 0);
+  const t = exportsTable(doneRow);
+  await assertRejects(() => removeOmieOrderForReopen(t.sb, "d1", omieFetch([{ faultstring: "ERROR: Consumo redundante detectado" }]).fetchImpl));
+  assertEquals(t.updates.length, 0);
 });
