@@ -147,6 +147,7 @@
 - [ ] Envio do telefone no cadastro dos leads da loja sem e-mail (mesmo campo recusado) — aguardando autorização do usuário.
 
 ## SDR - Para reuniões: lacunas fechadas em 11/12/2026 (aguardando teste real)
+- [x] Respostas do SDR em texto simples, frases curtas e foco na dúvida, sem blocos de catálogo ou negrito; mesma orientação no WhatsApp e no chat de teste, sem alterar a API oficial.
 - [x] Demonstração só depois do perfil essencial; conhecimento do catálogo por relevância; respostas do chat gravadas na ficha; agenda segura; pendências de encaminhamento no painel.
 - [ ] Teste real no celular 5519992612348 (nome → produto → qualificação → ficha → horários → reunião). Depende de mensagem do usuário.
 - [ ] Datas do recesso para bloquear na agenda do agente (aguarda o usuário).

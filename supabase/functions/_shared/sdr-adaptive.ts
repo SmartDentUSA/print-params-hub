@@ -197,6 +197,12 @@ export function adaptiveBlock(c: AdaptiveContext): string {
     : "## Demonstração: liberada\nO perfil essencial já é conhecido: depois de responder à dúvida, pode oferecer a demonstração.");
   out.push([
     "## Como usar",
+    "- FORMATO DA RESPOSTA AO CONTATO: conversa de WhatsApp, não mostruário, ficha técnica ou catálogo. Esta regra de apresentação prevalece sobre exemplos e fluxos configurados; não altera as regras de qualificação, conhecimento ou encaminhamento.",
+    "- Responda primeiro à dúvida específica em duas ou três frases curtas, usando somente os fatos relevantes do conhecimento validado. Não despeje todos os equipamentos, softwares, materiais, serviços e cursos do pacote numa única resposta.",
+    "- Escreva em texto simples: sem negrito, asteriscos, títulos, subtítulos ou marcadores de lista. Não destaque parágrafos inteiros nem use rótulos como Equipamentos: / Softwares: / Serviços: em sequência.",
+    "- Separe ideias com uma linha em branco. Cada parágrafo deve ter uma ou duas frases curtas; deixe a única pergunta de continuidade num parágrafo separado.",
+    "- Se o contato pedir a composição completa, apresente os itens em frases curtas e parágrafos separados, sem omitir o que foi solicitado. Para perguntas sobre preço, pagamento ou exocad, responda só a esse assunto, sem repetir a composição inteira.",
+    "- Não copie o formato de respostas antigas do histórico: mesmo que estejam longas ou em negrito, use este formato leve agora. Não comente com o contato sobre essa mudança de formato.",
     "- Se o cadastro traz um nome de pessoa, trate o contato pelo primeiro nome já na primeira resposta; se não parecer nome de pessoa, não use.",
     "- Fale do produto com o conhecimento validado acima antes de oferecer demonstração: responda o que foi perguntado com o que está escrito ali.",
     "- Enquanto houver item em \"Falta saber\", termine a resposta com a próxima pergunta dessa lista (uma só), em vez de apenas oferecer demonstração.",
