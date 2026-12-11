@@ -21,7 +21,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
     body='User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /smartops/\nDisallow: /social/\nDisallow: /suporte-tecnico/\nDisallow: /api/\n\nSitemap: '+PUBLIC_ORIGIN+'/sitemap-index.xml\n\n# Índice complementar para agentes de IA\n# '+PUBLIC_ORIGIN+'/llms.txt\n# '+PUBLIC_ORIGIN+'/llms-full.txt\n';
   } else if(name === 'sitemap-index.xml') {
     type='application/xml';
-    body='<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+Object.keys(feeds).filter(n=>n.endsWith('.xml') && n!=='rss.xml').map(n=>'<sitemap><loc>'+xmlEscape(PUBLIC_ORIGIN+'/'+n)+'</loc></sitemap>').join('')+'</sitemapindex>';
+    body='<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+Object.keys(feeds).filter(n=>n.endsWith('.xml') && n!=='rss.xml' && n!=='sitemap-documentos.xml').map(n=>'<sitemap><loc>'+xmlEscape(PUBLIC_ORIGIN+'/'+n)+'</loc></sitemap>').join('')+'</sitemapindex>';
   } else {
     const feed=feeds[name];
     if(!feed)return res.status(404).end();

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { sameSiteSitemapUrl, xmlEscape } from "../_shared/seo-public.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 
 const corsHeaders = {
@@ -22,11 +23,9 @@ Deno.serve(async (req) => {
     const { data: documents, error } = await supabase
       .from('resin_documents')
       .select(`
-        id,
-        document_name,
         file_url,
         updated_at,
-        resins!inner(name, manufacturer, slug, external_id)
+        resins!inner(id)
       `)
       .eq('active', true)
       .order('updated_at', { ascending: false });
@@ -36,7 +35,7 @@ Deno.serve(async (req) => {
       throw error;
     }
 
-    const baseUrl = 'https://www.smartdent.com.br';
+    const seen = new Set<string>();
     const now = new Date().toISOString().split('T')[0];
 
     let sitemap = `<?xml version="1.0" encoding="UTF-8"?>
@@ -46,19 +45,17 @@ Deno.serve(async (req) => {
     // Adicionar cada documento ao sitemap
     if (documents && documents.length > 0) {
       for (const doc of documents) {
-        const lastmod = doc.updated_at 
-          ? new Date(doc.updated_at).toISOString().split('T')[0] 
+        const lastmod = doc.updated_at
+          ? new Date(doc.updated_at).toISOString().split('T')[0]
           : now;
-        
-        const resin = doc.resins as any;
-        const externalIdLabel = resin.external_id 
-          ? `ID Loja: ${resin.external_id}` 
-          : 'ID Loja: N/A';
-        
+
+        const documentUrl = sameSiteSitemapUrl(doc.file_url);
+        if (!documentUrl || seen.has(documentUrl)) continue;
+        seen.add(documentUrl);
+
         sitemap += `
-  <!-- Documento: ${doc.document_name} | Resina: ${resin.name} | ${externalIdLabel} -->
   <url>
-    <loc>${doc.file_url}</loc>
+    <loc>${xmlEscape(documentUrl)}</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
     <lastmod>${lastmod}</lastmod>
@@ -70,7 +67,7 @@ Deno.serve(async (req) => {
     sitemap += `
 </urlset>`;
 
-    console.log(`Generated documents sitemap with ${documents?.length || 0} PDFs`);
+    console.log(`Generated documents sitemap with ${seen.size} local PDFs`);
 
     return new Response(sitemap, {
       headers: {

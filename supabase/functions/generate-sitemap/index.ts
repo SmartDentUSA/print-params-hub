@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { PUBLIC_SITE, seoResinSlug, uniqueSitemapXml, xmlEscape } from "../_shared/seo-public.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 
 const corsHeaders = {
@@ -32,7 +33,8 @@ Deno.serve(async (req) => {
     // Fetch all active models with their brand association
     const { data: models, error: modelsError } = await supabase
       .from('models')
-      .select('slug, brand_id, updated_at, brands!inner(slug)')
+      .select('slug, brand_id, updated_at, brands!inner(slug,active)')
+      .eq('brands.active', true)
       .eq('active', true)
       .order('name');
 
@@ -41,16 +43,16 @@ Deno.serve(async (req) => {
       throw modelsError;
     }
 
-    const baseUrl = 'https://www.smartdent.com.br';
+    const baseUrl = PUBLIC_SITE;
     const now = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
 
     // Build sitemap XML
     let sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  
+
   <!-- Homepage -->
   <url>
-    <loc>${baseUrl}/</loc>
+    <loc>${xmlEscape(`${baseUrl}/`)}</loc>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
     <lastmod>${now}</lastmod>
@@ -62,9 +64,8 @@ Deno.serve(async (req) => {
       for (const brand of brands) {
         const lastmod = brand.updated_at ? new Date(brand.updated_at).toISOString().split('T')[0] : now;
         sitemap += `
-  <!-- Brand: ${brand.slug} -->
   <url>
-    <loc>${baseUrl}/${brand.slug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/${brand.slug}`)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
     <lastmod>${lastmod}</lastmod>
@@ -81,9 +82,8 @@ Deno.serve(async (req) => {
 
         const lastmod = model.updated_at ? new Date(model.updated_at).toISOString().split('T')[0] : now;
         sitemap += `
-  <!-- Model: ${model.slug} -->
   <url>
-    <loc>${baseUrl}/${brandSlug}/${model.slug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/${brandSlug}/${model.slug}`)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
     <lastmod>${lastmod}</lastmod>
@@ -91,6 +91,8 @@ Deno.serve(async (req) => {
 `;
       }
     }
+
+    const activeModels = new Set(models.map((m) => JSON.stringify([m.brands.slug, m.slug])));
 
     // Fetch resins (unique combinations)
     const { data: resins, error: resinsError } = await supabase
@@ -107,15 +109,13 @@ Deno.serve(async (req) => {
       ])).values()];
 
       for (const resin of uniqueResins) {
-        const resinSlug = `${resin.resin_manufacturer}-${resin.resin_name}`
-          .toLowerCase()
-          .replace(/\s+/g, '-')
-          .replace(/[^\w-]/g, '');
-        
+        if (!activeModels.has(JSON.stringify([resin.brand_slug, resin.model_slug]))) continue;
+        const resinSlug = seoResinSlug(`${resin.resin_manufacturer}-${resin.resin_name}`);
+        if (!resinSlug) continue;
+
         sitemap += `
-  <!-- Resin: ${resin.resin_name} -->
   <url>
-    <loc>${baseUrl}/${resin.brand_slug}/${resin.model_slug}/${resinSlug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/${resin.brand_slug}/${resin.model_slug}/${resinSlug}`)}</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
     <lastmod>${now}</lastmod>
@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
     sitemap += `
   <!-- Knowledge Hub -->
   <url>
-    <loc>${baseUrl}/base-conhecimento</loc>
+    <loc>${xmlEscape(`${baseUrl}/base-conhecimento`)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
     <lastmod>${now}</lastmod>
@@ -145,9 +145,8 @@ Deno.serve(async (req) => {
       for (const cat of categories) {
         const letter = cat.letter.toLowerCase();
         sitemap += `
-  <!-- Knowledge Category: ${cat.letter} -->
   <url>
-    <loc>${baseUrl}/base-conhecimento/${letter}</loc>
+    <loc>${xmlEscape(`${baseUrl}/base-conhecimento/${letter}`)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
     <lastmod>${now}</lastmod>
@@ -162,14 +161,13 @@ Deno.serve(async (req) => {
 
         if (contents && contents.length > 0) {
           for (const content of contents) {
-            const lastmod = content.updated_at 
-              ? new Date(content.updated_at).toISOString().split('T')[0] 
+            const lastmod = content.updated_at
+              ? new Date(content.updated_at).toISOString().split('T')[0]
               : now;
-            
+
             sitemap += `
-  <!-- Article: ${content.slug} -->
   <url>
-    <loc>${baseUrl}/base-conhecimento/${letter}/${content.slug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/base-conhecimento/${letter}/${content.slug}`)}</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
     <lastmod>${lastmod}</lastmod>
@@ -200,15 +198,14 @@ Deno.serve(async (req) => {
             console.warn(`Invalid URL in product slug: ${productSlug}`);
           }
         }
-        
-        const lastmod = product.updated_at 
-          ? new Date(product.updated_at).toISOString().split('T')[0] 
+
+        const lastmod = product.updated_at
+          ? new Date(product.updated_at).toISOString().split('T')[0]
           : now;
-        
+
         sitemap += `
-  <!-- Produto: ${product.name} -->
   <url>
-    <loc>${baseUrl}/produtos/${productSlug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/produtos/${productSlug}`)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
     <lastmod>${lastmod}</lastmod>
@@ -238,15 +235,14 @@ Deno.serve(async (req) => {
             console.warn(`Invalid URL in testimonial slug: ${videoSlug}`);
           }
         }
-        
-        const lastmod = video.updated_at 
-          ? new Date(video.updated_at).toISOString().split('T')[0] 
+
+        const lastmod = video.updated_at
+          ? new Date(video.updated_at).toISOString().split('T')[0]
           : now;
-        
+
         sitemap += `
-  <!-- Depoimento: ${video.name} -->
   <url>
-    <loc>${baseUrl}/depoimentos/${videoSlug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/depoimentos/${videoSlug}`)}</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
     <lastmod>${lastmod}</lastmod>
@@ -265,14 +261,13 @@ Deno.serve(async (req) => {
 
     if (configs && configs.length > 0) {
       for (const config of configs) {
-        const lastmod = config.updated_at 
-          ? new Date(config.updated_at).toISOString().split('T')[0] 
+        const lastmod = config.updated_at
+          ? new Date(config.updated_at).toISOString().split('T')[0]
           : now;
-        
+
         sitemap += `
-  <!-- Configuração: ${config.name} -->
   <url>
-    <loc>${baseUrl}/categorias/${config.slug}</loc>
+    <loc>${xmlEscape(`${baseUrl}/categorias/${config.slug}`)}</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
     <lastmod>${lastmod}</lastmod>
@@ -281,38 +276,13 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 🆕 Documentos Técnicos (PDFs)
-    const { data: documents } = await supabase
-      .from('resin_documents')
-      .select('file_url, updated_at, document_name')
-      .eq('active', true)
-      .order('updated_at', { ascending: false })
-      .limit(100); // Limitar para não sobrecarregar
-
-    if (documents && documents.length > 0) {
-      for (const doc of documents) {
-        const lastmod = doc.updated_at 
-          ? new Date(doc.updated_at).toISOString().split('T')[0] 
-          : now;
-        
-        sitemap += `
-  <!-- Documento Técnico: ${doc.document_name} -->
-  <url>
-    <loc>${doc.file_url}</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-    <lastmod>${lastmod}</lastmod>
-  </url>
-`;
-      }
-    }
-
+    // Downloads stay linked from their articles; external PDFs do not belong in this sitemap.
     sitemap += `
 </urlset>`;
 
     console.log(`Generated sitemap with ${brands?.length || 0} brands and ${models?.length || 0} models`);
 
-    return new Response(sitemap, {
+    return new Response(uniqueSitemapXml(sitemap), {
       headers: {
         ...corsHeaders,
         'Content-Type': 'application/xml; charset=utf-8',

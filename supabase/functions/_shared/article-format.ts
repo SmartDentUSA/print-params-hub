@@ -1,3 +1,5 @@
+import { repairArticleJsonLd } from "./article-language.ts";
+
 /**
  * Padrão único de formatação e FAQ dos conteúdos da Base de Conhecimento.
  *
@@ -26,7 +28,7 @@ SEU TRABALHO:
 ❌ NÃO adicione CTAs ou chamadas para ação não presentes no original
 
 ✅ Preserve TODOS os links existentes no HTML original
-✅ Preserve blocos <script type="application/ld+json"> exatamente como estão
+✅ Não gere blocos JSON-LD no corpo. Os dados estruturados são publicados pelo sistema.
 ✅ Apenas reestruture tabelas, headings e formatação
 ✅ Mantenha TODO o texto original intacto
 
@@ -81,12 +83,25 @@ export function stripMarkdownCodeFences(text: string): string {
   return cleaned.trim();
 }
 
-/** URLs em texto plano → hyperlinks (sem tocar em atributos HTML). */
+/** Link only visible text, not attributes, comments, existing links or script/style contents. */
 export function convertPlainUrlsToLinks(html: string): string {
-  return html.replace(
-    /(?<!href="|src="|itemtype="|content="|action="|">)(https?:\/\/[^\s<>"]+)/g,
-    '<a href="$1" target="_blank" rel="noopener noreferrer" class="text-primary underline">$1</a>',
-  );
+  const tokens = html.split(/(<!--[\s\S]*?-->|<\/?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>)/g);
+  let protectedTag: string | null = null;
+  return tokens.map((token, i) => {
+    if (i % 2) {
+      const tag = token.match(/^<(\/?)(a|script|style|code|pre)(?=[\s/>])/i);
+      if (tag) {
+        const name = tag[2].toLowerCase();
+        if (tag[1] && protectedTag === name) protectedTag = null;
+        else if (!tag[1] && !protectedTag) protectedTag = name;
+      }
+      return token;
+    }
+    return protectedTag ? token : token.replace(
+      /https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)]/g,
+      '<a href="$&" target="_blank" rel="noopener noreferrer" class="text-primary underline">$&</a>',
+    );
+  }).join('');
 }
 
 function langLabel(lang: string): string {
@@ -128,7 +143,7 @@ Retorne o HTML reformatado seguindo todas as regras. Mantenha o idioma original 
     throw new Error(`Erro da IA (${lang}): ${r.error}`);
   }
   if (!r.text) throw new Error(`IA não retornou HTML (${lang})`);
-  return convertPlainUrlsToLinks(stripMarkdownCodeFences(r.text));
+  return convertPlainUrlsToLinks(repairArticleJsonLd(stripMarkdownCodeFences(r.text)));
 }
 
 export interface Faq { question: string; answer: string }
