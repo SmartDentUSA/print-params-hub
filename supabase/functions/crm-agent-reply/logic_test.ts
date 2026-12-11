@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
+import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId } from "./logic.ts";
 
 const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
 const week = { enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(false), day(false)] };
@@ -42,4 +42,16 @@ Deno.test("áudio e imagem entram na conversa como texto lido", () => {
   assertEquals(inboundContent("audio", null, "quero um orçamento"), "[Áudio transcrito] quero um orçamento");
   assertEquals(inboundContent("image", "olha isso", "foto de um scanner"), "[Imagem enviada] foto de um scanner\nolha isso");
   assertEquals(inboundContent("text", " oi ", null), "oi");
+});
+
+Deno.test("número oficial é reconhecido pelo nome da instância e Evolution não", () => {
+  assertEquals(officialAccountId("zernio:6ad02193"), "6ad02193");
+  assertEquals(officialAccountId("vendedor-joao"), null);
+  assertEquals(officialAccountId(null), null);
+});
+Deno.test("disparo de campanha e automação não contam como pessoa assumindo a conversa", () => {
+  assertEquals(automatedOutbound({ message: { broadcastId: "b1" } }, "broadcast"), true);
+  assertEquals(automatedOutbound({ message: { automationId: "a1", broadcastId: null } }, "broadcast"), false);
+  assertEquals(automatedOutbound({ message: { automationId: "a1" } }, "any"), true);
+  assertEquals(automatedOutbound({ message: { broadcastId: null, automationId: null, text: "oi" } }, "any"), false);
 });

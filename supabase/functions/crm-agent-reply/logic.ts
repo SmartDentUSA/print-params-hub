@@ -67,3 +67,15 @@ export function inboundContent(kind: string | null | undefined, text: string | n
   if (kind === "document") return ["[O contato enviou um documento, que você não consegue abrir]", t].filter(Boolean).join("\n");
   return t;
 }
+
+/** Conta do número oficial a partir do nome da instância gravado na caixa de entrada (`zernio:<conta>`); null nas instâncias Evolution. */
+export function officialAccountId(instanceName: string | null | undefined): string | null {
+  const m = /^zernio:(.+)$/.exec(String(instanceName ?? "").trim());
+  return m ? m[1] : null;
+}
+/** Mensagem enviada pelo número oficial por disparo de campanha ("broadcast") ou por qualquer automação ("any"), e não por uma pessoa. */
+export function automatedOutbound(rawPayload: unknown, scope: "broadcast" | "any"): boolean {
+  const m = (rawPayload as { message?: Record<string, unknown> } | null)?.message ?? {};
+  const has = (k: string) => m[k] != null && String(m[k]).trim() !== "";
+  return scope === "broadcast" ? has("broadcastId") : ["broadcastId", "automationId", "workflowId", "sequenceId", "executionId"].some(has);
+}

@@ -1,4 +1,4 @@
-// crm-agent-reply — atendimento dos agentes do CRM no WhatsApp (instâncias Evolution).
+// crm-agent-reply — atendimento dos agentes do CRM no WhatsApp (instâncias Evolution e número oficial via Zernio).
 // Chamado pelo gatilho `trg_dispatch_crm_agent` a cada linha nova de `whatsapp_inbox` numa
 // instância ligada a um agente ativo. Recebe só o id da linha e age pelo que está no banco;
 // cada linha é tratada uma única vez (`crm_agent_runs.inbox_id` único), então chamar de novo
@@ -14,7 +14,7 @@ import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentC
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
-import { classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -26,6 +26,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
+const ZERNIO = "https://zernio.com/api/v1";
+/** Por onde o agente atende: uma instância Evolution de um membro da equipe ou o número oficial (Zernio). */
+type Channel = {
+  id: string; label: string; instance: string; official: boolean;
+  send(text: string): Promise<{ ok: boolean; status: number; detail: string }>;
+  media(kind: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
+};
 type Instance = { id: string; nome_completo: string; evolution_instance_name: string; evolution_api_key: string | null };
 type Conv = { id: string; status: "ai" | "human"; cycle: number; lead_id: string | null; last_inbound_at: string | null; last_agent_at: string | null; human_last_at: string | null };
 
@@ -155,9 +162,11 @@ async function resolveLead(inboxLeadId: string | null, remoteJid: string) {
 
 async function process(inboxId: string, wantDry: boolean) {
   const { data: row } = await sb.from("whatsapp_inbox")
-    .select("id, created_at, direction, message_text, media_type, lead_id, instance_name, team_member_id, wa_message_id, is_group, sender_name, remote_jid, phone, raw_payload")
+    .select("id, created_at, direction, message_text, media_type, media_url, lead_id, instance_name, team_member_id, wa_message_id, is_group, sender_name, remote_jid, phone, raw_payload")
     .eq("id", inboxId).maybeSingle();
-  if (!row || !row.team_member_id || row.is_group || !row.remote_jid || String(row.instance_name ?? "").startsWith("zernio:")) return;
+  if (!row || row.is_group || !row.remote_jid) return;
+  const zernioAccount = officialAccountId(row.instance_name);
+  if (!zernioAccount && !row.team_member_id) return;
   const jid = String(row.remote_jid);
   if (jid.endsWith("@g.us") || jid.includes("broadcast")) return;
 
@@ -173,12 +182,64 @@ async function process(inboxId: string, wantDry: boolean) {
   }
 
   try {
-    const { data: agents } = await sb.from("crm_agents").select("*").eq("is_active", true).contains("instance_ids", [row.team_member_id]).limit(1);
+    // Número oficial: a instância do agente é a conta cadastrada (social_zernio_accounts.id), não o membro da equipe.
+    let instanceId = row.team_member_id as string | null;
+    let official: { id: string; handle: string | null; display_name: string | null } | null = null;
+    if (zernioAccount) {
+      official = (await sb.from("social_zernio_accounts").select("id, handle, display_name").eq("zernio_account_id", zernioAccount).eq("platform", "whatsapp").eq("active", true).maybeSingle()).data;
+      instanceId = official?.id ?? null;
+    }
+    if (!instanceId) { await finish(runId, "skipped", { reason: "instancia_nao_suportada" }); return; }
+    const { data: agents } = await sb.from("crm_agents").select("*").eq("is_active", true).contains("instance_ids", [instanceId]).limit(1);
     let agent = (agents?.[0] ?? null) as (AgentConfig & { id: string | null }) | null;
     if (!agent && dry) agent = { ...defaultAgent(), id: null, name: "Ensaio", assistant_name: "Assistente" };
     if (!agent) { await finish(runId, "skipped", { reason: "sem_agente_ativo" }); return; }
-    const { data: inst } = await sb.from("team_members").select("id, nome_completo, evolution_instance_name, evolution_api_key, messaging_provider, ativo").eq("id", row.team_member_id).maybeSingle();
-    if (!inst?.ativo || !inst.evolution_instance_name || inst.messaging_provider !== "evolution") { await finish(runId, "skipped", { reason: "instancia_nao_suportada" }); return; }
+    let inst: Channel;
+    if (official) {
+      // deno-lint-ignore no-explicit-any
+      const payload = (row.raw_payload ?? {}) as any;
+      const conversationId = String(payload?.conversation?.id ?? payload?.message?.conversationId ?? "");
+      const key = Deno.env.get("ZERNIO_API_KEY") ?? "";
+      if (!key || (!conversationId && row.direction === "inbound")) { await finish(runId, "skipped", { reason: "numero_oficial_sem_conversa" }); return; }
+      inst = {
+        id: official.id, label: official.display_name || official.handle || "WhatsApp oficial", instance: `oficial ${official.handle ?? zernioAccount}`, official: true,
+        send: async (text) => {
+          const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+            method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ accountId: zernioAccount, message: text }), signal: AbortSignal.timeout(60_000),
+          });
+          return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
+        },
+        media: async () => {
+          const url = String(row.media_url ?? "");
+          if (!/^https:\/\//.test(url)) return null;
+          let r = await fetch(url, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
+          if (!r?.ok) r = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+          if (!r?.ok) return null;
+          const bytes = new Uint8Array(await r.arrayBuffer());
+          return bytes.length > MAX_MEDIA_BYTES ? null : { bytes, mime: String(r.headers.get("content-type") ?? "").split(";")[0].trim() };
+        },
+      };
+    } else {
+      const { data: tm } = await sb.from("team_members").select("id, nome_completo, evolution_instance_name, evolution_api_key, messaging_provider, ativo").eq("id", row.team_member_id).maybeSingle();
+      if (!tm?.ativo || !tm.evolution_instance_name || tm.messaging_provider !== "evolution") { await finish(runId, "skipped", { reason: "instancia_nao_suportada" }); return; }
+      const jidKey = (row.raw_payload as { key?: unknown } | null)?.key ?? { id: row.wa_message_id, remoteJid: String(row.remote_jid), fromMe: false };
+      inst = {
+        id: tm.id, label: tm.nome_completo, instance: tm.evolution_instance_name, official: false,
+        send: async (text) => {
+          const r = await evo("/message/sendText", tm as Instance, { number: String(row.remote_jid), text });
+          return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
+        },
+        media: () => downloadMedia(tm as Instance, jidKey),
+      };
+    }
+    // No número oficial chegam também a equipe (captura AUTO) e respostas de campanhas, que têm fluxo próprio: o agente não entra neles.
+    if (official && row.direction === "inbound" && !dry) {
+      const { data: staff } = await sb.rpc("fn_team_member_by_phone", { p_phone: digits(row.phone) });
+      if (staff) { await finish(runId, "skipped", { reason: "telefone_da_equipe" }); return; }
+      const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const { data: sent } = await sb.from("whatsapp_inbox").select("raw_payload").eq("instance_name", row.instance_name).eq("remote_jid", jid).eq("direction", "outbound").gte("created_at", since).order("created_at", { ascending: false }).limit(20);
+      if ((sent ?? []).some((m) => automatedOutbound(m.raw_payload, "broadcast"))) { await finish(runId, "skipped", { reason: "resposta_de_campanha" }); return; }
+    }
     const origin = agent.conversion_origin?.trim() || null;
     const now = new Date();
 
@@ -197,11 +258,13 @@ async function process(inboxId: string, wantDry: boolean) {
     // Mensagem enviada pelo número: eco da própria IA ou uma pessoa assumindo a conversa.
     if (row.direction !== "inbound") {
       if (dry) { await finish(runId, "dry_run_done", { reason: "saida" }); return; }
+      // Disparo de campanha ou automação pelo número oficial não é uma pessoa assumindo a conversa.
+      if (official && automatedOutbound(row.raw_payload, "any")) { await finish(runId, "skipped", { reason: "envio_automatico" }); return; }
       const since = new Date(now.getTime() - 10 * 60_000).toISOString();
       const { data: mine } = await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv!.id).eq("role", "assistant").eq("content", String(row.message_text ?? "").trim()).gte("created_at", since).limit(1);
       if (mine?.length) { await finish(runId, "skipped", { reason: "eco_do_agente" }); return; }
       await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: now.toISOString(), updated_at: now.toISOString() }).eq("id", conv!.id);
-      await event({ ...base(), kind: "human_reply", member_name: inst.nome_completo });
+      await event({ ...base(), kind: "human_reply", member_name: inst.label });
       await finish(runId, "skipped", { reason: "resposta_humana" });
       return;
     }
@@ -231,8 +294,7 @@ async function process(inboxId: string, wantDry: boolean) {
     let mediaText = "";
     if (kind === "image" || kind === "audio") {
       try {
-        const key = (row.raw_payload as { key?: unknown } | null)?.key ?? { id: row.wa_message_id, remoteJid: jid, fromMe: false };
-        const media = await downloadMedia(inst as Instance, key);
+        const media = await inst.media(kind);
         if (media) mediaText = await readMedia(kind, media);
       } catch (e) { console.error("[crm-agent-reply] leitura de mídia", e); }
     }
@@ -244,7 +306,7 @@ async function process(inboxId: string, wantDry: boolean) {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "user", content, media_type: kind, inbox_id: inboxId });
       if (mediaText) {
         await timeline(conv!.lead_id, "whatsapp_media_transcribed", `crmagent:${inboxId}`, {
-          agent: agent.name, instance: inst.evolution_instance_name, media_type: kind, preview_texto: mediaText.slice(0, 2000), truncated: mediaText.length > 2000, message_id: row.wa_message_id,
+          agent: agent.name, instance: inst.instance, media_type: kind, preview_texto: mediaText.slice(0, 2000), truncated: mediaText.length > 2000, message_id: row.wa_message_id,
         });
       }
       // Quem não deve receber resposta da IA
@@ -266,7 +328,7 @@ async function process(inboxId: string, wantDry: boolean) {
       // Espera para juntar mensagens em sequência; se chegou outra depois, é ela que responde.
       const wait = Math.min(Math.max(Number(agent.settings?.debounce_seconds ?? 0), 0), MAX_DEBOUNCE_SECONDS);
       if (wait) await sleep(wait * 1000);
-      const { data: newer } = await sb.from("whatsapp_inbox").select("id, direction").eq("team_member_id", inst.id).eq("remote_jid", jid).gt("created_at", row.created_at).limit(5);
+      const { data: newer } = await sb.from("whatsapp_inbox").select("id, direction").eq("instance_name", row.instance_name).eq("remote_jid", jid).gt("created_at", row.created_at).limit(5);
       if (newer?.some((n) => n.direction === "inbound")) { await finish(runId, "skipped", { reason: "mensagem_mais_nova" }); return; }
       const { data: fresh } = await sb.from("crm_agent_conversations").select("status, human_last_at").eq("id", conv!.id).maybeSingle();
       if (fresh?.status === "human" && humanPauseActive(fresh.human_last_at, new Date())) { await finish(runId, "skipped", { reason: "pessoa_atendendo" }); return; }
@@ -296,21 +358,18 @@ async function process(inboxId: string, wantDry: boolean) {
 
     const sendText = async (seg: string): Promise<boolean> => {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
-      const res = await evo("/message/sendText", inst as Instance, { number: jid, text: seg });
-      const ok = res.ok;
-      if (!ok) console.error("[crm-agent-reply] envio", res.status, (await res.text()).slice(0, 300)); else await res.text().catch(() => "");
-      return ok;
+      const res = await inst.send(seg);
+      if (!res.ok) console.error("[crm-agent-reply] envio", res.status, res.detail);
+      return res.ok;
     };
     for (const seg of segments) {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
-      const res = await evo("/message/sendText", inst as Instance, { number: jid, text: seg });
+      const res = await inst.send(seg);
       if (!res.ok) {
-        const detail = (await res.text()).slice(0, 300);
-        console.error("[crm-agent-reply] envio", res.status, detail);
-        await finish(runId, "failed", { reason: `envio_${res.status}: ${detail}`, reply: segments.join("\n---\n") });
+        console.error("[crm-agent-reply] envio", res.status, res.detail);
+        await finish(runId, "failed", { reason: `envio_${res.status}: ${res.detail}`, reply: segments.join("\n---\n") });
         return;
       }
-      await res.text().catch(() => "");
       await sleep(1200);
     }
     const sentAt = new Date().toISOString();
@@ -348,7 +407,7 @@ async function process(inboxId: string, wantDry: boolean) {
       if (group) { await sleep(2000); await sendText(`Enquanto isso, entre no nosso grupo: ${group}`); }
     }
     await timeline(conv!.lead_id, "whatsapp_agent_reply", `crmagent:${runId}`, {
-      agent: agent.name, instance: inst.evolution_instance_name, origin, preview_texto: full.slice(0, 2000), truncated: full.length > 2000,
+      agent: agent.name, instance: inst.instance, origin, preview_texto: full.slice(0, 2000), truncated: full.length > 2000,
     });
     await finish(runId, "replied", { reply: segments.join("\n---\n") });
   } catch (e) {
