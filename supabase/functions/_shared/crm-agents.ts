@@ -30,7 +30,9 @@ export type AgentConfig = {
   instance_ids?: string[];
   /** Origem CRM: nome de origem gravado nos leads e negócios que este agente qualificar. */
   conversion_origin?: string | null;
-  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources };
+  settings: { temperature: number; debounce_seconds: number; wait_cadence: boolean; segment_limit: number; segment_min: number; history_max: number; hours: AgentSchedule; playbooks?: AgentPlaybook[]; resources?: AgentResources;
+    /** SDR Adaptativo: identifica o produto, lê o formulário oficial e o histórico do lead antes de cada resposta. */
+    adaptive?: { enabled: boolean } };
   tools: Record<AgentToolKey, AgentTool>;
   followup: { enabled: boolean; statuses: string[]; mark_no_result: boolean; schedule: AgentSchedule; steps: { wait_value: number; wait_unit: "minutes" | "hours"; prompt: string }[] };
 };

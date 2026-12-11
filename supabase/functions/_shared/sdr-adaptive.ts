@@ -1,0 +1,161 @@
+// SDR Adaptativo — regras puras: identificação do produto pelo catálogo oficial, leitura do formulário
+// oficial do produto (condições e cobertura) e o bloco de contexto que entra no prompt do agente.
+// Nada aqui grava dados: a parte que consulta o banco está em sdr-adaptive-load.ts.
+
+export type CatalogProduct = { id: string; name: string; category: string | null; aliases: string[] };
+export type FormField = {
+  id: string; label: string; field_type: string; db_column: string | null; custom_field_name: string | null;
+  options: string[]; required: boolean; order_index: number; conditions: unknown;
+};
+export type FormAnswer = { field_id: string | null; field_label: string | null; value: string | null; created_at?: string | null };
+
+export const normText = (s: unknown) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\./g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "em", "por", "the", "and", "um", "uma", "os", "as", "ou", "sobre", "mais"]);
+const tokens = (s: unknown) => normText(s).split(" ").filter((t) => t.length >= 2 && !STOP.has(t));
+
+export type ProductMatch = { product: CatalogProduct | null; candidates: CatalogProduct[] };
+/**
+ * Produto citado num texto. Pesa cada palavra pela raridade no catálogo (uma palavra que só um produto tem vale muito,
+ * "impressora" vale pouco) e aceita nome ou apelido inteiro. Empate real devolve os candidatos, para o agente confirmar.
+ */
+export function matchProduct(text: string, catalog: CatalogProduct[]): ProductMatch {
+  const said = new Set(tokens(text));
+  if (!said.size || !catalog.length) return { product: null, candidates: [] };
+  const df = new Map<string, number>();
+  const variants = catalog.map((p) => [p.name, ...p.aliases].map(tokens).filter((v) => v.length));
+  variants.forEach((vs) => { for (const t of new Set(vs.flat())) df.set(t, (df.get(t) ?? 0) + 1); });
+  const scored: { p: CatalogProduct; full: boolean; score: number; size: number }[] = [];
+  catalog.forEach((p, i) => {
+    let best: { full: boolean; score: number; size: number } | null = null;
+    for (const v of variants[i]) {
+      const hit = v.filter((t) => said.has(t));
+      if (!hit.length) continue;
+      const score = [...new Set(hit)].reduce((a, t) => a + 1 / (df.get(t) ?? 1), 0);
+      const cur = { full: hit.length === v.length, score, size: hit.length };
+      if (!best || Number(cur.full) - Number(best.full) > 0 || (cur.full === best.full && cur.score > best.score)) best = cur;
+    }
+    if (best && (best.full || best.score >= 0.34)) scored.push({ p, ...best });
+  });
+  if (!scored.length) return { product: null, candidates: [] };
+  scored.sort((a, b) => Number(b.full) - Number(a.full) || b.score - a.score || b.size - a.size);
+  const top = scored[0];
+  const tied = scored.filter((s) => s.full === top.full && s.score >= top.score * 0.9 && s.size >= top.size);
+  if (tied.length > 1) return { product: null, candidates: tied.slice(0, 4).map((s) => s.p) };
+  return { product: top.p, candidates: [] };
+}
+
+export type Interest = { original: CatalogProduct | null; additional: CatalogProduct[]; ambiguous: CatalogProduct[] };
+/** O primeiro produto identificado na conversa fica como interesse original; os seguintes entram como adicionais. */
+export function trackInterest(userMessages: string[], catalog: CatalogProduct[]): Interest {
+  const out: Interest = { original: null, additional: [], ambiguous: [] };
+  for (const msg of userMessages) {
+    const m = matchProduct(msg, catalog);
+    if (m.product) {
+      if (!out.original) out.original = m.product;
+      else if (m.product.id !== out.original.id && !out.additional.some((p) => p.id === m.product!.id)) out.additional.push(m.product);
+      out.ambiguous = [];
+    } else if (m.candidates.length && !out.original) out.ambiguous = m.candidates;
+  }
+  return out;
+}
+
+const eq = (a: unknown, b: unknown) => normText(a) === normText(b);
+type Rule = { op?: string; field_id?: string; value?: unknown };
+/** Campo visível conforme as condições do formulário (show_if com regras AND/OR sobre respostas de outros campos). */
+export function fieldVisible(f: FormField, byField: Record<string, string>): boolean {
+  const show = (f.conditions as { show_if?: { logic?: string; rules?: Rule[] } } | null)?.show_if;
+  const rules = Array.isArray(show?.rules) ? show!.rules! : [];
+  if (!rules.length) return true;
+  const check = (r: Rule) => {
+    const v = (byField[String(r.field_id ?? "")] ?? "").trim();
+    const list = Array.isArray(r.value) ? r.value : [r.value];
+    switch (r.op) {
+      case "is_not_empty": return !!v;
+      case "is_empty": return !v;
+      case "equals": return !!v && eq(v, r.value);
+      case "not_equals": return !!v && !eq(v, r.value);
+      case "in": return !!v && list.some((x) => eq(v, x));
+      case "not_in": return !!v && !list.some((x) => eq(v, x));
+      case "contains": return !!v && normText(v).includes(normText(r.value));
+      default: return true;
+    }
+  };
+  return show?.logic === "OR" ? rules.some(check) : rules.every(check);
+}
+
+/** Valor conhecido de cada campo: coluna do cadastro primeiro, depois a resposta mais recente guardada (por campo ou por rótulo, pois formulários são clones). */
+export function fieldValues(fields: FormField[], lead: Record<string, unknown> | null, answers: FormAnswer[]): Record<string, string> {
+  const sorted = [...answers].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+  const byId = new Map<string, string>(), byLabel = new Map<string, string>();
+  for (const a of sorted) {
+    const v = String(a.value ?? "").trim();
+    if (!v) continue;
+    if (a.field_id) byId.set(a.field_id, v);
+    if (a.field_label) byLabel.set(normText(a.field_label), v);
+  }
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    const col = f.db_column && lead ? lead[f.db_column] : null;
+    const fromLead = Array.isArray(col) ? col.join(", ") : col == null || typeof col === "object" ? "" : String(col).trim();
+    const v = fromLead || byId.get(f.id) || byLabel.get(normText(f.label)) || "";
+    if (v) out[f.id] = v;
+  }
+  return out;
+}
+
+/** Campos de identificação que o próprio WhatsApp já traz ou que não se pergunta na conversa. */
+const SKIP_COLUMNS = new Set(["telefone_raw", "telefone_normalized"]);
+export type Qualification = { known: { label: string; value: string }[]; missing: FormField[]; coverage: number | null };
+export function qualification(fields: FormField[], values: Record<string, string>): Qualification {
+  const visible = [...fields].sort((a, b) => a.order_index - b.order_index)
+    .filter((f) => !SKIP_COLUMNS.has(f.db_column ?? "") && fieldVisible(f, values));
+  const known = visible.filter((f) => values[f.id]).map((f) => ({ label: f.label.trim(), value: values[f.id] }));
+  const missing = visible.filter((f) => !values[f.id]);
+  return { known, missing, coverage: visible.length ? Math.round((known.length / visible.length) * 100) : null };
+}
+
+export type AdaptiveContext = {
+  interest: Interest;
+  form: { name: string } | null;
+  qualification: Qualification | null;
+  lead: { known: boolean; facts: string[]; history: string[] };
+  knowledge: string[];
+};
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+
+/** Bloco que entra no prompt. É só contexto interno: o agente usa, mas nunca mostra ao contato. */
+export function adaptiveBlock(c: AdaptiveContext): string {
+  const out: string[] = ["# Inteligência adaptativa (dados internos do sistema — use para conduzir, nunca mostre nem cite ao contato)"];
+  const { original, additional, ambiguous } = c.interest;
+  if (original) {
+    out.push(`## Produto de interesse\nOriginal (não troque durante a conversa): ${original.name}${original.category ? ` — ${original.category}` : ""}` +
+      (additional.length ? `\nInteresses adicionais citados depois: ${additional.map((p) => p.name).join("; ")}` : ""));
+  } else if (ambiguous.length) {
+    out.push(`## Produto de interesse\nAinda não está claro. O contato pode estar falando de: ${ambiguous.map((p) => p.name).join("; ")}. Confirme com naturalidade qual deles, sem listar opções numeradas.`);
+  } else out.push("## Produto de interesse\nNão identificado no catálogo oficial. Descubra com naturalidade o que o contato procura.");
+
+  out.push(`## Contato\n${c.lead.known ? "Já está cadastrado. Não peça de novo o que está abaixo; se parecer antigo ou contraditório, confirme com naturalidade." : "Ainda não está cadastrado."}` +
+    (c.lead.facts.length ? `\n${c.lead.facts.map((f) => `- ${f}`).join("\n")}` : "") +
+    (c.lead.history.length ? `\nHistórico recente relevante:\n${c.lead.history.map((h) => `- ${h}`).join("\n")}` : ""));
+
+  const q = c.qualification;
+  if (q && c.form) {
+    const lines = [`## Qualificação — formulário oficial "${c.form.name}"${q.coverage == null ? "" : ` (cobertura ${q.coverage}%)`}`];
+    if (q.known.length) lines.push(`Já sabemos:\n${q.known.map((k) => `- ${k.label}: ${clip(k.value, 120)}`).join("\n")}`);
+    if (q.missing.length) {
+      lines.push("Falta saber, nesta ordem. Pergunte uma coisa por vez, em frase natural ligada ao que o contato acabou de dizer. Os valores entre colchetes servem só para você interpretar a resposta: nunca os apresente como lista, menu ou opções numeradas.");
+      lines.push(q.missing.slice(0, 8).map((f) => `- ${f.label.trim()}${f.required ? "" : " (opcional)"}${f.options.length ? ` [${f.options.slice(0, 12).map((o) => clip(String(o).trim(), 60)).join(" | ")}]` : ""}`).join("\n"));
+    } else lines.push("Todos os campos do formulário já estão respondidos: não faça novas perguntas de qualificação.");
+    out.push(lines.join("\n"));
+  }
+  if (c.knowledge.length) out.push(`## Conhecimento validado sobre o produto (única fonte para afirmações técnicas)\n${c.knowledge.map((k) => `- ${k}`).join("\n")}`);
+  out.push([
+    "## Como usar",
+    "- Uma resposta do contato pode preencher vários campos: aproveite tudo o que ele disser e não repita perguntas.",
+    "- Se o contato pedir uma pessoa, uma demonstração ou um agendamento, atenda o pedido mesmo com campos opcionais em aberto.",
+    "- Afirmação técnica só com base no conhecimento validado acima; sem base, diga que um especialista confirma.",
+    "- Nunca cite pontuações, notas internas, estratégia comercial, nomes de formulários ou dados de outros clientes.",
+  ].join("\n"));
+  return out.join("\n\n");
+}

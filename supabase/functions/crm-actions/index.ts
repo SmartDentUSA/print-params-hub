@@ -28,6 +28,8 @@ import { responsibleForCall, accountForCall, callAllowed, zernioCallRequest, typ
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
+import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
+import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
 const GOOGLE_CALENDAR_API_KEY = Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "";
 const CAL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
@@ -282,7 +284,7 @@ const AgentIn = z.object({
   is_active: z.boolean(), is_default: z.boolean(),
   instance_ids: z.array(uuid).max(50).default([]),
   conversion_origin: optText(200),
-  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional() }).strict(),
+  settings: AgentSettingsBase.extend({ playbooks: AgentPlaybooksIn.optional(), resources: AgentResourcesIn.optional(), adaptive: z.object({ enabled: z.boolean() }).strict().optional() }).strict(),
   tools: AgentToolsIn,
   followup: AgentFollowupIn,
 });
@@ -1372,10 +1374,16 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
   requireAdmin(ctx, AGENT_ADMIN);
   const { agent, messages } = parse(AgentChatIn, raw);
   const a = agent as AgentConfig;
+  // SDR Adaptativo no teste: só leitura (produto, formulário oficial e base técnica), sem lead e sem gravar nada.
+  let adaptive = "";
+  if (a.settings.adaptive?.enabled) {
+    try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null })); }
+    catch (e) { console.error("[crm-actions] sdr adaptativo (teste)", e); }
+  }
   try {
     const stream = await streamResponse({
       model: AGENT_MODEL, reasoning: { effort: "low" },
-      instructions: agentSystemPrompt(a, TEST_VARS, false),
+      instructions: agentSystemPrompt(a, TEST_VARS, false) + adaptive,
       input: messages.slice(-a.settings.history_max).map((m) => ({ role: m.role, content: m.content })),
     });
     let text = "";
@@ -1429,7 +1437,7 @@ async function actionAgentBuilder(ctx: Ctx, raw: unknown) {
       if (typeof v === "string" && v.trim() && v.trim() !== String((cur as Record<string, unknown>)[k] ?? "").trim()) changes[k] = previews[k] = v.trim().slice(0, BUILDER_TEXT_LIMITS[k]);
     }
     if (out.settings) {
-      const { playbooks: _p, resources: _r, ...base } = cur.settings;
+      const { playbooks: _p, resources: _r, adaptive: _a, ...base } = cur.settings;
       const v = AgentSettingsBase.safeParse({
         temperature: clampN(out.settings.temperature, 0, 1, false), debounce_seconds: clampN(out.settings.debounce_seconds, 0, 45), wait_cadence: !!out.settings.wait_cadence,
         segment_limit: clampN(out.settings.segment_limit, 50, 2000), segment_min: clampN(out.settings.segment_min, 0, 500), history_max: clampN(out.settings.history_max, 1, 200),

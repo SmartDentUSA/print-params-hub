@@ -12,6 +12,8 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
+import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
+import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, opensNewAttendance, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -276,7 +278,16 @@ async function process(inboxId: string, wantDry: boolean) {
       const { data: msgs } = await sb.from("crm_agent_messages").select("role, content").eq("conversation_id", conv!.id).order("created_at", { ascending: false }).limit(Math.min(Number(agent.settings?.history_max ?? 30), 200));
       history = (msgs ?? []).reverse();
     }
-    const reply = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false), history);
+    // SDR Adaptativo (ligado por agente): contexto de produto, formulário oficial, histórico do lead e base técnica. Só leitura.
+    let adaptive = "";
+    if (agent.settings?.adaptive?.enabled) {
+      try {
+        const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null });
+        adaptive = "\n\n" + adaptiveBlock(ctx);
+        await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${ctx.interest.original?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
+      } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
+    }
+    const reply = await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive, history);
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
     const marked = parseTeamMarker(reply);
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);

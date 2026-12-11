@@ -166,6 +166,10 @@ export function SettingsTab({ draft, set, meta }: TabProps) {
       <Card title="Origem de conversão" hint="Identifica no CRM os leads que este agente qualificar (enviados ao CRM ou com reunião agendada para o vendedor) e os links e cupons que ele enviar. Aparece no Dashboard Agentes.">
         <Input aria-label="Origem CRM" maxLength={200} placeholder="Nome da origem no CRM" value={draft.conversion_origin} onChange={(e) => set({ conversion_origin: e.target.value })} />
       </Card>
+      <Card title="SDR Adaptativo" hint="Antes de cada resposta o agente identifica o produto no catálogo oficial, usa o formulário desse produto como roteiro de qualificação (sem menus), recupera o histórico do contato e consulta apenas o conhecimento validado. Nesta fase só lê dados: ainda não atualiza o cadastro nem a base de conhecimento." icon={Sparkles}
+        action={<Switch aria-label="Ativar SDR Adaptativo" checked={!!s.adaptive?.enabled} onCheckedChange={(enabled) => upd({ adaptive: { enabled } })} />}>
+        <p className="text-xs text-muted-foreground">{s.adaptive?.enabled ? "Ligado. Use o chat de teste para conferir antes de ativar o agente em um WhatsApp." : "Desligado. O agente responde só com as instruções e os fluxos configurados."}</p>
+      </Card>
       <Card title="Comportamento do modelo" hint="Ajusta como o agente formula respostas." icon={Sparkles}>
         <div className="divide-y">
           <Range label="Temperatura" hint="Controla a aleatoriedade das respostas. Valores mais altos (ex: 0.8) tornam a saída mais aleatória, enquanto valores mais baixos (ex: 0.2) a tornam mais determinística. Fica salva; o chat de teste ainda não a aplica."
