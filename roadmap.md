@@ -155,3 +155,4 @@
 - [ ] Cadastro do celular de teste está como "ZEZE DA RESINA" (aguarda o usuário dizer qual cadastro é o dele).
 - [x] SDR: interesse comercial (preço, proposta, especialista) leva à oferta de horários com o nome do especialista; promessa de encaminhar sem ação passa a ser cumprida pelo sistema. Falta conferir numa conversa real.
 - [x] SDR informa o vendedor e o número do atendimento pelo negócio aberto no Funil de vendas (antes podia citar um dono antigo do cadastro). Falta conferir numa conversa real.
+- [ ] Virada do CRM nativo como definitivo em 17/12/2026 (decisão do usuário em 11/12/2026): plano de migração apresentado; aguarda a decisão sobre o que acontece com o PipeRun depois da virada.
