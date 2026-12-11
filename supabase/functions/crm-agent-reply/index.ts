@@ -504,7 +504,9 @@ async function process(inboxId: string, wantDry: boolean) {
       } catch (e) { console.error("[crm-agent-reply] time comercial", e); }
       if (seller) {
         const hello = `Olá ${seller.first}, quero saber mais sobre ${hit.product || "os produtos da Smart Dent"}. Meu atendimento já foi registrado com o número ${seller.ticket}`;
-        await sendSeller(`Seu atendimento foi registrado ✅ Quem vai te atender é ${seller.first}.`, seller.first, `https://wa.me/${seller.phone}?text=${encodeURIComponent(hello)}`);
+        // A explicação vai em mensagem comum; o botão leva só a frase da ação.
+        await sendText(`Seu atendimento foi registrado ✅ Quem vai te atender é ${seller.first}.`);
+        await sendSeller(`Toque no botão para falar direto com ${seller.first}.`, seller.first, `https://wa.me/${seller.phone}?text=${encodeURIComponent(hello)}`);
       } else {
         // Sem vendedor definido (ou sem telefone visível do contato): a equipe assume esta conversa.
         await sendText("Seu atendimento foi registrado ✅ Um especialista do nosso time comercial vai continuar com você por aqui.");

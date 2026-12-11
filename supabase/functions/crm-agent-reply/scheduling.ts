@@ -132,7 +132,11 @@ async function offer(d: SchedDeps, product: string | null, preference: SchedPref
     throw new Error(`oferta: ${error.message}`);
   }
   const asButtons = slotButtons(row.id, lead.seller.nome_completo, options, intro);
-  if (!(d.sendButtons && await d.sendButtons(asButtons.message, asButtons.buttons))) await d.sendText(`${intro ? `${intro}\n\n` : ""}${offerMessage(lead.seller.nome_completo, options)}`);
+  // Com botões, a explicação vai antes em mensagem comum e os botões levam só a frase da ação.
+  if (d.sendButtons) {
+    await d.sendText(asButtons.lead);
+    if (!await d.sendButtons(asButtons.message, asButtons.buttons)) await d.sendText(options.map((o) => `Opção ${o.n}: ${slotLabel(o.start)}`).join("\n") + "\n\nQual desses horários funciona melhor para você?");
+  } else await d.sendText(`${intro ? `${intro}\n\n` : ""}${offerMessage(lead.seller.nome_completo, options)}`);
   await timeline(d.sb, lead.leadId, "sdr_meeting_offered", row.id, { offer_id: row.id, seller_name: lead.seller.nome_completo, product, options: optionsText(options), origin: d.origin, rules_version: SCHED_RULES_VERSION, deal_id: lead.deal.piperun_deal_id, crm_deal_uuid: lead.deal.id });
   return { leadId: lead.leadId, pause: false, events: [], summary: `oferta: ${optionsText(options).join(" | ")}` };
 }

@@ -123,7 +123,9 @@ Deno.test("horários viram botões e o toque escolhe a opção só da oferta ati
   assert(b.buttons.every((x) => x.title.length <= 20));
   assertEquals(b.buttons[0].title, "Qui 10/12 às 13h00");
   assertEquals(b.buttons[1].payload, `sdr-slot:${id}:2`);
-  assert(b.message.includes("agenda de Daniele"));
+  // o texto dos botões traz só a ação; a explicação vai na mensagem anterior
+  assertEquals(b.message, "Toque no horário que funciona melhor para você:");
+  assert(b.lead.includes("agenda de Daniele"));
   const offer = { id, seller_name: "Daniele Oliveira", options, expires_at: "" };
   assertEquals(parseSlotClick(`sdr-slot:${id}:2`, "", offer), 2);
   // botão de uma oferta antiga não agenda nada
