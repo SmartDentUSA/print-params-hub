@@ -25,6 +25,7 @@ export type SchedDeps = {
   sendButtons?(message: string, buttons: { type: string; title: string; payload: string }[]): Promise<boolean>;
   /** Contato do vendedor com botão quando o canal permite; ausente = link no texto. */
   sendSeller?(body: string, sellerName: string, url: string): Promise<boolean>;
+  sendLink?(body: string, label: string, url: string): Promise<boolean>;
   /** Cadastro pelo caminho oficial dos formulários (Regra de Ouro e vendedor definidos pelo CRM). */
   register(product: string | null): Promise<{ leadId: string }>;
   aiText(instructions: string, input: unknown[]): Promise<string>;
@@ -80,7 +81,12 @@ async function sendSellerAndGroup(d: SchedDeps, seller: SchedSeller, product: st
       : await d.sendText(`Fale direto com ${first(seller.nome_completo)} por aqui: ${url}`);
   }
   const group = await loadProductGroup(d.sb, product).catch(() => null);
-  if (group) { await new Promise((r) => setTimeout(r, 1500)); if (await d.sendText(`Entre também no nosso grupo de ${group.product}: ${group.link}`)) groupSent = group.link; }
+  if (group) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const body = `Entre também no nosso grupo de ${group.product}.`;
+    const sent = d.sendLink ? await d.sendLink(body, "Entrar no grupo", group.link) : await d.sendText(`${body}\n${group.link}`);
+    if (sent) groupSent = group.link;
+  }
   return { sellerSent, groupSent };
 }
 
@@ -246,7 +252,9 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
   // Sem evento na agenda do Google a reunião não está confirmada: o contato é avisado disso e o vendedor recebe a pendência.
   const noEvent = meeting.problems.includes("agenda_google_sem_evento");
   if (noEvent) facts.push("PENDÊNCIA: o evento não foi criado na agenda do Google. Confirmar o horário com o contato e enviar o link da apresentação.");
-  await d.sendText(noEvent ? pendingMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start }) : confirmationMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start, meetUrl: meeting.meetUrl }));
+  const meetingButton = !noEvent && !!meeting.meetUrl && !!d.sendLink;
+  await d.sendText(noEvent ? pendingMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start }) : confirmationMessage({ leadName: d.contactName, sellerName: seller.nome_completo, start: option.start, meetUrl: meeting.meetUrl, linkAsButton: meetingButton }));
+  if (meetingButton && meeting.meetUrl && d.sendLink) await d.sendLink("Toque no botão para entrar na apresentação no horário combinado.", "Entrar na reunião", meeting.meetUrl);
   const sent = await sendSellerAndGroup(d, seller, product, lead.ticket);
   await timeline(d.sb, lead.leadId, "sdr_meeting_booked", open.id, { offer_id: open.id, seller_name: seller.nome_completo, product, options: optionsText(open.options), chosen: `Opção ${hit.n}: ${l.day}, às ${l.time}`, meeting_url: meeting.meetUrl, origin: d.origin, problems: meeting.problems, seller_link_sent: sent.sellerSent, group_link: sent.groupSent, deal_id: deal.piperun_deal_id, crm_deal_uuid: deal.id, crm_activity_id: meeting.activity.id, meeting_id: meeting.meetingId });
   await writeBriefing(d, deal, lead.leadId, product, facts, open.id, summary);

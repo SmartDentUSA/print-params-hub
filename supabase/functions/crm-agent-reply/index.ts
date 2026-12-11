@@ -15,6 +15,7 @@ import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
+import { sendActionLink } from "./link-button.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
@@ -433,6 +434,11 @@ async function process(inboxId: string, wantDry: boolean) {
       return true;
     };
     /** Contato do vendedor: botão "Falar com <nome>" no número oficial; se o botão falhar ou o canal não tiver botão, o link vai no texto. */
+    const sendLink = (body: string, label: string, url: string) => sendActionLink(body, label, url, {
+      button: inst.button ? (interactive) => inst.button?.(interactive) ?? Promise.resolve({ ok: false }) : undefined,
+      record: async (content) => { await sb.from("crm_agent_messages").insert({ conversation_id: conv?.id, role: "assistant", content }); },
+      text: sendText,
+    });
     const sendSeller = async (body: string, sellerName: string, url: string): Promise<boolean> => {
       if (inst.button) {
         const res = await inst.button(sellerButton(sellerName, body, url)).catch((e) => ({ ok: false, status: 0, detail: String(e) }));
@@ -464,7 +470,7 @@ async function process(inboxId: string, wantDry: boolean) {
       try {
         const out = await runScheduling({
           sb, env: MEETING_ENV, agent: { id: agent.id, name: agent.name, assistant_name: agent.assistant_name, blockedDates: agent.settings?.scheduling?.blocked_dates ?? [] },
-          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, sendButtons, aiText,
+          conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, sendButtons, sendLink, aiText,
           register: async (product) => {
             const first = !conv!.lead_id;
             const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, product, key: `crmagent:${convKey()}`, onlyRegister: true });
@@ -513,7 +519,7 @@ async function process(inboxId: string, wantDry: boolean) {
         await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
       }
       await event({ ...base(), kind: "handoff", contact_name: contactName, reason: seller ? `Fluxo: passou para ${seller.first}` : "Fluxo: time comercial" });
-      if (group) { await sleep(2000); await sendText(`Enquanto isso, entre no nosso grupo: ${group}`); }
+      if (group) { await sleep(2000); await sendLink("Toque no botão para entrar no nosso grupo.", "Entrar no grupo", group); }
     }
     // O que o contato informou na conversa vai para a ficha (campos do formulário oficial que ainda estavam vazios). Falha aqui não afeta o atendimento.
     if (adaptiveSource?.lead && adaptiveSource.form) {

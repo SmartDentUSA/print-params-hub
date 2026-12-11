@@ -160,11 +160,11 @@ export function offerMessage(sellerName: string, options: SchedOption[]): string
   const lines = options.map((o) => { const l = slotLabel(o.start); return `Opção ${o.n} — ${l.day}, às ${l.time}.`; });
   return [`${head} na agenda de ${first(sellerName)}:`, ...lines, "A demonstração será personalizada, ao vivo, e terá duração de 30 minutos.", n === 1 ? "Esse horário funciona para você?" : "Qual desses horários funciona melhor para você?"].join("\n\n");
 }
-export function confirmationMessage(i: { leadName: string | null; sellerName: string; start: string; meetUrl: string | null }): string {
+export function confirmationMessage(i: { leadName: string | null; sellerName: string; start: string; meetUrl: string | null; linkAsButton?: boolean }): string {
   const l = slotLabel(i.start), s = first(i.sellerName);
   return [
     `Pronto${i.leadName ? `, ${first(i.leadName)}` : ""}! Sua demonstração personalizada com ${s} está confirmada.`,
-    `Data: ${l.day}.\nHorário: ${l.time}.\nDuração: 30 minutos.\n${i.meetUrl ? `Link da apresentação: ${i.meetUrl}` : `${s} envia o link da apresentação antes do horário.`}`,
+    `Data: ${l.day}.\nHorário: ${l.time}.\nDuração: 30 minutos.${i.linkAsButton && i.meetUrl ? "" : `\n${i.meetUrl ? `Link da apresentação: ${i.meetUrl}` : `${s} envia o link da apresentação antes do horário.`}`}`,
     `${s} já terá acesso às informações que conversamos para preparar uma apresentação direcionada à sua realidade profissional.`,
   ].join("\n\n");
 }
