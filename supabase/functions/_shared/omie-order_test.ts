@@ -1,5 +1,5 @@
-import { assert, assertEquals, assertRejects, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
+import { assert, assertEquals, assertRejects, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
 
 const proposal: OmieProposal = {
   id: "ccc55ba9-1204-44ca-b2e7-f030151f6d04",
@@ -33,11 +33,13 @@ Deno.test("Ganho exige SKU em todos os itens porque ele é o código Omie", () =
 });
 
 Deno.test("pedido usa etapa 50 Faturar, SKU 1899 e integração única do negócio", () => {
-  const order = buildOmieOrderPayload({ dealId: "127327b6-10b0-44b5-8f2d-ff45d5121591", proposal, clientCode: 6917055095, now: new Date("2026-12-11T20:40:00Z") });
+  const order = buildOmieOrderPayload({ dealId: "127327b6-10b0-44b5-8f2d-ff45d5121591", proposal, clientCode: 6917055095, productCodes: { "1899": 6993238125 }, now: new Date("2026-12-11T20:40:00Z") });
   assertEquals(order.cabecalho.etapa, "50");
   assertEquals(order.cabecalho.codigo_pedido_integracao, "CRM:127327b6-10b0-44b5-8f2d-ff45d5121591");
   assertEquals(order.cabecalho.codigo_cliente, 6917055095);
-  assertEquals(order.det[0].produto.codigo_produto, "1899");
+  assertEquals(order.det[0].produto.codigo_produto, 6993238125);
+  assertEquals(order.informacoes_adicionais.codigo_categoria, "1.01.03");
+  assertEquals(order.informacoes_adicionais.codigo_conta_corrente, 6917002074);
   assertEquals(order.det[0].produto.valor_unitario, 642.4);
   assertEquals(order.frete.modalidade, "1");
 });
@@ -53,7 +55,7 @@ Deno.test("SD-000009: seis boletos preservam exatamente R$ 642,40 e começam ap�
 
 Deno.test("desconto da forma de pagamento vai na capa e frete FOB é preservado", () => {
   const p = { ...proposal, totals: { total: 650, freight: 50, payment_discount: 64.24 } };
-  const order = buildOmieOrderPayload({ dealId: "d", proposal: p, clientCode: 1 });
+  const order = buildOmieOrderPayload({ dealId: "d", proposal: p, clientCode: 1, productCodes: { "1899": 6993238125 } });
   assertEquals(order.cabecalho.tipo_desconto_pedido, "V");
   assertEquals(order.cabecalho.valor_desconto_pedido, 64.24);
   assertEquals(order.frete, { modalidade: "1", valor_frete: 50 });
@@ -120,4 +122,16 @@ Deno.test("dois clientes com o mesmo documento bloqueiam antes de qualquer alter
   ] }]);
   await assertRejects(() => upsertOmieClientByDocument(proposal.party, "CRM:lead:pj", mock.fetchImpl));
   assertEquals(mock.calls.map((c) => c.call), ["ListarClientes"]);
+});
+
+Deno.test("SKU 1899 vira o identificador interno do produto na Omie", async () => {
+  const mock = omieFetch([{ codigo_produto: 6993238125, codigo: "1899", inativo: "N", bloqueado: "N" }]);
+  assertEquals(await resolveOmieProducts(proposal.items, mock.fetchImpl), { "1899": 6993238125 });
+  assertEquals(mock.calls, [{ call: "ConsultarProduto", param: { codigo: "1899" } }]);
+});
+
+Deno.test("SKU inexistente ou produto inativo bloqueia antes de criar o pedido", async () => {
+  await assertRejects(() => resolveOmieProducts(proposal.items, omieFetch([{ faultstring: "ERROR: Produto não cadastrado" }]).fetchImpl), Error, "não foi localizado");
+  await assertRejects(() => resolveOmieProducts(proposal.items, omieFetch([{ codigo_produto: 1, codigo: "1899", inativo: "S" }]).fetchImpl), Error, "inativo");
+  assertThrows(() => buildOmieOrderPayload({ dealId: "d", proposal, clientCode: 1, productCodes: {} }), Error, "não foi localizado");
 });

@@ -346,7 +346,7 @@ export function SmartOpsTeam() {
       payload.evo_go_last_check_at = checkedAt;
     }
     if (Object.keys(payload).length > 0) {
-      await supabase.from("team_members").update(payload).eq("id", m.id);
+      await supabase.from("team_members").update(payload as never).eq("id", m.id);
       setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...payload } as TeamMember : x)));
     }
   };

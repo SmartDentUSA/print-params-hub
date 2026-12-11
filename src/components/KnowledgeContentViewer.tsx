@@ -135,7 +135,7 @@ export function KnowledgeContentViewer({ content }: KnowledgeContentViewerProps)
         if (Object.keys(updatePayload).length > 0) {
           const { error: saveError } = await supabase
             .from('knowledge_contents')
-            .update(updatePayload)
+            .update(updatePayload as never)
             .eq('id', content.id);
           
           if (saveError) {

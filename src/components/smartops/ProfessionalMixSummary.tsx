@@ -596,7 +596,7 @@ export default function ProfessionalMixSummary({ leadId, disabled, cadValue, onC
         payload[cols.name] = val.name?.trim() || null;
         payload[cols.serial] = val.serial?.trim() || null;
       }
-      const { error } = await supabase.from("lia_attendances").update(payload).eq("id", leadId);
+      const { error } = await supabase.from("lia_attendances").update(payload as never).eq("id", leadId);
       if (error) throw error;
       // Refletir seriais no estado
       const newSerials: Partial<Record<EquipCat, string>> = { ...serials };

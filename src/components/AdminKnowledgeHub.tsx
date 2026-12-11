@@ -195,14 +195,14 @@ function DatasheetsTab() {
     const { error: upErr } = await supabase.storage.from("product-datasheets").upload(path, file, { upsert: true });
     if (upErr) { toast({ title: "Erro upload", description: upErr.message, variant: "destructive" }); setUploading(null); return; }
     const { data: pub } = supabase.storage.from("product-datasheets").getPublicUrl(path);
-    const { error: updErr } = await supabase.from("products_catalog").update({ [field]: pub.publicUrl }).eq("product_id", productId);
+    const { error: updErr } = await supabase.from("products_catalog").update({ [field]: pub.publicUrl } as never).eq("product_id", productId);
     if (updErr) { toast({ title: "Erro update", description: updErr.message, variant: "destructive" }); }
     else { toast({ title: "Upload concluído" }); load(); }
     setUploading(null);
   };
 
   const updateUrl = async (productId: string, field: "datasheet_url" | "spec_sheet_url" | "manual_url", value: string) => {
-    const { error } = await supabase.from("products_catalog").update({ [field]: value || null }).eq("product_id", productId);
+    const { error } = await supabase.from("products_catalog").update({ [field]: value || null } as never).eq("product_id", productId);
     if (error) toast({ title: "Erro", description: error.message, variant: "destructive" });
     else load();
   };

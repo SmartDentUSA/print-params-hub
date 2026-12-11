@@ -294,7 +294,7 @@ export function SmartOpsCSRules() {
       media_filename: form.media_filename || null,
     };
     if (editing) {
-      const { error } = await supabase.from("cs_automation_rules").update(payload).eq("id", editing.id);
+      const { error } = await supabase.from("cs_automation_rules").update(payload as never).eq("id", editing.id);
       if (error) { toast({ title: "Erro", description: error.message, variant: "destructive" }); return; }
     } else {
       const { error } = await supabase.from("cs_automation_rules").insert(payload);

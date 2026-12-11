@@ -155,8 +155,12 @@ export function buildOmieClientPayload(party: OmieParty, opts: { integrationCode
   return { ...payload, ...(opts.omieCode ? { codigo_cliente_omie: opts.omieCode } : { codigo_cliente_integracao: opts.integrationCode }) };
 }
 
-export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; now?: Date }) {
-  const { dealId, proposal, clientCode } = input;
+/** Mesma categoria e conta dos pedidos que já entram na Omie por integração: "1.01.03 Clientes - Venda e Revenda de Mercadoria" e Bradesco. */
+const orderCategory = () => text(Deno.env.get("OMIE_ORDER_CATEGORY")) ?? "1.01.03";
+const orderAccount = () => Number(Deno.env.get("OMIE_ORDER_ACCOUNT")) || 6917002074;
+
+export function buildOmieOrderPayload(input: { dealId: string; proposal: OmieProposal; clientCode: number; productCodes: Record<string, number>; now?: Date }) {
+  const { dealId, proposal, clientCode, productCodes } = input;
   const parcels = buildOmieInstallments(proposal, input.now);
   const freight = money(proposal.totals.freight ?? 0);
   const discount = money(proposal.totals.payment_discount ?? 0);
@@ -172,18 +176,23 @@ export function buildOmieOrderPayload(input: { dealId: string; proposal: OmiePro
       qtde_parcelas: parcels.length,
       ...(discount > 0 ? { tipo_desconto_pedido: "V", valor_desconto_pedido: discount } : {}),
     }),
-    det: proposal.items.map((item, index) => ({
+    det: proposal.items.map((item, index) => {
+      // O pedido exige o identificador interno do produto na Omie; o SKU é só o "código" visível.
+      const productCode = productCodes[String(item.sku).trim()];
+      if (!productCode) throw new OmieExportError(`O SKU ${item.sku} não foi localizado na Omie. Nenhum pedido foi criado.`, 409);
+      return {
       ide: { codigo_item_integracao: String(index + 1) },
       produto: {
-        codigo_produto: String(item.sku).trim(),
+        codigo_produto: productCode,
         descricao: String(item.name).slice(0, 120),
         quantidade: Number(item.quantity),
         unidade: "UN",
         valor_unitario: money(item.unit_price),
       },
-    })),
+      };
+    }),
     frete: { modalidade: freightType.startsWith("FOB") ? "1" : freightType.startsWith("CIF") ? "0" : "9", ...(freight > 0 ? { valor_frete: freight } : {}) },
-    informacoes_adicionais: { consumidor_final: "S", enviar_email: "N" },
+    informacoes_adicionais: { codigo_categoria: orderCategory(), codigo_conta_corrente: orderAccount(), consumidor_final: "S", enviar_email: "N" },
     observacoes: { obs_venda: [`Proposta ${proposal.number} aceita no CRM Smart Dent`, proposal.payment_terms?.carrier ? `Transportadora: ${proposal.payment_terms.carrier}` : null].filter(Boolean).join(" | ").slice(0, 2000) },
     lista_parcelas: { parcela: parcels },
   };
@@ -239,6 +248,26 @@ export async function upsertOmieClientByDocument(party: OmieParty, integrationCo
   return clientCode;
 }
 
+/** Converte cada SKU da proposta no identificador interno do produto na Omie (somente leitura). */
+export async function resolveOmieProducts(items: OmieProposal["items"], fetchImpl: typeof fetch = fetch): Promise<Record<string, number>> {
+  const codes: Record<string, number> = {};
+  for (const sku of [...new Set(items.map((i) => String(i.sku ?? "").trim()))]) {
+    let product: any;
+    try {
+      product = await omieCall("/geral/produtos/", "ConsultarProduto", { codigo: sku }, fetchImpl);
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e);
+      if (/n[ãa]o respondeu|REDUNDANT|HTTP 5/i.test(detail)) throw e;
+      throw new OmieExportError(`O SKU ${sku} não foi localizado na Omie (${detail.slice(0, 300)}). Nenhum pedido foi criado.`, 409);
+    }
+    const code = Number(product?.codigo_produto) || null;
+    if (!code || String(product?.codigo ?? "").trim() !== sku) throw new OmieExportError(`O SKU ${sku} não foi localizado na Omie. Nenhum pedido foi criado.`, 409);
+    if (product?.inativo === "S" || product?.bloqueado === "S") throw new OmieExportError(`O produto de SKU ${sku} está inativo ou bloqueado na Omie. Nenhum pedido foi criado.`, 409);
+    codes[sku] = code;
+  }
+  return codes;
+}
+
 const responseOrder = (data: any) => {
   const p = data?.pedido_venda_produto ?? data;
   const c = p?.cabecalho ?? p;
@@ -270,12 +299,14 @@ export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id:
   if (!claimed) throw new OmieExportError("Outro envio deste negócio começou ao mesmo tempo. Aguarde e tente novamente.", 409);
 
   try {
+    // Produtos primeiro: é só leitura, então um SKU inválido não altera o cliente.
+    const productCodes = await resolveOmieProducts(input.proposal.items, fetchImpl);
     const clientCode = await upsertOmieClientByDocument(input.proposal.party, `CRM:${input.lead.id}:${input.proposal.party.entity}`, fetchImpl);
     await sb.from("lia_attendances").update({ omie_codigo_cliente: clientCode }).eq("id", input.lead.id).is("merged_into", null);
 
     let order: { code: number | null; number: string | null; integration: string | null };
     try {
-      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode }), fetchImpl));
+      order = responseOrder(await omieCall("/produtos/pedido/", "IncluirPedido", buildOmieOrderPayload({ dealId: input.deal.id, proposal: input.proposal, clientCode, productCodes }), fetchImpl));
     } catch (firstError) {
       // Se a primeira resposta se perdeu depois da gravação, recupera pelo código único em vez duplicar.
       try {
