@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { repairArticleJsonLd, hasArticleTranslation, localizeArticle } from '../supabase/functions/_shared/article-language.ts';
 import { convertPlainUrlsToLinks } from '../supabase/functions/_shared/article-format.ts';
-import { decodePublicSlug, seoResinSlug, sameSiteSitemapUrl, uniqueSitemapXml } from '../supabase/functions/_shared/seo-public.ts';
+import { decodePublicSlug, isPublicSlug, legacySeoResinSlug, seoResinSlug, sameSiteSitemapUrl, uniqueSitemapXml } from '../supabase/functions/_shared/seo-public.ts';
 
 test('CARES URI is decoded once without changing path structure', () => {
   assert.equal(decodePublicSlug('cares%C2%AE-p40'), 'cares®-p40');
   for (const slug of ['broken%', 'a%2fb', 'a%5cb', 'a%3fb', 'a%23b', 'a%00b']) assert.equal(decodePublicSlug(slug), slug);
   assert.equal(decodePublicSlug('%25C2%25AE'), '%C2%AE');
   assert.equal(seoResinSlug('Smart Dent - Resina Padrão®'), 'smart-dent-resina-padrao');
+  assert.equal(legacySeoResinSlug('Smart Print Model Salmão'), 'smart-print-model-salmo');
+  assert.equal(isPublicSlug('photon/w3d'), false);
+  assert.equal(isPublicSlug('photon%2Fw3d'), false);
+  assert.equal(isPublicSlug('cares®-p40'), true);
 });
 
 test('sitemap scope, UTF-8 encoding, uniqueness and correct entity escaping', () => {

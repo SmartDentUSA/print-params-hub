@@ -15,6 +15,17 @@ export function seoResinSlug(text: string): string {
     .replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
 }
 
+/** Legacy sitemap removed diacritics rather than folding them. Keep good inbound links. */
+export function legacySeoResinSlug(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, '-').replace(/[^\w-]/g, '');
+}
+
+export function isPublicSlug(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 &&
+    !/[\u0000-\u001f\u007f/\\?#]/u.test(value) && !/^\.{1,2}$/.test(value) &&
+    !/%(?:2f|5c|3f|23)/i.test(value);
+}
+
 export function xmlEscape(value: string): string {
   return value.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
 }

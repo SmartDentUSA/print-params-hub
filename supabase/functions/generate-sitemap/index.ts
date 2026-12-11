@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { PUBLIC_SITE, seoResinSlug, uniqueSitemapXml, xmlEscape } from "../_shared/seo-public.ts";
+import { PUBLIC_SITE, isPublicSlug, seoResinSlug, uniqueSitemapXml, xmlEscape } from "../_shared/seo-public.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 
 const corsHeaders = {
@@ -62,6 +62,7 @@ Deno.serve(async (req) => {
     // Add brand pages
     if (brands && brands.length > 0) {
       for (const brand of brands) {
+        if (!isPublicSlug(brand.slug)) continue;
         const lastmod = brand.updated_at ? new Date(brand.updated_at).toISOString().split('T')[0] : now;
         sitemap += `
   <url>
@@ -78,7 +79,7 @@ Deno.serve(async (req) => {
     if (models && models.length > 0) {
       for (const model of models) {
         const brandSlug = (model.brands as any)?.slug;
-        if (!brandSlug) continue;
+        if (!isPublicSlug(brandSlug) || !isPublicSlug(model.slug)) continue;
 
         const lastmod = model.updated_at ? new Date(model.updated_at).toISOString().split('T')[0] : now;
         sitemap += `
@@ -92,7 +93,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const activeModels = new Set(models.map((m) => JSON.stringify([m.brands.slug, m.slug])));
+    const activeModels = new Set(models.filter((m) => isPublicSlug(m.brands?.slug) && isPublicSlug(m.slug)).map((m) => JSON.stringify([m.brands.slug, m.slug])));
 
     // Fetch resins (unique combinations)
     const { data: resins, error: resinsError } = await supabase
@@ -110,6 +111,7 @@ Deno.serve(async (req) => {
 
       for (const resin of uniqueResins) {
         if (!activeModels.has(JSON.stringify([resin.brand_slug, resin.model_slug]))) continue;
+        if (!resin.resin_name?.trim()) continue;
         const resinSlug = seoResinSlug(`${resin.resin_manufacturer}-${resin.resin_name}`);
         if (!resinSlug) continue;
 

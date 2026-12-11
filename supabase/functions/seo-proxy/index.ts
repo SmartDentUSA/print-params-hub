@@ -1,4 +1,4 @@
-import { decodePublicSlug, seoResinSlug } from "../_shared/seo-public.ts";
+import { decodePublicSlug, legacySeoResinSlug, seoResinSlug } from "../_shared/seo-public.ts";
 import { articleText } from "../_shared/article-text.ts";
 import { localizeArticle, hasArticleTranslation, type ArticleLanguage } from "../_shared/article-language.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
@@ -1303,11 +1303,13 @@ async function generateResinHTML(brandSlug: string, modelSlug: string, resinSlug
     return '';
   }
 
-  const paramData = paramSets.find((p: any) => {
-    const dbSlug = seoResinSlug(`${p.resin_manufacturer}-${p.resin_name}`);
-    const requestSlug = seoResinSlug(resinSlug);
-    return dbSlug === requestSlug;
-  });
+  const requestSlug = seoResinSlug(resinSlug);
+  const candidates = paramSets.filter((p: any) => p.resin_name?.trim());
+  const sourceSlug = (p: any) => `${p.resin_manufacturer}-${p.resin_name}`;
+  const aliases = candidates.filter((p: any) => legacySeoResinSlug(sourceSlug(p)) === resinSlug);
+  const aliasTargets = new Set(aliases.map((p: any) => seoResinSlug(sourceSlug(p))));
+  const paramData = candidates.find((p: any) => seoResinSlug(sourceSlug(p)) === requestSlug)
+    || (aliasTargets.size === 1 ? aliases[0] : undefined);
   if (!paramData) return '';
 
   const { data: resinData, error: resinError } = await supabase
@@ -1317,7 +1319,7 @@ async function generateResinHTML(brandSlug: string, modelSlug: string, resinSlug
   const params = paramData;
   brandSlug = encodeURIComponent(brandSlug);
   modelSlug = encodeURIComponent(modelSlug);
-  resinSlug = encodeURIComponent(resinSlug);
+  resinSlug = encodeURIComponent(seoResinSlug(sourceSlug(paramData)));
   const baseUrl = 'https://www.smartdent.com.br';
   const resinName = params.resin_name;
   const resinManufacturer = params.resin_manufacturer;

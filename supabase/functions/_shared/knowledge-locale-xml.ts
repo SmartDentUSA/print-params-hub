@@ -32,4 +32,3 @@ export function renderKnowledgeLocaleSitemap(language: Language, en: Row[], es: 
   for (const row of targets) if (!distinct.has(articlePath(row))) distinct.set(articlePath(row), row);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${[...distinct].map(([path, row]) => entry(path, row.updated_at)).join('\n')}\n</urlset>`;
 }
-
