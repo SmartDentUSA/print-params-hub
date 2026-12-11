@@ -143,3 +143,5 @@
 - [ ] Demonstração de ponta a ponta com reunião real — depende de contato de homologação e login de administrador.
 - [ ] Gravar conhecimento aprovado na base técnica (RAG V3) — não feito; hoje o item aprovado e publicado chega ao agente pela lista de recomendações.
 - [ ] Busca ao vivo no Google Drive para conteúdos e identificador da gravação do Meet — dependem de ampliar permissões do Google (não solicitado).
+- [x] 11/12/2026: atendente de produto antigo desligado no 5519992612348 (decisão do usuário); nesse celular responde só o SDR - Para reuniões; captura AUTO inalterada.
+- [ ] Envio do telefone no cadastro dos leads da loja sem e-mail (mesmo campo recusado) — aguardando autorização do usuário.

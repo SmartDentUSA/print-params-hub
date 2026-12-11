@@ -8,9 +8,9 @@ const cat = [
   { id: "4", name: "Resina 3D Smart Print Modelo Precision" },
 ];
 
-Deno.test("só o telefone de teste aciona o atendente", () => {
-  assertEquals(isProductAgentTestPhone("5519992612348"), true);
-  assertEquals(isProductAgentTestPhone("+55 (19) 9261-2348"), true);
+Deno.test("atendente de produto desligado: nenhum telefone o aciona, nem o antigo celular de teste", () => {
+  assertEquals(isProductAgentTestPhone("5519992612348"), false);
+  assertEquals(isProductAgentTestPhone("+55 (19) 9261-2348"), false);
   assertEquals(isProductAgentTestPhone("5516997501531"), false);
 });
 

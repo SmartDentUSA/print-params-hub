@@ -1,5 +1,6 @@
 // Atendente de produto (teste) — regras puras, sem rede.
-export const PRODUCT_AGENT_TEST_PHONES = ["19992612348"];
+// Lista vazia = atendente desligado. 19992612348 saiu em 11/12/2026: nesse celular responde só o SDR - Para reuniões (crm-agent-reply).
+export const PRODUCT_AGENT_TEST_PHONES: string[] = [];
 export const PRODUCT_AGENT_ORIGIN = "[SDRWHTAS] - Qualificação Automática";
 export const FOLLOWUP_WINDOW_MS = 24 * 3600 * 1000;
 
