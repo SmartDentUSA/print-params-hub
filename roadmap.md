@@ -123,6 +123,8 @@
 - [x] Por palestra (uso interno, no editor do evento): tipo de apresentação, lugares (aberto/reservados/ambos + quantidade), idioma e produto do portfólio; reagendamento do palestrante preserva esses dados.
 
 ## Agendamento de demonstrações pelo agente SDR
+- [x] Teste autorizado do SDR - Para reuniões no celular 5519992612348: exceção somente nesse agente/telefone, sem alterar Team Members nem a API oficial; captura AUTO aberta e comandos AUTO/FIM/CANCELAR continuam prioritários.
+- [ ] Demonstrar a resposta real do SDR nesse celular — aguarda o usuário encerrar a captura AUTO aberta e enviar uma nova mensagem de interesse.
 - [x] Motor de horários (regras do documento, 11 testes), oferta guardada, escolha, reunião criada pela mesma estrutura do CRM, encaminhamento sem reunião, briefing no negócio, pausa da automação e simulação no chat de teste.
 - [ ] Ligar a chave "Agendamento de demonstrações" no agente "SDR - Para reuniões" e conferir no chat de teste — depende do usuário (não alterei a configuração do agente).
 - [ ] Teste real de ponta a ponta (cria lead, negócio, reunião e Meet de verdade) — depende de o usuário autorizar e indicar o contato de homologação; não foi executado.
