@@ -176,6 +176,31 @@ export type Database = {
         }
         Relationships: []
       }
+      _bkp_lid_map_20261211: {
+        Row: {
+          created_at: string | null
+          last_seen_at: string | null
+          lead_id: string | null
+          lid_id: string | null
+          phone_digits: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          last_seen_at?: string | null
+          lead_id?: string | null
+          lid_id?: string | null
+          phone_digits?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          last_seen_at?: string | null
+          lead_id?: string | null
+          lid_id?: string | null
+          phone_digits?: string | null
+        }
+        Relationships: []
+      }
       _bkp_post_targets_20261112: {
         Row: {
           _bkp_at: string | null
@@ -207,6 +232,28 @@ export type Database = {
           instance_name?: string | null
           platforms?: string[] | null
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      _bkp_sentinela_sender_20261211: {
+        Row: {
+          id: string | null
+          lead_id: string | null
+          sender_jid: string | null
+          sender_phone: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string | null
+          lead_id?: string | null
+          sender_jid?: string | null
+          sender_phone?: string | null
+        }
+        Update: {
+          id?: string | null
+          lead_id?: string | null
+          sender_jid?: string | null
+          sender_phone?: string | null
         }
         Relationships: []
       }
