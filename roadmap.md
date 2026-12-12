@@ -1,4 +1,5 @@
 # Roadmap
+- [x] SDR: artigos publicados da Base de Conhecimento recuperados como referências quando a RAG os marca generated; não promove validação clínica/regulatória nem pede link já recuperado. 17 testes aprovados e funções publicadas; consulta real confirmou os artigos FDA/Vitality ativos, mas a resposta seguinte no WhatsApp ainda não foi conferida.
 - [x] SDR: reunião confirmada não pausa mais a conversa; pausas de pessoa assumindo, saída e pendências preservadas. 26 testes aprovados; conexão e horários oficiais inalterados.
 - [x] SDR: link da reunião confirmada e grupo do produto como botões com apenas a frase da ação; canais sem suporte ou falhas mantêm o link em texto. API oficial e agendamento preservados; envio real novo ainda não conferido.
 - [x] CRM funis: filtros de situação (abertos, ganhos, perdidos, excluídos), origem do lead, produto de interesse, área de atuação e especialidade antes dos totais e da paginação; consulta anterior preservada e acesso dos vendedores inalterado. Conferência com login real indisponível neste Supabase externo.

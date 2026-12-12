@@ -1,7 +1,7 @@
 import { assertEquals, assert } from "jsr:@std/assert@1";
 import { loadKnowledge } from "./sdr-adaptive-load.ts";
 
-function database() {
+function database(extraRows: Record<string, any[]> = {}) {
   const calls: { table: string; filters: [string, unknown][] }[] = [];
   const rows: Record<string, any[]> = {
     system_a_catalog: [{ name: "Edge Mini", description: "Impressora odontológica", extra_data: { applications: "Próteses e bases de dentadura: materiais compatíveis.", clinical_brain: { anti_hallucination_rules: ["Não prometer compatibilidade com qualquer resina."] } } }],
@@ -12,6 +12,7 @@ function database() {
     rag_v3_sources: [{ id: "manual", title: "Manual", raw_text: "Pós-cura: seguir as instruções do material.", active: true, do_not_recommend: false, validation_status: "reviewed", source_system: "catalog" },
       { id: "generated", active: true, do_not_recommend: false, validation_status: "generated" }],
   };
+  Object.assign(rows, extraRows);
   return { calls, from(table: string) {
     const filters: [string, unknown][] = []; calls.push({ table, filters });
     const result = () => ({ data: (rows[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || (Array.isArray(v) ? v.includes(r[k]) : r[k] === v))), error: null });
@@ -32,6 +33,22 @@ Deno.test("Edge Mini entrega aplicações e limites oficiais antes de alegar fal
   const knowledge = await loadKnowledge(database(), "edge", "Quero produzir protocolos sobre implante", noVector);
   assert(knowledge.some((k) => k.includes("Próteses e bases de dentadura")));
   assert(knowledge.some((k) => k.includes("Não prometer compatibilidade com qualquer resina")));
+});
+Deno.test("Artigo Vitality publicado é recuperado como referência, sem promover generated a validação", async () => {
+  const sb = database({
+    rag_v3_sources: [{ id: "generated", title: "FDA Vitality", source_type: "article", source_system: "legacy_rag_article", source_record_id: "article", active: true, do_not_recommend: false, validation_status: "generated" }],
+    knowledge_contents: [{ id: "article", title: "FDA 510(k) K260152 — Vitality", active: true, content_html: "<p>Clearance 510(k) não é aprovação PMA.</p>" }],
+  });
+  sb.rpc = function (name: string) { this.rpcs.push(name); return Promise.resolve({ data: [{ source_id: "generated", title: "FDA Vitality", chunk_text: "CONTEÚDO ANTIGO", validation_status: "generated", source_type: "article" }], error: null }); };
+  const knowledge = await loadKnowledge(sb, "edge", "Vitality FDA", noVector);
+  assert(knowledge.some((k) => k.startsWith("Artigo publicado") && k.includes("Clearance 510(k) não é aprovação PMA")));
+  assertEquals(knowledge.some((k) => k.startsWith("Fonte revisada") && k.includes("FDA Vitality")), false);
+  assertEquals(knowledge.some((k) => k.includes("CONTEÚDO ANTIGO")), false);
+});
+Deno.test("Artigo inativo não entra como referência publicada", async () => {
+  const sb = database({ rag_v3_sources: [{ id: "manual", source_type: "article", source_system: "legacy_rag_article", source_record_id: "article", active: true, do_not_recommend: false, validation_status: "generated" }], knowledge_contents: [{ id: "article", title: "Vitality", active: false, content_html: "ARTIGO RETIRADO" }] });
+  const knowledge = await loadKnowledge(sb, "edge", "Vitality FDA", noVector);
+  assertEquals(knowledge.some((k) => k.includes("ARTIGO RETIRADO")), false);
 });
 Deno.test("RAG do SDR lê manuais revisados de qualquer origem, não só Revenue Intelligence", async () => {
   const sb = database();

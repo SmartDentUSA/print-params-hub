@@ -115,7 +115,7 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
   // Busca híbrida da RAG 3.0 (sentido + palavras) com a pergunta do contato; a pergunta pode tratar de resina/pós-cura,
   // então não exige vínculo exclusivo com a entidade do produto. Sem vetor, cai para a busca só por palavras.
   const question = `${row?.name ?? ""} ${query}`.replace(/\s+/g, " ").trim();
-  const terms = [...new Set(normText(question).split(" ").filter((t) => t.length >= 4))].slice(0, 32);
+  const terms = [...new Set(normText(question).split(" ").filter((t) => t.length >= 3 && !["que", "para", "com", "uma", "sobre", "porque"].includes(t)))].slice(0, 32);
   if (terms.length) {
     const vector = await embed(clip(question, 1500)).catch(() => null);
     const lexical = terms.join(" or ");
@@ -127,16 +127,29 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
       ({ data: hits, error } = await sb.rpc("rag_v3_exact_search", { query_text: lexical, match_count: 30, filter_language: "pt", min_authority: 30 }));
       if (error) console.error("[sdr-adaptive] busca técnica", error.message);
     }
-    // Transcrições de vendas nunca são fonte técnica: fala de reunião não vira fato.
-    const reviewed = (hits ?? []).filter((h: any) => EXTERNAL_CLAIM_STATUSES.includes(h.validation_status) && h.source_type !== "transcricao_vendas");
+    // Artigos publicados importados podem estar marcados como generated na RAG.
+    // Recuperá-los como referências NÃO aprova seus fatos clínicos ou regulatórios.
+    const reviewed = (hits ?? []).filter((h: any) => h.source_type !== "transcricao_vendas" &&
+      (EXTERNAL_CLAIM_STATUSES.includes(h.validation_status) || (h.source_type === "article" && h.validation_status === "generated")));
     const sourceIds = [...new Set(reviewed.map((h: any) => h.source_id))];
     if (sourceIds.length) {
-      const { data: sources, error: sourceError } = await sb.from("rag_v3_sources").select("id").in("id", sourceIds).eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES);
+      const { data: sources, error: sourceError } = await sb.from("rag_v3_sources").select("id, title, source_type, source_system, source_record_id, validation_status").in("id", sourceIds).eq("active", true).eq("do_not_recommend", false).in("validation_status", [...EXTERNAL_CLAIM_STATUSES, "generated"]);
       if (sourceError) console.error("[sdr-adaptive] fontes técnicas", sourceError.message);
-      const allowed = new Set((sources ?? []).map((s: any) => s.id));
+      const allowed = new Set((sources ?? []).filter((s: any) => EXTERNAL_CLAIM_STATUSES.includes(s.validation_status)).map((s: any) => s.id));
       const texts = reviewed.filter((h: any) => allowed.has(h.source_id) && h.chunk_text).map((h: any) => `Fonte revisada (${h.title}): ${h.chunk_text}`);
       // A busca híbrida já vem ordenada por relevância (sentido + palavras): mantém essa ordem.
       out.push(...(vector && !error ? texts.slice(0, 8) : pickRelevant(texts, query, 8)).map((text: string) => clip(text, 1200)));
+      const publishedCandidates = (sources ?? []).filter((s: any) => s.validation_status === "generated" && s.source_type === "article" && s.source_system === "legacy_rag_article" && s.source_record_id);
+      if (publishedCandidates.length) {
+        const { data: articles, error: articleError } = await sb.from("knowledge_contents").select("id, title, content_html").in("id", publishedCandidates.map((s: any) => s.source_record_id)).eq("active", true).limit(12);
+        if (articleError) console.error("[sdr-adaptive] artigos publicados", articleError.message);
+        const references = (articles ?? []).filter((a: any) => a.content_html).map((a: any) => {
+          const paragraphs = String(a.content_html).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+            .replace(/<\/(p|div|li|h[1-6]|section|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").split(/\n+/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+          return `Artigo publicado (referência, não validação clínica/regulatória): ${a.title} — ${pickRelevant(paragraphs, query, 4).map((p) => clip(p, 650)).join(" ")}`;
+        });
+        out.push(...pickRelevant(references, query, 4));
+      }
     }
   }
   return [...new Set(out)];
