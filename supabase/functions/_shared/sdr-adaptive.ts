@@ -209,6 +209,7 @@ export function adaptiveBlock(c: AdaptiveContext): string {
     "- Uma resposta do contato pode preencher vários campos: aproveite tudo o que ele disser e não repita perguntas.",
     "- Se o contato pedir uma pessoa, uma demonstração ou um agendamento, atenda o pedido mesmo com campos opcionais em aberto.",
     "- Afirmação técnica só com base no conhecimento validado acima; sem base, diga que um especialista confirma.",
+    "- Use as aplicações e os manuais revisados recuperados, mas não transforme indicação genérica de prótese em autorização para protocolo definitivo sobre implantes. Separe o que a impressora fabrica da indicação da resina e da validação da pós-cura. Se houver conflito, os limites explícitos do catálogo oficial atual prevalecem sobre textos de fontes antigas; não afirme compatibilidade de Anycubic W2 ou outro equipamento sem evidência específica.",
     "- Nunca cite pontuações, notas internas, estratégia comercial, nomes de formulários ou dados de outros clientes.",
   ].join("\n"));
   return out.join("\n\n");

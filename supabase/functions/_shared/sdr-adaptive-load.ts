@@ -40,11 +40,23 @@ export async function loadForm(sb: any, productId: string): Promise<{ id: string
 }
 
 /** Descrição do catálogo e os benefícios e perguntas frequentes mais ligados ao que o contato perguntou (até 8), mais a base técnica revisada. */
-async function loadKnowledge(sb: any, productId: string, query: string): Promise<string[]> {
+export async function loadKnowledge(sb: any, productId: string, query: string): Promise<string[]> {
   const out: string[] = [];
-  const { data: row } = await sb.from("system_a_catalog").select("description, extra_data").eq("id", productId).maybeSingle();
+  const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications").eq("id", productId).maybeSingle();
+  if (catalogError) throw new Error(catalogError.message);
   if (row?.description) out.push(clip(row.description, 1200));
   const extra = row?.extra_data ?? {};
+  const lines = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : typeof value === "string" ? value.split(/\n+/) : [];
+  // Aplicações e restrições são campos oficiais, não apenas benefícios/FAQ.
+  for (const [label, value] of [
+    ["Aplicação", extra.applications], ["Indicação", row?.clinical_indications],
+    ["Compatibilidade", row?.compatibility_list], ["Contraindicação", row?.contraindications],
+    ["Limite técnico", extra.clinical_brain?.anti_hallucination_rules],
+  ] as [string, unknown][]) {
+    out.push(...pickRelevant(lines(value), query, 6).map((text) => `${label}: ${clip(text, 600)}`));
+  }
+  const specs = Array.isArray(extra.technical_specifications) ? extra.technical_specifications : row?.technical_specs;
+  if (Array.isArray(specs)) out.push(...pickRelevant(specs.filter((s: any) => s?.label && s?.value).map((s: any) => `${s.label}: ${s.value}`), query, 6).map((text) => clip(text, 400)));
   const catalog = [
     ...(Array.isArray(extra.benefits) ? extra.benefits : []).filter((b: any) => typeof b === "string" && b.trim()).map((b: string) => `Benefício: ${clip(b, 220)}`),
     ...(Array.isArray(extra.faq) ? extra.faq : []).filter((f: any) => f?.question && f?.answer).map((f: any) => `Pergunta comum: ${clip(f.question, 140)} — ${clip(f.answer, 320)}`),
@@ -53,22 +65,41 @@ async function loadKnowledge(sb: any, productId: string, query: string): Promise
   const { data: ents } = await sb.from("rag_v3_entities").select("id").eq("system_a_id", productId).eq("active", true).limit(5);
   const ids = (ents ?? []).map((e: any) => e.id);
   if (ids.length) {
-    const { data: claims } = await sb.from("rag_v3_claims").select("predicate, object_text, numeric_value, unit, effective_to").in("subject_entity_id", ids).eq("active", true).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(12);
+    const { data: claims, error } = await sb.from("rag_v3_claims").select("predicate, object_text, numeric_value, unit, effective_to").in("subject_entity_id", ids).eq("active", true).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(200);
+    if (error) throw new Error(error.message);
     const now = new Date().toISOString();
+    const facts: string[] = [];
     for (const c of claims ?? []) {
       if (c.effective_to && c.effective_to < now) continue;
       const value = c.object_text || (c.numeric_value != null ? `${c.numeric_value}${c.unit ? ` ${c.unit}` : ""}` : "");
-      if (value) out.push(`${clip(String(c.predicate).replace(/_/g, " "), 60)}: ${clip(value, 240)}`);
+      if (value) facts.push(`${clip(String(c.predicate).replace(/_/g, " "), 60)}: ${clip(value, 600)}`);
     }
+    out.push(...pickRelevant(facts, query, 12));
     // Conhecimento aprovado pela equipe no Revenue Intelligence e gravado na base central para este produto.
     const { data: links } = await sb.from("rag_v3_source_entities").select("source_id").in("entity_id", ids).limit(200);
     const sids = [...new Set((links ?? []).map((l: any) => l.source_id))];
     if (sids.length) {
-      const { data: srcs } = await sb.from("rag_v3_sources").select("raw_text").in("id", sids).eq("source_system", "revenue_intelligence").eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(6);
-      for (const k of srcs ?? []) if (k.raw_text) out.push(`Informação aprovada pela equipe: ${clip(k.raw_text, 300)}`);
+      const { data: srcs, error: sourceError } = await sb.from("rag_v3_sources").select("title, raw_text").in("id", sids).eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(40);
+      if (sourceError) throw new Error(sourceError.message);
+      for (const k of srcs ?? []) if (k.raw_text) out.push(...pickRelevant(lines(k.raw_text), query, 3).map((text) => `Fonte revisada (${clip(k.title, 120)}): ${clip(text, 700)}`));
     }
   }
-  return out;
+  // A pergunta pode tratar de resina/pós-cura: busque também na mesma base central,
+  // sem exigir vínculo exclusivo com a entidade da impressora.
+  const terms = [...new Set(normText(`${row?.name ?? ""} ${query}`).split(" ").filter((t) => t.length >= 4))].slice(0, 32);
+  if (terms.length) {
+    const { data: hits, error } = await sb.rpc("rag_v3_exact_search", { query_text: terms.join(" or "), match_count: 30, filter_language: "pt", min_authority: 30 });
+    if (error) console.error("[sdr-adaptive] busca técnica", error.message);
+    const reviewed = (hits ?? []).filter((h: any) => EXTERNAL_CLAIM_STATUSES.includes(h.validation_status) && h.source_type !== "transcricao_vendas");
+    const sourceIds = [...new Set(reviewed.map((h: any) => h.source_id))];
+    if (sourceIds.length) {
+      const { data: sources, error: sourceError } = await sb.from("rag_v3_sources").select("id").in("id", sourceIds).eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES);
+      if (sourceError) console.error("[sdr-adaptive] fontes técnicas", sourceError.message);
+      const allowed = new Set((sources ?? []).map((s: any) => s.id));
+      out.push(...pickRelevant(reviewed.filter((h: any) => allowed.has(h.source_id) && h.chunk_text).map((h: any) => `Fonte revisada (${h.title}): ${h.chunk_text}`), query, 8).map((text) => clip(text, 1200)));
+    }
+  }
+  return [...new Set(out)];
 }
 
 const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
