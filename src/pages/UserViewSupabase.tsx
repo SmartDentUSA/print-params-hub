@@ -20,13 +20,14 @@ import { GoogleReviewsBadge } from "@/components/GoogleReviewsBadge";
 import { GoogleReviewsWidget } from "@/components/GoogleReviewsWidget";
 
 const UserViewSupabase = () => {
-  const [selectedBrand, setSelectedBrand] = useState<string>("");
-  const [selectedModel, setSelectedModel] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
   const { getUniqueBrands, getModelsByBrand, getResinsByModel, loading } = useData();
   const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   const params = useParams();
+  // The route is the single source of truth, including on a cold deep link.
+  const selectedBrand = params.brandSlug ?? "";
+  const selectedModel = params.modelSlug ?? "";
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -70,13 +71,10 @@ const UserViewSupabase = () => {
   }, [loading]);
 
   const handleBrandSelect = (brandSlug: string) => {
-    setSelectedBrand(brandSlug);
-    setSelectedModel("");
     navigate(`/${brandSlug}`);
   };
 
   const handleModelSelect = (modelSlug: string) => {
-    setSelectedModel(modelSlug);
     if (selectedBrand) {
       navigate(`/${selectedBrand}/${modelSlug}`);
     }
@@ -85,20 +83,6 @@ const UserViewSupabase = () => {
   const handleSearch = (term: string) => {
     setSearchTerm(term);
   };
-
-  // Sync URL params to state
-  useEffect(() => {
-    if (params.brandSlug && params.brandSlug !== selectedBrand) {
-      setSelectedBrand(params.brandSlug);
-    }
-    if (params.modelSlug && params.modelSlug !== selectedModel) {
-      setSelectedModel(params.modelSlug);
-    }
-    if (!params.brandSlug && selectedBrand) {
-      setSelectedBrand("");
-      setSelectedModel("");
-    }
-  }, [params.brandSlug, params.modelSlug]);
 
   // Load brands
   useEffect(() => {
@@ -127,7 +111,6 @@ const UserViewSupabase = () => {
       loadModels();
     } else {
       setModels([]);
-      setSelectedModel('');
     }
   }, [selectedBrand, getModelsByBrand]);
 
@@ -229,7 +212,7 @@ const UserViewSupabase = () => {
   if (selectedBrandData) {
     breadcrumbItems.push({ 
       label: selectedBrandData.name, 
-      onClick: () => setSelectedModel(null)
+      onClick: () => navigate(`/${selectedBrand}`)
     });
   }
   if (selectedModelData) {
