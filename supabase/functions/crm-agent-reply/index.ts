@@ -482,7 +482,7 @@ async function process(inboxId: string, wantDry: boolean) {
         }, schedMark.hit);
         schedSummary = out.summary;
         for (const ev of out.events) await event({ ...base(), kind: ev.kind, contact_name: contactName, reason: ev.reason, deal_id: ev.deal_id ?? null, member_name: ev.member_name ?? null });
-        // Reunião confirmada ou encaminhamento concluído: a automação para nesta conversa.
+        // Só encaminhamento/pendência pausa; a reunião confirmada mantém o SDR disponível.
         if (out.pause) await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
       } catch (e) {
         console.error("[crm-agent-reply] agendamento", e);

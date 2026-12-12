@@ -7,6 +7,11 @@ export const HUMAN_PAUSE_HOURS = 12;
 export const NEW_ATTENDANCE_HOURS = 24;
 export const MAX_DEBOUNCE_SECONDS = 45;
 
+/** Confirmar a reunião não é uma pessoa assumindo; pendência de agenda mantém o encaminhamento. */
+export function pauseAfterMeeting(hasCalendarEvent: boolean): boolean {
+  return !hasCalendarEvent;
+}
+
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Dentro do horário de atendimento? Horário desligado = sempre dentro. Dias: 0 = segunda … 6 = domingo. */

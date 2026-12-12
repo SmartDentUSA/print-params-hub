@@ -8,6 +8,7 @@ import { calendarEventIdFor, scheduleCrmMeeting, type MeetingEnv } from "../_sha
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadProductGroup, loadProductRef, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { BRIEFING_TITLES, demoTitle } from "../_shared/meeting-metadata.ts";
+import { pauseAfterMeeting } from "./logic.ts";
 import { slotButtons, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, pendingMessage, SCHED_DURATION_MIN, SCHED_OFFER_TTL_HOURS, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption, type SchedPreference } from "../_shared/smart-scheduling.ts";
 
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -258,6 +259,6 @@ export async function runScheduling(d: SchedDeps, hit: SchedMark): Promise<Sched
   const sent = await sendSellerAndGroup(d, seller, product, lead.ticket);
   await timeline(d.sb, lead.leadId, "sdr_meeting_booked", open.id, { offer_id: open.id, seller_name: seller.nome_completo, product, options: optionsText(open.options), chosen: `Opção ${hit.n}: ${l.day}, às ${l.time}`, meeting_url: meeting.meetUrl, origin: d.origin, problems: meeting.problems, seller_link_sent: sent.sellerSent, group_link: sent.groupSent, deal_id: deal.piperun_deal_id, crm_deal_uuid: deal.id, crm_activity_id: meeting.activity.id, meeting_id: meeting.meetingId });
   await writeBriefing(d, deal, lead.leadId, product, facts, open.id, summary);
-  if (noEvent) return { leadId: lead.leadId, pause: true, events: [{ kind: "handoff", reason: `Pendência: reunião de ${l.day}, às ${l.time}, sem evento na agenda — vendedor precisa confirmar`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_pendente_sem_evento: ${l.day} ${l.time}` };
-  return { leadId: lead.leadId, pause: true, events: [{ kind: "meeting_scheduled", reason: `${l.day}, às ${l.time}`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_criada: ${l.day} ${l.time}${meeting.problems.length ? ` (pendências: ${meeting.problems.join(", ")})` : ""}` };
+  if (noEvent) return { leadId: lead.leadId, pause: pauseAfterMeeting(false), events: [{ kind: "handoff", reason: `Pendência: reunião de ${l.day}, às ${l.time}, sem evento na agenda — vendedor precisa confirmar`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_pendente_sem_evento: ${l.day} ${l.time}` };
+  return { leadId: lead.leadId, pause: pauseAfterMeeting(true), events: [{ kind: "meeting_scheduled", reason: `${l.day}, às ${l.time}`, deal_id: deal.id, member_name: seller.nome_completo }], summary: `reuniao_criada: ${l.day} ${l.time}${meeting.problems.length ? ` (pendências: ${meeting.problems.join(", ")})` : ""}` };
 }

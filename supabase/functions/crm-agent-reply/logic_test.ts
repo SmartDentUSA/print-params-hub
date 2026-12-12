@@ -1,5 +1,13 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { authorizedSdrTest, classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId, realPhone } from "./logic.ts";
+import { authorizedSdrTest, classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, pauseAfterMeeting, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId, realPhone } from "./logic.ts";
+
+Deno.test("reunião confirmada mantém o SDR respondendo", () => {
+  assertEquals(pauseAfterMeeting(true), false);
+});
+
+Deno.test("reunião sem evento mantém o encaminhamento para confirmação humana", () => {
+  assertEquals(pauseAfterMeeting(false), true);
+});
 
 const day = (enabled: boolean, from = "09:00", to = "18:00") => ({ enabled, from, to });
 const week = { enabled: true, timezone: "America/Sao_Paulo", days: [day(true), day(true), day(true), day(true), day(true), day(false), day(false)] };
