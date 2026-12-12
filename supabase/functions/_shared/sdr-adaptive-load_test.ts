@@ -1,5 +1,5 @@
 import { assertEquals, assert } from "jsr:@std/assert@1";
-import { loadKnowledge, publishedArticleReference } from "./sdr-adaptive-load.ts";
+import { loadKnowledge, loadResinYield, publishedArticleReference } from "./sdr-adaptive-load.ts";
 
 function database(extraRows: Record<string, any[]> = {}) {
   const calls: { table: string; filters: [string, unknown][] }[] = [];
@@ -16,7 +16,7 @@ function database(extraRows: Record<string, any[]> = {}) {
   return { calls, from(table: string) {
     const filters: [string, unknown][] = []; calls.push({ table, filters });
     const result = () => ({ data: (rows[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || (Array.isArray(v) ? v.includes(r[k]) : r[k] === v))), error: null });
-    const builder: any = { select: () => builder, limit: () => builder, or: () => builder,
+    const builder: any = { select: () => builder, limit: () => builder, or: () => builder, order: () => builder,
       eq: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
       in: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
       maybeSingle: () => Promise.resolve({ data: result().data[0], error: null }),
@@ -28,6 +28,54 @@ function database(extraRows: Record<string, any[]> = {}) {
   ], error: null }); } };
 }
 const noVector = () => Promise.resolve(null);
+
+Deno.test("Bite Splint +Flex: conhecimento do SDR entrega os rendimentos cadastrados 16, 33 e 66 por frasco", async () => {
+  const sb = database({
+    system_a_catalog: [{ name: "Resina 3D Smart Print Bio Bite Splint +Flex", slug: "resina-3d-smart-print-bio-bite-splint-flex-duravel" }],
+    resins: [{ id: "flex", name: "Smart Print Bio Bite Splint +Flex", system_a_product_id: "legacy-system-a-id", active: true }],
+    resin_presentations: [
+      { resin_id: "flex", label: "250", print_type: "Placas miorrelaxantes", prints_per_bottle: 16 },
+      { resin_id: "flex", label: "500", print_type: "Placas miorrelaxantes", prints_per_bottle: 33 },
+      { resin_id: "flex", label: "1000", print_type: "Placas miorrelaxantes", prints_per_bottle: 66 },
+      { resin_id: "clear", label: "1000", print_type: "Placas miorrelaxantes", prints_per_bottle: 999 },
+    ],
+  });
+  const knowledge = await loadKnowledge(sb, "flex-product", "Quantas placas dá para fazer com 1kg de resina bite splint flex", noVector);
+  for (const [weight, count] of [[250, 16], [500, 33], [1000, 66]]) {
+    assert(knowledge.includes(`Rendimento por frasco (catálogo Smart Dent): Smart Print Bio Bite Splint +Flex — ${weight} g — Placas miorrelaxantes: aproximadamente ${count} unidades por frasco.`));
+  }
+  assertEquals(knowledge.some((k) => k.includes("999 unidades")), false);
+});
+Deno.test("Resina sem vínculo direto usa nome ou slug exato, nunca confunde Vitality HT com Classic", async () => {
+  const sb = database({ resins: [
+    { id: "classic", name: "Smart Print Bio Vitality", active: true },
+    { id: "ht", name: "Smart Print Bio Vitality HT", slug: "vitality-ht", active: true },
+    { id: "inactive", name: "Retirada", active: false },
+  ], resin_presentations: [
+    { resin_id: "ht", label: "250", print_type: "Coroas sobre dente", prints_per_bottle: 104 },
+    { resin_id: "ht", label: "250", print_type: "Facetas", prints_per_bottle: 125 },
+    { resin_id: "ht", label: "250", print_type: "Protocolos", prints_per_bottle: 20 },
+    { resin_id: "classic", label: "250", print_type: "Facetas", prints_per_bottle: 999 },
+  ] });
+  const yields = await loadResinYield(sb, "ht-product", { name: "Smart Print Bio Vitality HT" });
+  assertEquals(yields.length, 3);
+  assert(yields.some((k) => k.includes("Coroas sobre dente: aproximadamente 104")));
+  assert(yields.some((k) => k.includes("Facetas: aproximadamente 125")));
+  assert(yields.some((k) => k.includes("Protocolos: aproximadamente 20")));
+  assertEquals(await loadResinYield(sb, "ht-product", { slug: "vitality-ht" }), yields);
+  assertEquals(await loadResinYield(sb, "other", { name: "Vitality Clear" }), []);
+  assertEquals(await loadResinYield(sb, "other", { name: "Retirada" }), []);
+});
+Deno.test("Rendimento ausente, zero, sem aplicação ou vínculo ambíguo nunca vira número inventado", async () => {
+  const sb = database({ resins: [{ id: "r", name: "Resina", system_a_product_id: "p", active: true }], resin_presentations: [
+    { label: "1000", print_type: "Placas", prints_per_bottle: null },
+    { label: "1000", print_type: "Placas", prints_per_bottle: 0 },
+    { label: "1000", print_type: null, prints_per_bottle: 66 },
+  ] });
+  assertEquals(await loadResinYield(sb, "p", { name: "Resina" }), []);
+  const ambiguous = database({ resins: [{ id: "a", system_a_product_id: "p" }, { id: "b", system_a_product_id: "p" }] });
+  assertEquals(await loadResinYield(ambiguous, "p", { name: "Resina" }), []);
+});
 
 Deno.test("Edge Mini entrega aplicações e limites oficiais antes de alegar falta de conhecimento", async () => {
   const knowledge = await loadKnowledge(database(), "edge", "Quero produzir protocolos sobre implante", noVector);

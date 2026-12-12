@@ -177,3 +177,4 @@
 - Vendedor na Omie (11/12/2026): pedido passa a levar o identificador do vendedor dono do negócio (por e-mail, depois nome); sem cadastro ativo na Omie o Ganho é bloqueado. Pedido 16901 (SD-000009) saiu antes disso como "ENVIADO VIA API". Sem cadastro ativo na Omie: Beatriz, Marcelo Cestari, Marcelo Del Guerra, Katia, Ana Paula, Danilo Henrique.
 
 - [ ] SDR com postura de convicção (12/12/2026): publicado; falta o usuário conferir a próxima resposta real no número oficial.
+- [x] SDR: usar o rendimento por frasco dos cards de resina (12/12/2026), com apresentação, tipo de peça e quantidade aproximada cadastrados; conferir a próxima resposta real no WhatsApp continua pendente.

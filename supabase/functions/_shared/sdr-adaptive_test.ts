@@ -118,3 +118,15 @@ Deno.test("conteúdo publicado entra como posição da Smart Dent, sem ressalvas
   for (const hedge of ["não amplia autorização", "referência, não validação", "Não conclua que a FDA", "não afirme compatibilidade de Anycubic W2"]) assertEquals(text.includes(hedge), false);
   assertEquals(text.includes("o que não está escrito em nenhum bloco acima você não afirma"), true);
 });
+
+Deno.test("Rendimento cadastrado entra na orientação do SDR antes de cálculos genéricos", () => {
+  const text = adaptiveBlock({ interest: { original: null, additional: [], ambiguous: [] }, form: null, qualification: null,
+    lead: { known: false, facts: [], history: [] }, knowledge: [
+      "Rendimento por frasco (catálogo Smart Dent): Smart Print Bio Bite Splint +Flex — 1000 g — Placas miorrelaxantes: aproximadamente 66 unidades por frasco.",
+    ] });
+  assertEquals(text.includes("## Rendimento aproximado por frasco — dados dos cards do catálogo"), true);
+  assertEquals(text.includes("1000 g — Placas miorrelaxantes: aproximadamente 66"), true);
+  assertEquals(text.includes("1 kg equivale a 1000 g"), true);
+  assertEquals(text.includes("não peça ao contato consumo em gramas por peça quando a linha já responde"), true);
+  assertEquals(text.includes("Não confunda rendimento do frasco com quantidade por plataforma"), true);
+});

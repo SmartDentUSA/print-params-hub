@@ -58,11 +58,38 @@ export async function loadForm(sb: any, productId: string): Promise<{ id: string
   return { id: form.id, name: form.name, fields: (rows ?? []).map((r: any) => ({ ...r, label: String(r.label ?? ""), options: Array.isArray(r.options) ? r.options.map(String) : [], required: !!r.required, order_index: Number(r.order_index ?? 0) })) };
 }
 
-/** Descrição do catálogo e os benefícios e perguntas frequentes mais ligados ao que o contato perguntou (até 8), mais a base técnica revisada. */
+/** Mesmos dados de rendimento usados pelos cards: nunca mistura famílias nem calcula um número substituto. */
+export async function loadResinYield(sb: any, productId: string, product: { name?: string; slug?: string } | null): Promise<string[]> {
+  const { data: resins, error } = await sb.from("resins").select("id, name, slug, system_a_product_id").eq("active", true).limit(500);
+  if (error) throw new Error(error.message);
+  const linked = (resins ?? []).filter((r: any) => r.system_a_product_id === productId);
+  // O catálogo pode prefixar "Resina 3D"; mantém todos os qualificadores de família (Clear, Flex, HT...).
+  const familyKey = (name: unknown) => normText(name).split(" ").filter((t) =>
+    t && !["resina", "resin", "3d", "smart", "print", "bio"].includes(t)).join(" ");
+  const exact = linked.length ? linked : (resins ?? []).filter((r: any) =>
+    (product?.name && familyKey(r.name) && familyKey(r.name) === familyKey(product.name)) ||
+    (product?.slug && r.slug === product.slug));
+  if (exact.length !== 1) return [];
+  const resin = exact[0];
+  const { data: presentations, error: presentationError } = await sb.from("resin_presentations")
+    .select("label, print_type, prints_per_bottle").eq("resin_id", resin.id).order("sort_order").limit(100);
+  if (presentationError) throw new Error(presentationError.message);
+  return [...new Set<string>((presentations ?? []).filter((p: any) =>
+    String(p.label ?? "").trim() && String(p.print_type ?? "").trim() &&
+    Number.isInteger(Number(p.prints_per_bottle)) && Number(p.prints_per_bottle) > 0)
+    .map((p: any) => {
+      const label = String(p.label).trim();
+      const weight = /^\d+(?:[.,]\d+)?$/.test(label) ? `${label} g` : label;
+      return `Rendimento por frasco (catálogo Smart Dent): ${resin.name} — ${weight} — ${p.print_type}: aproximadamente ${p.prints_per_bottle} unidades por frasco.`;
+    }))];
+}
+
+/** Descrição do catálogo, rendimento por frasco e os benefícios e perguntas frequentes mais ligados à pergunta, mais a base técnica revisada. */
 export async function loadKnowledge(sb: any, productId: string, query: string, embed: Embedder = defaultEmbed): Promise<string[]> {
   const out: string[] = [];
-  const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications").eq("id", productId).maybeSingle();
+  const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, slug, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications").eq("id", productId).maybeSingle();
   if (catalogError) throw new Error(catalogError.message);
+  out.push(...await safe("rendimento das resinas", () => loadResinYield(sb, productId, row), [] as string[]));
   if (row?.description) out.push(clip(row.description, 1200));
   const extra = row?.extra_data ?? {};
   const lines = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : typeof value === "string" ? value.split(/\n+/) : [];
