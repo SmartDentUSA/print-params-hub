@@ -3,12 +3,21 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
-import { fieldValues, normText, pickRelevant, playbookLines, qualification, trackInterest, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { fieldValues, meetingInsights, normText, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
-/** Só afirmações revisadas ou verificadas da base técnica chegam ao contato; as apenas geradas ficam de fora. */
-export const EXTERNAL_CLAIM_STATUSES = ["reviewed", "verified"];
+/** Só conteúdo revisado, verificado ou validado da base técnica chega ao contato; o apenas gerado fica de fora. */
+export const EXTERNAL_CLAIM_STATUSES = ["reviewed", "verified", "validated"];
+const RAG_EMBEDDING_MODEL = "gemini-embedding-001";
+export type Embedder = (text: string) => Promise<number[] | null>;
+/** Vetor da pergunta para a busca híbrida da RAG 3.0. Falha ou demora (4 s) devolve null e a busca segue só por palavras. */
+const defaultEmbed: Embedder = async (text) => {
+  try {
+    const { generateEmbedding } = await import("./generate-embedding.ts");
+    return await Promise.race([generateEmbedding({ text, taskType: "RETRIEVAL_QUERY" }), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+  } catch (e) { console.error("[sdr-adaptive] vetor da pergunta", (e as Error)?.message ?? e); return null; }
+};
 const clip = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
 const safe = async <T>(label: string, fn: () => Promise<T>, fallback: T): Promise<T> => {
   try { return await fn(); } catch (e) { console.error(`[sdr-adaptive] ${label}`, (e as Error)?.message ?? e); return fallback; }
@@ -40,7 +49,7 @@ export async function loadForm(sb: any, productId: string): Promise<{ id: string
 }
 
 /** Descrição do catálogo e os benefícios e perguntas frequentes mais ligados ao que o contato perguntou (até 8), mais a base técnica revisada. */
-export async function loadKnowledge(sb: any, productId: string, query: string): Promise<string[]> {
+export async function loadKnowledge(sb: any, productId: string, query: string, embed: Embedder = defaultEmbed): Promise<string[]> {
   const out: string[] = [];
   const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications").eq("id", productId).maybeSingle();
   if (catalogError) throw new Error(catalogError.message);
@@ -84,19 +93,50 @@ export async function loadKnowledge(sb: any, productId: string, query: string): 
       for (const k of srcs ?? []) if (k.raw_text) out.push(...pickRelevant(lines(k.raw_text), query, 3).map((text) => `Fonte revisada (${clip(k.title, 120)}): ${clip(text, 700)}`));
     }
   }
-  // A pergunta pode tratar de resina/pós-cura: busque também na mesma base central,
-  // sem exigir vínculo exclusivo com a entidade da impressora.
-  const terms = [...new Set(normText(`${row?.name ?? ""} ${query}`).split(" ").filter((t) => t.length >= 4))].slice(0, 32);
+  // Regras e relações da RAG 3.0: limites que o agente precisa cumprir e o que o produto exige ou não deve ser confundido.
+  const [entityRules, globalRules, relations] = await Promise.all([
+    ids.length ? sb.from("rag_v3_rules").select("rule_type, rule_text, priority").in("entity_id", ids).eq("active", true).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(60) : { data: [] },
+    sb.from("rag_v3_rules").select("rule_type, rule_text, priority").eq("scope_type", "global").eq("active", true).in("validation_status", EXTERNAL_CLAIM_STATUSES).limit(20),
+    ids.length ? sb.from("rag_v3_relations").select("relation_type, object_entity_id, object_text").in("subject_entity_id", ids).eq("active", true).in("validation_status", EXTERNAL_CLAIM_STATUSES).in("relation_type", ["requires", "must_not_confuse"]).limit(40) : { data: [] },
+  ]) as any[];
+  for (const r of [entityRules, globalRules, relations]) if (r?.error) console.error("[sdr-adaptive] regras da base", r.error.message);
+  const byPriority = (a: any, b: any) => Number(b.priority ?? 0) - Number(a.priority ?? 0);
+  const ruleText = (r: any) => `Regra da base (cumpra): ${clip(r.rule_text, 400)}`;
+  out.push(...[...(globalRules?.data ?? [])].sort(byPriority).slice(0, 12).filter((r: any) => r.rule_text).map(ruleText));
+  out.push(...pickRelevant([...(entityRules?.data ?? [])].sort(byPriority).filter((r: any) => r.rule_text).map(ruleText), query, 8));
+  const rels = (relations?.data ?? []) as any[];
+  const objIds = [...new Set(rels.map((r) => r.object_entity_id).filter(Boolean))];
+  const names = new Map<string, string>();
+  if (objIds.length) for (const e of (await sb.from("rag_v3_entities").select("id, canonical_name").in("id", objIds).limit(80)).data ?? []) names.set(e.id, String(e.canonical_name));
+  for (const r of rels) {
+    const object = names.get(r.object_entity_id) ?? String(r.object_text ?? "").trim();
+    if (object) out.push(`${r.relation_type === "requires" ? "Requer" : "Não confundir com"}: ${clip(object, 200)}`);
+  }
+  // Busca híbrida da RAG 3.0 (sentido + palavras) com a pergunta do contato; a pergunta pode tratar de resina/pós-cura,
+  // então não exige vínculo exclusivo com a entidade do produto. Sem vetor, cai para a busca só por palavras.
+  const question = `${row?.name ?? ""} ${query}`.replace(/\s+/g, " ").trim();
+  const terms = [...new Set(normText(question).split(" ").filter((t) => t.length >= 4))].slice(0, 32);
   if (terms.length) {
-    const { data: hits, error } = await sb.rpc("rag_v3_exact_search", { query_text: terms.join(" or "), match_count: 30, filter_language: "pt", min_authority: 30 });
-    if (error) console.error("[sdr-adaptive] busca técnica", error.message);
+    const vector = await embed(clip(question, 1500)).catch(() => null);
+    const lexical = terms.join(" or ");
+    let { data: hits, error } = vector
+      ? await sb.rpc("rag_v3_hybrid_search", { query_text: lexical, query_embedding: JSON.stringify(vector), query_embedding_model: RAG_EMBEDDING_MODEL, match_count: 50, filter_language: "pt", min_authority: 30, filter_source_types: null })
+      : { data: null, error: null };
+    if (error || !vector) {
+      if (error) console.error("[sdr-adaptive] busca híbrida", error.message);
+      ({ data: hits, error } = await sb.rpc("rag_v3_exact_search", { query_text: lexical, match_count: 30, filter_language: "pt", min_authority: 30 }));
+      if (error) console.error("[sdr-adaptive] busca técnica", error.message);
+    }
+    // Transcrições de vendas nunca são fonte técnica: fala de reunião não vira fato.
     const reviewed = (hits ?? []).filter((h: any) => EXTERNAL_CLAIM_STATUSES.includes(h.validation_status) && h.source_type !== "transcricao_vendas");
     const sourceIds = [...new Set(reviewed.map((h: any) => h.source_id))];
     if (sourceIds.length) {
       const { data: sources, error: sourceError } = await sb.from("rag_v3_sources").select("id").in("id", sourceIds).eq("active", true).eq("do_not_recommend", false).in("validation_status", EXTERNAL_CLAIM_STATUSES);
       if (sourceError) console.error("[sdr-adaptive] fontes técnicas", sourceError.message);
       const allowed = new Set((sources ?? []).map((s: any) => s.id));
-      out.push(...pickRelevant(reviewed.filter((h: any) => allowed.has(h.source_id) && h.chunk_text).map((h: any) => `Fonte revisada (${h.title}): ${h.chunk_text}`), query, 8).map((text) => clip(text, 1200)));
+      const texts = reviewed.filter((h: any) => allowed.has(h.source_id) && h.chunk_text).map((h: any) => `Fonte revisada (${h.title}): ${h.chunk_text}`);
+      // A busca híbrida já vem ordenada por relevância (sentido + palavras): mantém essa ordem.
+      out.push(...(vector && !error ? texts.slice(0, 8) : pickRelevant(texts, query, 8)).map((text: string) => clip(text, 1200)));
     }
   }
   return [...new Set(out)];
@@ -121,6 +161,12 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   const product = interest.current ?? interest.original;
   // Playbook publicado (Revenue Intelligence): só quando a integração está ligada no agente e só a versão publicada.
   const playbook = input.playbook && product ? await safe("playbook", async () => playbookLines(((await sb.from("crm_ri_recommendations").select("kind, status, product, payload").eq("status", "publicada").in("kind", ["playbook", "knowledge"]).limit(300)).data ?? []) as PublishedRec[], product.name), { perguntas: [], conhecimento: [] }) : undefined;
+  // Dores e objeções das reuniões analisadas (Revenue Intelligence), só com a integração ligada no agente.
+  const insights = input.playbook && product ? await safe("reuniões analisadas", async () => {
+    const { data, error } = await sb.from("crm_ri_meetings").select("id, analysis, metadata, review_status").eq("status", "analisada").eq("eligible", true).order("happened_at", { ascending: false }).limit(60);
+    if (error) throw new Error(error.message);
+    return meetingInsights((data ?? []) as MeetingRow[], product, catalog);
+  }, null) : null;
   const [form, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id, input.userMessages.slice(-3).join(" ")), [] as string[]) : Promise.resolve([] as string[]),
@@ -137,7 +183,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   return {
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, values) : null,
-    lead: { known: !!lead, facts, history }, knowledge, playbook,
+    lead: { known: !!lead, facts, history }, knowledge, playbook, insights,
     source: { lead, form, values },
   };
 }

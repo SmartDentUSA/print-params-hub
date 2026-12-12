@@ -143,7 +143,71 @@ export type AdaptiveContext = {
   knowledge: string[];
   /** Playbook aprovado e publicado pela equipe para o produto em conversa (só quando a integração está ligada no agente). */
   playbook?: { perguntas: string[]; conhecimento: string[] };
+  /** Dores e objeções vistas nas reuniões analisadas do produto (Revenue Intelligence): orientam a conversa, nunca são fato técnico. */
+  insights?: MeetingInsights | null;
 };
+// deno-lint-ignore no-explicit-any
+export type MeetingRow = { id: string; analysis: any; metadata?: any; review_status?: string | null };
+export type MeetingInsights = { reunioes: number; escopo: "produto" | "categoria"; dores: string[]; objecoes: string[]; perguntas: string[] };
+const PAIN_LABEL: Record<string, string> = { operacional: "operacional", financeira: "financeira", clinica: "clínica", tecnica: "técnica" };
+const KIND_LABEL: Record<string, string> = { pergunta: "pergunta", duvida: "dúvida", objecao: "objeção", condicao: "condição de compra", recusa: "recusa" };
+/**
+ * Mapa de dores e objeções das reuniões analisadas, para o produto em conversa (ou, sem reunião dele, para a mesma categoria).
+ * Ficam de fora reuniões de homologação e análises reprovadas; nomes de participantes saem do texto; a frequência conta
+ * reuniões distintas (a mesma objeção repetida numa reunião vale uma vez). Argumentos e respostas ditos na reunião não entram:
+ * fala de vendedor ou cliente não é fato técnico.
+ */
+export function meetingInsights(rows: MeetingRow[], product: CatalogProduct, catalog: CatalogProduct[]): MeetingInsights | null {
+  const productOf = (text: unknown) => { const t = String(text ?? "").trim(); return t ? matchProduct(t, catalog).product : null; };
+  const scan = (scope: "produto" | "categoria"): MeetingInsights | null => {
+    const fits = (p: CatalogProduct | null) => !!p && (scope === "produto" ? p.id === product.id : !!product.category && p.category === product.category);
+    const dores = new Map<string, { text: string; n: Set<string> }>(), objecoes = new Map<string, { text: string; kind: string; n: Set<string>; forte: boolean; antecipavel: boolean }>(), perguntas = new Map<string, string>();
+    const used = new Set<string>();
+    for (const m of rows) {
+      const a = m.analysis;
+      if (!a || m.metadata?.homologacao?.ativo === true || m.review_status === "reprovada") continue;
+      const names = [a.cliente_nome, a.vendedor_nome, ...(Array.isArray(a.participantes) ? a.participantes.map((p: { nome?: string }) => p?.nome) : [])]
+        .flatMap((n) => String(n ?? "").split(/\s+/)).map((t) => t.replace(/[^\p{L}]/gu, "")).filter((t) => t.length >= 3 && !STOP.has(t.toLowerCase()));
+      const anon = (v: unknown) => {
+        let t = String(v ?? "").replace(/\s+/g, " ").trim();
+        if (names.length) t = t.replace(new RegExp(`(?<!\\p{L})(?:${[...new Set(names)].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:\\s+(?:${[...new Set(names)].join("|")}))*(?!\\p{L})`, "giu"), "o cliente");
+        return t;
+      };
+      const main = fits(productOf(a.interesse_original));
+      if (main) {
+        for (const d of Array.isArray(a.comprador?.dores) ? a.comprador.dores : []) {
+          const text = clip(anon(d?.texto), 220), key = normText(text);
+          if (!key) continue;
+          const cur = dores.get(key) ?? { text: `${text} (${PAIN_LABEL[String(d?.tipo)] ?? "outra"})`, n: new Set<string>() };
+          cur.n.add(m.id); dores.set(key, cur); used.add(m.id);
+        }
+        for (const q of Array.isArray(a.pre_pos?.perguntas_que_cabiam) ? a.pre_pos.perguntas_que_cabiam : []) {
+          const text = clip(anon(q?.pergunta), 220);
+          if (text) { perguntas.set(normText(text), text); used.add(m.id); }
+        }
+      }
+      for (const o of Array.isArray(a.objecoes) ? a.objecoes : []) {
+        const own = String(o?.produto ?? "").trim();
+        if (!(own ? fits(productOf(own)) : main)) continue;
+        const text = clip(anon(o?.especifica), 120), key = normText(text);
+        if (!key) continue;
+        const cur = objecoes.get(key) ?? { text, kind: KIND_LABEL[String(o?.tipo)] ?? "dúvida", n: new Set<string>(), forte: false, antecipavel: false };
+        cur.n.add(m.id); cur.forte ||= o?.intensidade === "alta" || o?.tipo === "recusa" || o?.tipo === "condicao"; cur.antecipavel ||= o?.sdr === "antecipavel";
+        objecoes.set(key, cur); used.add(m.id);
+      }
+    }
+    if (!dores.size && !objecoes.size && !perguntas.size) return null;
+    const times = (n: number) => (n > 1 ? `, em ${n} reuniões` : "");
+    return {
+      reunioes: used.size, escopo: scope,
+      dores: [...dores.values()].sort((a, b) => b.n.size - a.n.size).slice(0, 6).map((d) => `${d.text}${d.n.size > 1 ? ` — em ${d.n.size} reuniões` : ""}`),
+      objecoes: [...objecoes.values()].sort((a, b) => b.n.size - a.n.size || Number(b.forte) - Number(a.forte) || Number(b.antecipavel) - Number(a.antecipavel)).slice(0, 10)
+        .map((o) => `${o.text} (${o.kind}${times(o.n.size)}${o.forte ? "; pesa na decisão" : ""}${o.antecipavel ? "; dá para antecipar no WhatsApp" : ""})`),
+      perguntas: [...perguntas.values()].slice(0, 5),
+    };
+  };
+  return scan("produto") ?? scan("categoria");
+}
 export type PublishedRec = { kind: string; status: string; product: string | null; payload: Record<string, unknown> | null };
 /**
  * Só recomendações PUBLICADAS e só as do produto em conversa. Perguntas são contextuais (nunca obrigatórias);
@@ -190,6 +254,15 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   }
   if (c.playbook?.perguntas.length) out.push(`## Playbook aprovado pela equipe (perguntas contextuais)\nUse SOMENTE quando o assunto surgir naturalmente e a informação ainda não for conhecida. Não são obrigatórias, não faça todas e nunca em sequência.\n${c.playbook.perguntas.map((q) => `- ${q}`).join("\n")}`);
   if (c.playbook?.conhecimento.length) out.push(`## Informações revisadas e publicadas pela equipe\n${c.playbook.conhecimento.map((k) => `- ${k}`).join("\n")}`);
+  const i = c.insights;
+  if (i && (i.dores.length || i.objecoes.length || i.perguntas.length)) out.push([
+    `## Dores e objeções vistas nas reuniões analisadas (Revenue Intelligence — ${i.reunioes} ${i.reunioes === 1 ? "reunião" : "reuniões"} ${i.escopo === "produto" ? "deste produto" : "de produtos da mesma categoria"})`,
+    "Conduza a conversa por este mapa: descubra, com uma pergunta natural por vez, se alguma dessas dores é a do contato, e quando ele tocar numa dessas objeções (ou quando fizer sentido antecipá-la), responda somente com o conhecimento validado abaixo; se o conhecimento não cobrir, diga que o especialista confirma na apresentação.",
+    "São padrões de outras conversas, não fatos sobre este contato nem fatos técnicos: não atribua a dor a ele sem confirmação, não cite reuniões nem outros clientes e não transforme o mapa em lista ou questionário.",
+    i.dores.length ? `Dores mais comuns:\n${i.dores.map((d) => `- ${d}`).join("\n")}` : "",
+    i.objecoes.length ? `Objeções e dúvidas mais comuns:\n${i.objecoes.map((o) => `- ${o}`).join("\n")}` : "",
+    i.perguntas.length ? `Perguntas que teriam ajudado antes da reunião (use quando couber):\n${i.perguntas.map((q) => `- ${q}`).join("\n")}` : "",
+  ].filter(Boolean).join("\n"));
   if (c.knowledge.length) out.push(`## Conhecimento validado sobre o produto (única fonte para afirmações técnicas)\n${c.knowledge.map((k) => `- ${k}`).join("\n")}`);
   const essential = essentialMissing(q);
   out.push(essential.length
@@ -210,6 +283,7 @@ export function adaptiveBlock(c: AdaptiveContext): string {
     "- Se o contato pedir uma pessoa, uma demonstração ou um agendamento, atenda o pedido mesmo com campos opcionais em aberto.",
     "- Afirmação técnica só com base no conhecimento validado acima; sem base, diga que um especialista confirma.",
     "- Use as aplicações e os manuais revisados recuperados, mas não transforme indicação genérica de prótese em autorização para protocolo definitivo sobre implantes. Separe o que a impressora fabrica da indicação da resina e da validação da pós-cura. Se houver conflito, os limites explícitos do catálogo oficial atual prevalecem sobre textos de fontes antigas; não afirme compatibilidade de Anycubic W2 ou outro equipamento sem evidência específica.",
+    "- Linhas que começam com \"Regra da base\" são limites obrigatórios da base de conhecimento: cumpra-as mesmo que o contato insista.",
     "- Nunca cite pontuações, notas internas, estratégia comercial, nomes de formulários ou dados de outros clientes.",
   ].join("\n"));
   return out.join("\n\n");

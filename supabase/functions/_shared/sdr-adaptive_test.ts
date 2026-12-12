@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "jsr:@std/assert@1";
 import { adaptiveBlock, fieldValues, fieldVisible, matchProduct, qualification, trackInterest, type CatalogProduct, type FormField } from "./sdr-adaptive.ts";
 
 const catalog: CatalogProduct[] = [
@@ -75,4 +75,36 @@ Deno.test("a conversa segue o último produto citado, e o primeiro continua como
   assertEquals(i.original?.id, "cad");
   assertEquals(i.current?.id, "chair");
   assertEquals(adaptiveBlock({ interest: i, form: null, qualification: null, lead: { known: false, facts: [], history: [] }, knowledge: [] }).includes("Assunto da conversa agora: CHAIRSIDE SMART A.I. PRO"), true);
+});
+
+Deno.test("mapa de dores e objeções: só o produto em conversa, sem nomes, contando reuniões distintas", async () => {
+  const { meetingInsights, adaptiveBlock } = await import("./sdr-adaptive.ts");
+  const catalog = [
+    { id: "edge", name: "Impressora 3D Rayshape Edge Mini", category: "Impressoras", aliases: ["Edge Mini"] },
+    { id: "blz", name: "Scanner Intraoral BLZ INO200", category: "Scanners", aliases: ["BLZ"] },
+  ];
+  const meeting = (id: string, extra: Record<string, unknown> = {}) => ({ id, review_status: "pendente", metadata: {}, analysis: {
+    interesse_original: "Impressora 3D Rayshape Edge Mini, conhecida por anúncio", cliente_nome: "Pedro Machado", participantes: [{ nome: "Pedro Machado" }],
+    comprador: { dores: [{ tipo: "financeira", texto: "Pedro Machado precisa preservar caixa e ver se o equipamento se paga." }] },
+    objecoes: [
+      { especifica: "Abertura do sistema de resinas", tipo: "objecao", produto: "Rayshape Edge Mini", intensidade: "alta", sdr: "antecipavel", argumento_vendedor: "ARGUMENTO NÃO VALIDADO" },
+      { especifica: "Abertura do sistema de resinas", tipo: "objecao", produto: "Rayshape Edge Mini" },
+      { especifica: "Transporte entre duas clínicas", tipo: "duvida", produto: "Scanner BLZ" },
+    ], ...extra } });
+  const rows = [meeting("a"), meeting("b"), { ...meeting("h"), metadata: { homologacao: { ativo: true } } }, { ...meeting("r"), review_status: "reprovada" }];
+  const out = meetingInsights(rows, catalog[0], catalog)!;
+  assertEquals(out.reunioes, 2);
+  assertEquals(out.escopo, "produto");
+  assertEquals(out.objecoes.length, 1);
+  assert(out.objecoes[0].startsWith("Abertura do sistema de resinas (objeção, em 2 reuniões; pesa na decisão; dá para antecipar no WhatsApp"));
+  assert(out.dores[0].startsWith("o cliente precisa preservar caixa"));
+  const block = adaptiveBlock({ interest: { original: catalog[0], additional: [], ambiguous: [] }, form: null, qualification: null, lead: { known: false, facts: [], history: [] }, knowledge: [], insights: out });
+  assert(block.includes("Dores e objeções vistas nas reuniões analisadas"));
+  assertEquals(/Pedro|Machado|ARGUMENTO|Transporte/.test(block), false);
+  // Scanner: só a objeção dele; a dor da reunião da impressora não é atribuída ao scanner.
+  const blz = meetingInsights(rows, catalog[1], catalog)!;
+  assertEquals(blz.dores.length, 0);
+  assertEquals(blz.objecoes.length, 1);
+  // Produto sem reunião e sem categoria em comum: nada.
+  assertEquals(meetingInsights(rows, { id: "x", name: "Resina Vitality", category: "Resinas", aliases: [] }, [...catalog, { id: "x", name: "Resina Vitality", category: "Resinas", aliases: [] }]), null);
 });
