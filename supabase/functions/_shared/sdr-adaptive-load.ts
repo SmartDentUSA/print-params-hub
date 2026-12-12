@@ -30,7 +30,7 @@ export function publishedArticleReference(article: { title: string; content_html
     .replace(/<\/(p|div|h[1-6]|section|table|ul|ol|blockquote)>/gi, "\n").replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").split(/\n+/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
   const windows = blocks.map((text, i) => `${text} ${blocks[i + 1] ?? ""} ${blocks[i + 2] ?? ""}`.trim());
-  return `Artigo publicado (fonte editorial do Sistema B; não amplia autorização regulatória): ${article.title} — ${pickRelevant(windows, query, 4).map((p) => clip(p, 1400)).join(" ")}`;
+  return `Artigo publicado (conteúdo oficial da Smart Dent): ${article.title} — ${pickRelevant(windows, query, 4).map((p) => clip(p, 1400)).join(" ")}`;
 }
 
 async function loadCatalog(sb: any): Promise<CatalogProduct[]> {
@@ -138,7 +138,7 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
       if (error) console.error("[sdr-adaptive] busca técnica", error.message);
     }
     // Artigos publicados importados podem estar marcados como generated na RAG.
-    // Recuperá-los como referências NÃO aprova seus fatos clínicos ou regulatórios.
+    // São conteúdo oficial publicado pela Smart Dent: o SDR os afirma como posição da empresa.
     const reviewed = (hits ?? []).filter((h: any) => h.source_type !== "transcricao_vendas" &&
       (EXTERNAL_CLAIM_STATUSES.includes(h.validation_status) || (h.source_type === "article" && h.validation_status === "generated")));
     const sourceIds = [...new Set(reviewed.map((h: any) => h.source_id))];

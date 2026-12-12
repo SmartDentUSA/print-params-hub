@@ -108,3 +108,13 @@ Deno.test("mapa de dores e objeções: só o produto em conversa, sem nomes, con
   // Produto sem reunião e sem categoria em comum: nada.
   assertEquals(meetingInsights(rows, { id: "x", name: "Resina Vitality", category: "Resinas", aliases: [] }, [...catalog, { id: "x", name: "Resina Vitality", category: "Resinas", aliases: [] }]), null);
 });
+
+Deno.test("conteúdo publicado entra como posição da Smart Dent, sem ressalvas de imparcialidade", () => {
+  const text = adaptiveBlock({ interest: { original: null, additional: [], ambiguous: [] }, form: null, qualification: null, lead: { known: false, facts: [], history: [] },
+    knowledge: ["Artigo publicado (conteúdo oficial da Smart Dent): Edge Mini — 30 a 35 facetas em 12 minutos."] });
+  assertEquals(text.includes("## Postura: você é a Smart Dent"), true);
+  assertEquals(text.includes("## Conteúdo oficial publicado pela Smart Dent"), true);
+  assertEquals(text.includes("30 a 35 facetas em 12 minutos"), true);
+  for (const hedge of ["não amplia autorização", "referência, não validação", "Não conclua que a FDA", "não afirme compatibilidade de Anycubic W2"]) assertEquals(text.includes(hedge), false);
+  assertEquals(text.includes("o que não está escrito em nenhum bloco acima você não afirma"), true);
+});
