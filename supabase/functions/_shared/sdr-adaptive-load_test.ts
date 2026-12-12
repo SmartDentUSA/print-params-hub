@@ -1,5 +1,5 @@
 import { assertEquals, assert } from "jsr:@std/assert@1";
-import { loadKnowledge } from "./sdr-adaptive-load.ts";
+import { loadKnowledge, publishedArticleReference } from "./sdr-adaptive-load.ts";
 
 function database(extraRows: Record<string, any[]> = {}) {
   const calls: { table: string; filters: [string, unknown][] }[] = [];
@@ -16,7 +16,7 @@ function database(extraRows: Record<string, any[]> = {}) {
   return { calls, from(table: string) {
     const filters: [string, unknown][] = []; calls.push({ table, filters });
     const result = () => ({ data: (rows[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || (Array.isArray(v) ? v.includes(r[k]) : r[k] === v))), error: null });
-    const builder: any = { select: () => builder, limit: () => builder,
+    const builder: any = { select: () => builder, limit: () => builder, or: () => builder,
       eq: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
       in: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
       maybeSingle: () => Promise.resolve({ data: result().data[0], error: null }),
@@ -49,6 +49,21 @@ Deno.test("Artigo inativo não entra como referência publicada", async () => {
   const sb = database({ rag_v3_sources: [{ id: "manual", source_type: "article", source_system: "legacy_rag_article", source_record_id: "article", active: true, do_not_recommend: false, validation_status: "generated" }], knowledge_contents: [{ id: "article", title: "Vitality", active: false, content_html: "ARTIGO RETIRADO" }] });
   const knowledge = await loadKnowledge(sb, "edge", "Vitality FDA", noVector);
   assertEquals(knowledge.some((k) => k.includes("ARTIGO RETIRADO")), false);
+});
+Deno.test("Busca complementar recupera pós-cura publicada quando a RAG não retorna esse artigo", async () => {
+  const sb = database({ knowledge_contents: [{ id: "cura", title: "Protocolo publicado", active: true, content_html: "<p>Anycubic Wash &amp; Cure – 25 W</p><table><tr><td>Protocolos</td><td>35 min.</td></tr></table><p>Temperatura interna 25–35 °C.</p>" }] });
+  const knowledge = await loadKnowledge(sb, "edge", "Anycubic protocolos", noVector);
+  assert(knowledge.some((k) => k.startsWith("Artigo publicado") && k.includes("Anycubic Wash & Cure – 25 W") && k.includes("35 min.") && k.includes("25–35 °C")));
+});
+Deno.test("Referência preserva equipamento, tabela e condições de pós-cura", () => {
+  const reference = publishedArticleReference({ title: "Pós-cura", content_html: "<h3>Anycubic Wash &amp; Cure – 25 W</h3>\n<table>\n<tr><td>Protocolos</td>\n<td>35 min.</td></tr>\n</table>\n<p>Temperatura interna 25–35 °C.</p>" }, "Anycubic protocolos");
+  assert(reference.includes("Anycubic Wash & Cure – 25 W Protocolos 35 min. Temperatura interna 25–35 °C."));
+  assertEquals(reference.includes("W2"), false);
+});
+Deno.test("Retirada explícita na RAG bloqueia também a busca complementar", async () => {
+  const sb = database({ knowledge_contents: [{ id: "retirado", active: true, title: "Protocolo", content_html: "CONTEÚDO RETIRADO" }], rag_v3_sources: [{ source_record_id: "retirado", source_system: "legacy_rag_article", active: true, do_not_recommend: true }] });
+  const knowledge = await loadKnowledge(sb, "edge", "Anycubic", noVector);
+  assertEquals(knowledge.some((k) => k.includes("CONTEÚDO RETIRADO")), false);
 });
 Deno.test("RAG do SDR lê manuais revisados de qualquer origem, não só Revenue Intelligence", async () => {
   const sb = database();

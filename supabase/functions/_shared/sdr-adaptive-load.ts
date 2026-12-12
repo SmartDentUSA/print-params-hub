@@ -23,6 +23,16 @@ const safe = async <T>(label: string, fn: () => Promise<T>, fallback: T): Promis
   try { return await fn(); } catch (e) { console.error(`[sdr-adaptive] ${label}`, (e as Error)?.message ?? e); return fallback; }
 };
 
+/** Mantém o equipamento, a tabela e suas condições juntos, em vez de recuperar números sem contexto. */
+export function publishedArticleReference(article: { title: string; content_html: string }, query: string): string {
+  const blocks = article.content_html.replace(/<(script|style|nav|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/<\/(p|div|h[1-6]|section|table|ul|ol|blockquote)>/gi, "\n").replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").split(/\n+/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const windows = blocks.map((text, i) => `${text} ${blocks[i + 1] ?? ""} ${blocks[i + 2] ?? ""}`.trim());
+  return `Artigo publicado (fonte editorial do Sistema B; não amplia autorização regulatória): ${article.title} — ${pickRelevant(windows, query, 4).map((p) => clip(p, 1400)).join(" ")}`;
+}
+
 async function loadCatalog(sb: any): Promise<CatalogProduct[]> {
   const [cat, ali] = await Promise.all([
     sb.from("system_a_catalog").select("id, name, product_category").eq("active", true).eq("approved", true).in("category", COMMERCIAL_TYPES).limit(2000),
@@ -143,12 +153,26 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
       if (publishedCandidates.length) {
         const { data: articles, error: articleError } = await sb.from("knowledge_contents").select("id, title, content_html").in("id", publishedCandidates.map((s: any) => s.source_record_id)).eq("active", true).limit(12);
         if (articleError) console.error("[sdr-adaptive] artigos publicados", articleError.message);
-        const references = (articles ?? []).filter((a: any) => a.content_html).map((a: any) => {
-          const paragraphs = String(a.content_html).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-            .replace(/<\/(p|div|li|h[1-6]|section|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").split(/\n+/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
-          return `Artigo publicado (referência, não validação clínica/regulatória): ${a.title} — ${pickRelevant(paragraphs, query, 4).map((p) => clip(p, 650)).join(" ")}`;
-        });
+        const references = (articles ?? []).filter((a: any) => a.content_html).map((a: any) => publishedArticleReference(a, query));
         out.push(...pickRelevant(references, query, 4));
+      }
+    }
+  }
+  // Acervo Completo: a busca híbrida pode não trazer o artigo de um equipamento citado.
+  // Busca complementar nos artigos publicados existentes, limitada e sem escrever na RAG.
+  const articleTerms = [...new Set(normText(query).split(" ").filter((t) => t.length >= 4 && !["quero", "sobre", "tenho", "porque", "para", "como", "esta", "isso", "voce", "saber", "tambem", "mais", "todos", "todas", "informacoes"].includes(t)))].slice(-10);
+  if (articleTerms.length) {
+    const { data: articles, error: articleError } = await sb.from("knowledge_contents").select("id, title, content_html").eq("active", true)
+      .or(articleTerms.flatMap((term) => [`title.ilike.%${term}%`, `content_html.ilike.%${term}%`]).join(",")).limit(30);
+    if (articleError) console.error("[sdr-adaptive] acervo publicado", articleError.message);
+    const candidates = (articles ?? []).filter((a: any) => a.content_html);
+    if (candidates.length) {
+      // Retirada explícita na RAG continua valendo também na busca complementar.
+      const { data: flags, error: flagError } = await sb.from("rag_v3_sources").select("source_record_id, active, do_not_recommend").eq("source_system", "legacy_rag_article").in("source_record_id", candidates.map((a: any) => a.id));
+      if (flagError) console.error("[sdr-adaptive] permissao de referencias", flagError.message);
+      else {
+        const blocked = new Set((flags ?? []).filter((s: any) => s.active === false || s.do_not_recommend === true).map((s: any) => s.source_record_id));
+        out.push(...pickRelevant(candidates.filter((a: any) => !blocked.has(a.id)).map((a: any) => publishedArticleReference(a, query)), query, 6));
       }
     }
   }
