@@ -178,3 +178,4 @@
 
 - [ ] SDR com postura de convicção (12/12/2026): publicado; falta o usuário conferir a próxima resposta real no número oficial.
 - [x] SDR: usar o rendimento por frasco dos cards de resina (12/12/2026), com apresentação, tipo de peça e quantidade aproximada cadastrados; conferir a próxima resposta real no WhatsApp continua pendente.
+- [x] SDR: ampliar dados públicos do catálogo e recuperar frases literais de depoimentos publicados pertinentes (12/12/2026); aprendizado dos chats conferido: histórico e qualificação individuais, sem aprendizado geral automático. Falta conferir nova resposta no WhatsApp.

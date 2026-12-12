@@ -130,3 +130,13 @@ Deno.test("Rendimento cadastrado entra na orientação do SDR antes de cálculos
   assertEquals(text.includes("não peça ao contato consumo em gramas por peça quando a linha já responde"), true);
   assertEquals(text.includes("Não confunda rendimento do frasco com quantidade por plataforma"), true);
 });
+
+Deno.test("Frases de depoimentos não viram afirmações técnicas nem promessa para outro lead", () => {
+  const text = adaptiveBlock({ interest: { original: null, additional: [], ambiguous: [] }, form: null, qualification: null,
+    lead: { known: false, facts: [], history: [] }, knowledge: ["Depoimento publicado (Edge Mini; Dra. Ana): Ganhei autonomia no meu fluxo digital."] });
+  assert(text.includes("## Frases de impacto de depoimentos publicados"));
+  assert(text.includes("Ganhei autonomia no meu fluxo digital."));
+  assert(text.includes("não como promessa de resultado igual para todos nem validação clínica/regulatória"));
+  assert(text.includes("nunca inventar ou combinar falas"));
+  assertEquals(text.includes("## Conhecimento validado sobre o produto"), false);
+});

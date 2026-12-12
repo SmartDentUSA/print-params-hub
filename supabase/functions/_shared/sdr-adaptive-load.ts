@@ -33,6 +33,47 @@ export function publishedArticleReference(article: { title: string; content_html
   return `Artigo publicado (conteúdo oficial da Smart Dent): ${article.title} — ${pickRelevant(windows, query, 4).map((p) => clip(p, 1400)).join(" ")}`;
 }
 
+const publicText = (value: unknown): string => String(value ?? "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+  .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+/** Texto público estruturado, sem copiar metadados de integração ou instruções internas do catálogo. */
+export function catalogText(value: unknown): string[] {
+  if (typeof value === "string") return value.split(/\n+/).map(publicText).filter(Boolean);
+  if (typeof value === "number") return [String(value)];
+  if (Array.isArray(value)) return value.flatMap(catalogText);
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([key, item]) => catalogText(item).map((text) => `${key}: ${text}`));
+  return [];
+}
+
+/** Frases literais de depoimentos publicados na Base de Conhecimento, nunca rascunhos ou conversas privadas. */
+export async function loadPublishedQuotes(sb: any, productName: string, query: string): Promise<string[]> {
+  const terms = [...new Set(normText(productName).split(" ").filter((t) => t.length >= 3 &&
+    !["smart", "dent", "smartdent", "rayshape", "print", "bio", "resina", "impressora", "scanner", "intraoral", "3d"].includes(t)))];
+  if (!terms.length) return [];
+  const { data: articles, error } = await sb.from("knowledge_contents")
+    .select("id, title, content_html, client_name, draft_metadata, knowledge_categories!inner(letter)")
+    .eq("active", true).eq("knowledge_categories.letter", "E").ilike("content_html", "%<blockquote%")
+    .or(terms.flatMap((t) => [`title.ilike.%${t}%`, `content_html.ilike.%${t}%`]).join(",")).limit(30);
+  if (error) throw new Error(error.message);
+  if (!articles?.length) return [];
+  const { data: flags, error: flagError } = await sb.from("rag_v3_sources").select("source_record_id, active, do_not_recommend")
+    .eq("source_system", "legacy_rag_article").in("source_record_id", articles.map((a: any) => a.id));
+  if (flagError) throw new Error(flagError.message);
+  const blocked = new Set((flags ?? []).filter((s: any) => s.active === false || s.do_not_recommend === true).map((s: any) => s.source_record_id));
+  const quotes: string[] = [];
+  for (const article of articles ?? []) {
+    if (blocked.has(article.id)) continue;
+    const content = normText(`${article.title} ${publicText(article.content_html)}`);
+    if (!terms.every((t) => content.split(" ").includes(t))) continue;
+    const author = publicText(article.client_name || article.draft_metadata?.participant_name);
+    const rawQuotes = [...String(article.content_html ?? "").matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)]
+      .map((m) => publicText(m[1])).filter((text) => text.length >= 20 && text.length <= 1200);
+    for (const quote of pickRelevant(rawQuotes, query, 2)) {
+      quotes.push(`Depoimento publicado (${publicText(article.title)}${author ? `; ${author}` : ""}): ${quote}`);
+    }
+  }
+  return pickRelevant([...new Set(quotes)], query, 4);
+}
+
 async function loadCatalog(sb: any): Promise<CatalogProduct[]> {
   const [cat, ali] = await Promise.all([
     sb.from("system_a_catalog").select("id, name, product_category").eq("active", true).eq("approved", true).in("category", COMMERCIAL_TYPES).limit(2000),
@@ -87,10 +128,11 @@ export async function loadResinYield(sb: any, productId: string, product: { name
 /** Descrição do catálogo, rendimento por frasco e os benefícios e perguntas frequentes mais ligados à pergunta, mais a base técnica revisada. */
 export async function loadKnowledge(sb: any, productId: string, query: string, embed: Embedder = defaultEmbed): Promise<string[]> {
   const out: string[] = [];
-  const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, slug, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications").eq("id", productId).maybeSingle();
+  const { data: row, error: catalogError } = await sb.from("system_a_catalog").select("name, slug, description, extra_data, technical_specs, clinical_indications, compatibility_list, contraindications, certifications, presentation, presentation_qty").eq("id", productId).maybeSingle();
   if (catalogError) throw new Error(catalogError.message);
   out.push(...await safe("rendimento das resinas", () => loadResinYield(sb, productId, row), [] as string[]));
-  if (row?.description) out.push(clip(row.description, 1200));
+  if (row?.description) out.push(...pickRelevant(catalogText(row.description), query, 6).map((text) => clip(text, 1400)));
+  out.push(...await safe("depoimentos publicados", () => loadPublishedQuotes(sb, row?.name ?? "", query), [] as string[]));
   const extra = row?.extra_data ?? {};
   const lines = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : typeof value === "string" ? value.split(/\n+/) : [];
   // Aplicações e restrições são campos oficiais, não apenas benefícios/FAQ.
@@ -108,6 +150,14 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
     ...(Array.isArray(extra.faq) ? extra.faq : []).filter((f: any) => f?.question && f?.answer).map((f: any) => `Pergunta comum: ${clip(f.question, 140)} — ${clip(f.answer, 320)}`),
   ];
   out.push(...pickRelevant(catalog, query, 8));
+  for (const [label, value] of [
+    ["Característica", extra.features], ["Argumento comercial", extra.sales_pitch],
+    ["Especificação", extra.technical_specs], ["Especificação", extra.system_a_live?.technical_specs],
+    ["Etapa do fluxo", extra.workflow_stages], ["Certificação", row?.certifications],
+    ["Apresentação", row?.presentation], ["Quantidade da apresentação", row?.presentation_qty],
+  ] as [string, unknown][]) {
+    out.push(...pickRelevant(catalogText(value), query, 12).map((text) => `${label}: ${clip(text, 800)}`));
+  }
   const { data: ents } = await sb.from("rag_v3_entities").select("id").eq("system_a_id", productId).eq("active", true).limit(5);
   const ids = (ents ?? []).map((e: any) => e.id);
   if (ids.length) {

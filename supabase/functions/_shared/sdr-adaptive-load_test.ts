@@ -1,5 +1,5 @@
 import { assertEquals, assert } from "jsr:@std/assert@1";
-import { loadKnowledge, loadResinYield, publishedArticleReference } from "./sdr-adaptive-load.ts";
+import { loadKnowledge, loadResinYield, loadPublishedQuotes, publishedArticleReference } from "./sdr-adaptive-load.ts";
 
 function database(extraRows: Record<string, any[]> = {}) {
   const calls: { table: string; filters: [string, unknown][] }[] = [];
@@ -18,6 +18,7 @@ function database(extraRows: Record<string, any[]> = {}) {
     const result = () => ({ data: (rows[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || (Array.isArray(v) ? v.includes(r[k]) : r[k] === v))), error: null });
     const builder: any = { select: () => builder, limit: () => builder, or: () => builder, order: () => builder,
       eq: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
+      ilike: () => builder,
       in: (k: string, v: unknown) => { filters.push([k, v]); return builder; },
       maybeSingle: () => Promise.resolve({ data: result().data[0], error: null }),
       then: (resolve: any, reject: any) => Promise.resolve(result()).then(resolve, reject) };
@@ -28,6 +29,38 @@ function database(extraRows: Record<string, any[]> = {}) {
   ], error: null }); } };
 }
 const noVector = () => Promise.resolve(null);
+
+Deno.test("SDR recupera argumento comercial e especificações estruturadas públicas, sem metadados internos", async () => {
+  const sb = database({ system_a_catalog: [{ name: "Edge Mini", certifications: ["Certificação cadastrada"], presentation: "Uma unidade", extra_data: {
+    features: ["Duas plataformas"], sales_pitch: "Organiza a produção digital da clínica", technical_specs: { Conectividade: "USB, Wi-Fi e Ethernet" },
+    system_a_live: { technical_specs: { Tecnologia: "LCD/MSLA" }, internal_token: "NÃO EXPOR" }, loja_integrada: { token: "NÃO EXPOR" },
+  } }] });
+  const knowledge = await loadKnowledge(sb, "edge", "Como a Edge Mini organiza minha produção e conecta", noVector);
+  assert(knowledge.includes("Argumento comercial: Organiza a produção digital da clínica"));
+  assert(knowledge.includes("Característica: Duas plataformas"));
+  assert(knowledge.includes("Especificação: Conectividade: USB, Wi-Fi e Ethernet"));
+  assert(knowledge.includes("Especificação: Tecnologia: LCD/MSLA"));
+  assert(knowledge.includes("Certificação: Certificação cadastrada"));
+  assertEquals(knowledge.some((k) => k.includes("NÃO EXPOR")), false);
+});
+Deno.test("Depoimentos: somente frases literais publicadas, pertinentes ao produto e sem retirada na RAG", async () => {
+  const article = { id: "published", title: "Edge Mini no consultório", active: true, "knowledge_categories.letter": "E", client_name: "Dra. Ana",
+    content_html: '<p>Experiência com Edge Mini</p><blockquote>Agora eu faço as peças aqui no consultório.</blockquote>' };
+  const sb = database({ knowledge_contents: [article,
+    { ...article, id: "draft", active: false, content_html: '<blockquote>RASCUNHO NÃO PUBLICADO sobre Edge Mini.</blockquote>' },
+    { ...article, id: "other", title: "Outro produto", content_html: '<blockquote>Experiência com outro produto sem relação.</blockquote>' },
+    { ...article, id: "removed", content_html: '<blockquote>RETIRADO sobre Edge Mini, não recomendar.</blockquote>' },
+    { ...article, id: "technical", "knowledge_categories.letter": "A", content_html: '<blockquote>TEXTO TÉCNICO sobre Edge Mini, não é depoimento.</blockquote>' },
+  ], rag_v3_sources: [{ source_system: "legacy_rag_article", source_record_id: "removed", active: true, do_not_recommend: true }] });
+  const quotes = await loadPublishedQuotes(sb, "Impressora 3D Rayshape Edge Mini", "Quero produzir no consultório");
+  assertEquals(quotes, ["Depoimento publicado (Edge Mini no consultório; Dra. Ana): Agora eu faço as peças aqui no consultório."]);
+  const matching = await loadPublishedQuotes(sb, "Edge Mini", "Quero produzir no consultório");
+  assertEquals(matching, ["Depoimento publicado (Edge Mini no consultório; Dra. Ana): Agora eu faço as peças aqui no consultório."]);
+});
+Deno.test("Depoimento sem autor mantém só o texto publicado e nunca inventa autoria", async () => {
+  const sb = database({ knowledge_contents: [{ id: "p", active: true, title: "Edge Mini", content_html: '<blockquote>Ganhei autonomia no meu fluxo digital.</blockquote>', draft_metadata: {} }] });
+  assertEquals(await loadPublishedQuotes(sb, "Edge Mini", "autonomia"), ["Depoimento publicado (Edge Mini): Ganhei autonomia no meu fluxo digital."]);
+});
 
 Deno.test("Bite Splint +Flex: conhecimento do SDR entrega os rendimentos cadastrados 16, 33 e 66 por frasco", async () => {
   const sb = database({
