@@ -72,6 +72,65 @@ const top = (xs: string[]) => { const m = new Map<string, number>(); for (const 
  * São sugestões contextuais — nunca perguntas obrigatórias para todo lead — e nascem como rascunho.
  */
 export function playbookCandidates(all: RiRow[]): RecItem[] {
+  return [...briefingPlaybook(all), ...objectionPlaybook(all)].sort((a, b) => b.frequency - a.frequency);
+}
+
+/** Pergunta de qualificação no WhatsApp que antecipa cada categoria de objeção (rascunho: a equipe edita antes de publicar). */
+export const ANTICIPATE: Record<string, string> = {
+  financeiro_credito: "Você já tem uma ideia de investimento ou de forma de pagamento (à vista, parcelado, financiamento) para esse projeto?",
+  roi: "Hoje você terceiriza esses trabalhos? Mais ou menos quantos casos por mês e quanto paga por peça?",
+  equipamentos: "Quais trabalhos você quer produzir com o equipamento e em que volume?",
+  software: "Você já usa algum software de desenho (CAD) ou vai precisar dele também?",
+  materiais: "Quais aplicações você quer fazer primeiro: modelos, placas, provisórios ou definitivos?",
+  implementacao: "Quem da sua equipe vai operar o fluxo digital e qual a experiência de vocês com ele?",
+  compatibilidade: "Quais equipamentos e softwares você já tem hoje no consultório ou laboratório?",
+  suporte: "O que é mais importante para você no pós-venda: treinamento, assistência técnica ou suporte no dia a dia?",
+  marca_concorrencia: "Você já está avaliando outras marcas ou já teve experiência com algum equipamento parecido?",
+  decisao: "Além de você, mais alguém participa dessa decisão? Para quando você pensa em ter isso funcionando?",
+  logistica: "Para quando você precisaria do equipamento instalado e funcionando?",
+  configuracao: "Você procura só o equipamento ou o fluxo completo (scanner, impressão, pós-processamento e treinamento)?",
+};
+/** Produto da reunião sem o comentário que a análise acrescenta ("Impressora X, registrada no CRM…" → "Impressora X"). */
+export const shortProduct = (r: RiRow) => productOf(r).replace(/^CRM:\s*/i, "").split(/[,;(]|\.\s| — /)[0].trim().slice(0, 80) || "Produto não identificado";
+
+/**
+ * Playbook a partir das reuniões já analisadas no Revenue Intelligence, mesmo sem briefing do SDR:
+ * as objeções e dúvidas do cliente, agrupadas por produto e categoria, viram a pergunta que o SDR pode fazer antes no WhatsApp.
+ * Perguntas de informação ("tipo: pergunta") ficam de fora: elas não revelam o que travou a compra.
+ */
+export function objectionPlaybook(all: RiRow[]): RecItem[] {
+  type G = { product: string; cat: string; rows: Map<string, RiRow>; subs: string[]; exemplos: Array<{ id: string; ponto: string; resposta: string }> };
+  const groups = new Map<string, G>();
+  for (const r of eligible(all)) {
+    const product = shortProduct(r);
+    for (const o of r.analysis!.objecoes ?? []) {
+      if (o.tipo === "pergunta" || !ANTICIPATE[o.categoria]) continue;
+      const k = `${normName(product)}|${o.categoria}`;
+      const g = groups.get(k) ?? { product, cat: o.categoria, rows: new Map(), subs: [], exemplos: [] };
+      g.rows.set(r.id, r); g.subs.push(o.sub);
+      if (!g.exemplos.some((e) => e.id === r.id)) g.exemplos.push({ id: r.id, ponto: o.especifica || subLabel(o.sub), resposta: String((o as any).resposta_sugerida ?? "") });
+      groups.set(k, g);
+    }
+  }
+  return [...groups.entries()].map(([k, g]) => {
+    const n = g.rows.size, temas = top(g.subs).slice(0, 3).map(subLabel);
+    return {
+      key: `objecoes|${k}`.slice(0, 240), product: g.product, profile: top([...g.rows.values()].map((r) => r.perfil ?? ""))[0] ?? null,
+      title: `${g.product}: antecipar ${temas.join(", ").toLowerCase()}`.slice(0, 200),
+      payload: {
+        lacuna: `Nas reuniões, o cliente levantou: ${[...new Set(g.exemplos.map((e) => e.ponto))].slice(0, 4).join("; ")}.`.slice(0, 600),
+        pergunta_atual: null, pergunta_sugerida: ANTICIPATE[g.cat],
+        contexto: `Usar quando o contato demonstrar interesse em ${g.product} e este ponto ainda não tiver aparecido na conversa. Não é pergunta obrigatória.${g.exemplos[0]?.resposta ? ` Resposta que funcionou na reunião: ${g.exemplos[0].resposta}` : ""}`.slice(0, 800),
+        beneficio: `Antecipa no WhatsApp um ponto que travou ou atrasou ${n} ${n === 1 ? "reunião" : "reuniões"} de ${g.product}.`,
+        origem: "reunioes_analisadas",
+      },
+      evidence: [...g.rows.values()].slice(0, 12).map((r) => ({ ...ev(r), pergunta: ANTICIPATE[g.cat], motivo: g.exemplos.find((e) => e.id === r.id)?.ponto ?? "" })),
+      frequency: n, classification: n >= RI_RECURRENT ? "recorrente" : "ocorrencia_unica",
+    };
+  });
+}
+
+function briefingPlaybook(all: RiRow[]): RecItem[] {
   const rows = eligible(all).filter((r) => r.analysis!.pre_pos).sort((a, b) => String(a.happened_at ?? "").localeCompare(String(b.happened_at ?? "")));
   type G = { product: string; question: string; rows: Map<string, RiRow>; motivos: string[]; perfis: string[]; perguntas: Array<{ id: string; pergunta: string; motivo: string }>; campos: string[] };
   const groups: G[] = [];

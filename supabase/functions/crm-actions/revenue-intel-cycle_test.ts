@@ -7,7 +7,7 @@ import { autoAfter, autoBackoffMin, autoBudget, autoConfig, autoEligible, autoSp
 import { buildAnalysis } from "./revenue-intel.ts";
 import { riAggregate, type RiRow } from "./revenue-intel-dashboard.ts";
 import { attendanceSummary } from "./revenue-intel-homolog.ts";
-import { canMove, editRec, knowledgeCandidates, marketingNeeds, mergeRec, playbookCandidates, rollbackRec, sdrIndicators, type RecRow } from "./revenue-intel-learning.ts";
+import { ANTICIPATE, canMove, editRec, knowledgeCandidates, marketingNeeds, mergeRec, objectionPlaybook, playbookCandidates, rollbackRec, sdrIndicators, type RecRow } from "./revenue-intel-learning.ts";
 import { revenueIntelActions } from "./revenue-intel-actions.ts";
 
 const AT = "2026-12-11T12:00:00.000Z";
@@ -157,6 +157,19 @@ Deno.test("alimentação dos dashboards: a mesma objeção repetida não vira no
   assertEquals(preco.sdr.antecipavel, 6); assertEquals(preco.produtos, ["Scanner X"]);
   assert(preco.registros[0].fala && preco.registros[0].vendedor === "Lucas" && preco.registros[0].etapa === "demonstracao_tecnica");
 });
+Deno.test("playbook das reuniões analisadas: funciona sem briefing do SDR, agrupa objeções por produto e categoria e ignora perguntas de informação", () => {
+  const semBriefing = (id: string) => row(id, { metadata: { produto: { principal: "Scanner X, registrada no CRM e associada à campanha" } } }, false);
+  const recs = objectionPlaybook([semBriefing("a"), semBriefing("b")]);
+  assert(recs.length > 0);
+  const fin = recs.find((r) => r.key.endsWith("|financeiro_credito"))!;
+  assertEquals([fin.product, fin.frequency, fin.classification, fin.evidence.length], ["Scanner X", 2, "recorrente", 2]);
+  assertEquals(fin.payload.pergunta_sugerida, ANTICIPATE.financeiro_credito);
+  assert(String(fin.payload.contexto).includes("Não é pergunta obrigatória"));
+  // Entra na lista do Playbook junto com as sugestões que vêm do briefing.
+  assert(playbookCandidates([semBriefing("a"), semBriefing("b")]).some((r) => r.key === fin.key));
+  // Reunião não elegível não conta.
+  assertEquals(objectionPlaybook([row("z", { eligible: false }, false)]).length, 0);
+});
 Deno.test("eficiência do SDR: todo indicador traz o denominador e falta de dados é nulo, nunca zero", () => {
   const facts = { offers: [{ conversation_id: "c1", status: "superseded", result: null }, { conversation_id: "c1", status: "booked", result: "agendada" }, { conversation_id: "c2", status: "declined", result: "sem_agendamento" }], attendance: attendanceSummary([{ status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "done" }, { status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "no_notes" }, { status: "created", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: "no_notes", attendance: { state: "nao_compareceu" } }, { status: "cancelled", scheduled_end: "2026-12-10T15:00:00Z", analysis_status: null }], NOW) };
   const s = sdrIndicators([row("a"), row("b", { outcome: "ganho" }), row("z", {}, false)], facts, NOW);
@@ -171,7 +184,7 @@ Deno.test("eficiência do SDR: todo indicador traz o denominador e falta de dado
   assertEquals([vazio.cobertura_formulario.valor, vazio.objecoes_novas.valor, vazio.agendamento.valor, vazio.comparecimento.valor, vazio.encaminhamentos_sem_reuniao.valor], [null, null, null, null, null]);
 });
 Deno.test("recomendação de playbook: agrupa por produto e assunto, com frequência, evidências e pergunta atual; nasce como sugestão contextual", () => {
-  const recs = playbookCandidates([row("a"), row("b"), row("z", {}, false)]);
+  const recs = playbookCandidates([row("a"), row("b"), row("z", {}, false)]).filter((r) => !r.key.startsWith("objecoes|"));
   assertEquals(recs.length, 1);
   const r = recs[0];
   assertEquals([r.product, r.frequency, r.classification, r.evidence.length, r.profile], ["Scanner X", 2, "recorrente", 2, "Clínica"]);
