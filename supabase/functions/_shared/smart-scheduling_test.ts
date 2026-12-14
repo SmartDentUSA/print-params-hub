@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { parseSlotClick, slotButtons, slotButtonTitle, sellerButton, alreadyForwarded, impliedAction, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
+import { parseSlotClick, slotButtons, slotButtonTitle, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, buildOptions, confirmationMessage, nationalHolidays, offerMessage, parseChoice, parseSchedMarker, schedulingBlock, slotLabel, type Busy } from "./smart-scheduling.ts";
 
 // 2026-12-10 é quinta-feira; 11 sexta; 12-13 fim de semana; 14 segunda.
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00-03:00`);
@@ -98,7 +98,16 @@ Deno.test("promessa sem marca vira ação do sistema; pergunta não", () => {
   assertEquals(impliedAction("Vou encaminhar você a um especialista comercial para confirmar o valor e as condições de pagamento do Chairside Smart A. I. Pro.", true), "offer");
   assertEquals(impliedAction("Vou consultar a agenda para sua demonstração.", true), "offer");
   assertEquals(impliedAction("Vou encaminhar você a um especialista comercial para confirmar o valor.", false), "team");
-  assertEquals(impliedAction("Vou registrar que você precisa instalar o software do T300, e um especialista dará sequência ao atendimento.", true), "team");
+  assertEquals(impliedAction("Vou registrar que você precisa instalar o software do T300, e um especialista dará sequência ao atendimento.", true), "support");
+  // Frases comuns não são promessa; insumo com preço vai ao vendedor, não à demonstração; suporte vai a uma pessoa.
+  assertEquals(impliedAction("Vou te passar o link da loja com o valor da resina.", true), null);
+  assertEquals(impliedAction("Vou consultar qual resina é compatível com a sua impressora.", true), null);
+  assertEquals(impliedAction("Vamos consultar o manual juntos?", true), null);
+  assertEquals(impliedAction("Vou encaminhar você ao especialista para confirmar o valor da resina.", true, true), "team");
+  assertEquals(impliedAction("Vou solicitar ajuda de um especialista para você receber o instalador correto.", true), "support");
+  assertEquals(isSupply("Resina 3D Smart Print Bio Vitality HT"), true);
+  assertEquals(isSupply("Misturador de Resinas Smart Dent"), false);
+  assertEquals(isSupply("Scanner Intraoral MEDIT i700"), false);
   assertEquals(impliedAction("Quer que eu encaminhe você ao comercial para confirmar o valor e as condições de pagamento?", true), null);
   assertEquals(impliedAction("Você já teve contato com impressão 3D?", true), null);
   assertEquals(alreadyForwarded(["Oi", "Seu atendimento foi registrado ✅ Quem vai te atender é Evandro."]), true);

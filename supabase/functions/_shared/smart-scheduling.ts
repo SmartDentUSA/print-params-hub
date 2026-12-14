@@ -229,7 +229,9 @@ export function schedulingBlock(offer: ActiveOffer): string {
     "- Nenhum horário serve: pergunte uma vez qual seria o melhor dia e horário e use [[AGENDAR|<produto de interesse>|manha]] ou [[AGENDAR|<produto de interesse>|tarde]] para uma nova consulta.",
     "- Contato recusou a demonstração, ou ainda assim não foi possível agendar: escreva uma frase curta e termine com [[SEM_HORARIO|<motivo em poucas palavras>]]. O sistema envia o contato direto do vendedor e o grupo do produto.",
     "- Depois de [[HORARIO|n]] ou [[SEM_HORARIO|...]] não faça mais perguntas.",
-    "- Interesse comercial num produto (preço, proposta, condições de pagamento ou pedido para falar com um especialista): o caminho é a demonstração com o especialista. Responda o que souber em uma frase e termine com [[AGENDAR|<produto de interesse>]]; o sistema informa o nome do especialista e os horários. Não ofereça \"encaminhar ao comercial\" no lugar disso.",
+    "- Interesse comercial num equipamento, software ou solução (preço, proposta, condições de pagamento ou pedido para falar com um especialista): o caminho é a demonstração com o especialista. Responda o que souber em uma frase e termine com [[AGENDAR|<produto de interesse>]]; o sistema informa o nome do especialista e os horários. Não ofereça \"encaminhar ao comercial\" no lugar disso.",
+    "- Resinas, insumos e materiais (preço, compra, reposição, quantidade): NUNCA use [[AGENDAR]] nem ofereça demonstração. Siga o fluxo de resinas e insumos: loja online ou especialista do time comercial.",
+    "- Suporte de algo que o contato já comprou (instalação, validade, defeito, garantia, manutenção, uso do equipamento ou do material): NUNCA use [[AGENDAR]] nem o fluxo do time comercial. Siga a regra fixa de suporte (marca [[SUPORTE]]).",
     "- Nunca escreva que vai encaminhar, registrar o atendimento ou consultar a agenda sem terminar a mesma mensagem com a marca correspondente: sem a marca nada acontece e o contato fica sem resposta.",
   ];
   if (offer?.options.length) {
@@ -241,16 +243,26 @@ export function schedulingBlock(offer: ActiveOffer): string {
 }
 
 const plain = (t: string) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Resinas, insumos e materiais: compra pela loja ou pelo vendedor, nunca demonstração. */
+export function isSupply(product: string | null | undefined): boolean {
+  return /\b(resina|smartmake|smartgum|atos|cimento|unikk|glazeon)\b/.test(plain(product ?? ""));
+}
 /**
  * Rede de segurança: o agente prometeu encaminhar ou consultar a agenda, mas esqueceu a marca. O sistema cumpre a promessa.
- * Com agendamento ligado, promessa sobre agenda/demonstração/assunto comercial vira oferta de horários; o resto vira encaminhamento ao time. Pergunta ("quer que eu encaminhe?") não é promessa.
+ * Suporte pós-venda vira pessoa da equipe (sem negócio novo); com agendamento ligado, agenda/demonstração (e preço, fora de insumos)
+ * vira oferta de horários; o resto vira encaminhamento ao time. Pergunta ("quer que eu encaminhe?") não é promessa, e
+ * "vou te passar o link" ou "vou consultar a compatibilidade" também não: passar/consultar/registrar só contam com destino de pessoa ou agenda.
  */
-export function impliedAction(text: string, schedOn: boolean): "offer" | "team" | null {
+export function impliedAction(text: string, schedOn: boolean, supply = false): "offer" | "team" | "support" | null {
   const t = plain(text);
-  const promise = /\b(vou|irei|vamos)\s+(?:te\s+|lhe\s+|ja\s+|agora\s+)?(encaminh|registr|consult|pass|conect|direcion|transfer|acion)\w*/.test(t)
+  const verb = String.raw`\b(?:vou|irei|vamos)\s+(?:te\s+|lhe\s+|ja\s+|agora\s+)?`;
+  const promise = new RegExp(`${verb}(?:encaminh|transfer|acion|conect|direcion)\\w*`).test(t)
+    || new RegExp(`${verb}(?:pass|registr|consult|solicit|pedir)\\w*\\b[^.?!]{0,40}\\b(?:especialista|vendedor|consultor|time|equipe|comercial|agenda|atendimento|suporte)`).test(t)
     || /\bespecialista\b[^.?!]{0,60}\b(dara sequencia|vai continuar|vai entrar em contato|vai falar|falara|entrara em contato|dara continuidade)\b/.test(t);
   if (!promise) return null;
-  if (schedOn && /\b(agenda|agendar|agendamento|demonstracao|horarios?|preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
+  if (/\b(suporte|instal\w*|assistencia tecnica|defeito|garantia|validade|manutencao|conserto)\b/.test(t)) return "support";
+  if (schedOn && /\b(agenda|agendar|agendamento|demonstracao|horarios?)\b/.test(t)) return "offer";
+  if (schedOn && !supply && /\b(preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
   return "team";
 }
 /** O sistema já passou o contato adiante nas últimas mensagens? Evita repetir o aviso a cada nova promessa do agente. */
