@@ -23,6 +23,7 @@ import { sellerPhotoIndex } from "./seller-photo.ts";
 import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
 import { isStatementTimeout, readWithTimeoutRetry } from "./read-retry.ts";
 import { loadCompanyHistory } from "./company-history.ts";
+import { loadOrganizationOpenVendasDeal } from "../_shared/organization-golden-rule.ts";
 import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -614,6 +615,18 @@ async function actionReopen(ctx: Ctx, raw: unknown) {
   }
   const blocked = reopenBlock({ status: deal.status, isAdmin: ctx.actor.isAdmin, pipelineId: deal.pipeline_id, otherOpenSalesDeals: others });
   if (blocked) throw new HttpError(blocked, ctx.actor.isAdmin ? 409 : 403);
+  if (Number(deal.pipeline_id) === VENDAS) {
+    const organization = await loadOrganizationOpenVendasDeal(sb, {
+      companyUuid: deal.company_id,
+      leadIdForCompany: leadId,
+      excludeLeadId: leadId,
+      excludeDealId: deal.piperun_deal_id,
+    });
+    if (!organization.fetched_ok) throw new HttpError("Não foi possível conferir os negócios da organização. Nada foi alterado.", 503);
+    if (organization.deal) {
+      throw new HttpError(`Esta organização já tem o negócio #${organization.deal.piperun_deal_id} aberto em Vendas com ${organization.deal.owner_name ?? "outro vendedor"}. Feche-o antes de reabrir este.`, 409);
+    }
+  }
   let omie: { deleted: boolean; orderNumber: string | null };
   try { omie = await removeOmieOrderForReopen(sb, deal.id); }
   catch (e) { if (e instanceof OmieExportError) throw new HttpError(e.message, e.status); throw e; }
@@ -827,6 +840,17 @@ async function actionMovePipeline(ctx: Ctx, raw: unknown) {
   const { data: stages } = await sb.from("crm_pipeline_stages").select("id, piperun_stage_id, piperun_name, display_name, position").eq("pipeline_id", pipeline.id).eq("is_active", true);
   const target = targetStage(stages ?? [], input.stage_id);
   if (!target) throw new HttpError("Etapa inválida para o funil escolhido.", 400);
+  if (Number(pipeline.piperun_pipeline_id) === VENDAS) {
+    const organization = await loadOrganizationOpenVendasDeal(sb, {
+      companyUuid: deal.company_id,
+      leadIdForCompany: await canonicalLeadId(deal.lead_id),
+      excludeDealId: deal.piperun_deal_id,
+    });
+    if (!organization.fetched_ok) throw new HttpError("Não foi possível conferir os negócios da organização. Nada foi alterado.", 503);
+    if (organization.deal) {
+      throw new HttpError(`Esta organização já tem o negócio #${organization.deal.piperun_deal_id} aberto em Vendas com ${organization.deal.owner_name ?? "outro vendedor"}. Não é possível abrir outro atendimento.`, 409);
+    }
+  }
   const send = (pid: number) => piperunPut(PIPERUN_KEY, `deals/${pid}`, { pipeline_id: pipeline.piperun_pipeline_id, stage_id: target.piperun_stage_id });
   if (mode === "piperun_first") {
     const res = await send(requirePiperun(deal));

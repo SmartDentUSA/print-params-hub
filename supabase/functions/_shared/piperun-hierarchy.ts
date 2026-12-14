@@ -19,6 +19,7 @@ import {
   buildPersonFormCustomFields,
 } from "./piperun-field-map.ts";
 import { findPersonByContact, verifyAndRecoverPersonContact } from "./piperun-person-resolver.ts";
+import { loadOrganizationOpenVendasDeal } from "./organization-golden-rule.ts";
 
 type SupabaseClient = ReturnType<typeof createClient>;
 
@@ -281,6 +282,16 @@ export async function createNewDeal(
   supabase: SupabaseClient,
   buildNotification: (lead: Record<string, unknown>, supabase: SupabaseClient) => Promise<string>
 ): Promise<string | null> {
+  if (pipelineId === PIPELINES.VENDAS && companyId) {
+    const organization = await loadOrganizationOpenVendasDeal(supabase, {
+      companyId,
+      excludeLeadId: String(lead.id ?? ""),
+    });
+    if (!organization.fetched_ok || organization.deal) {
+      console.warn(`[piperun-hierarchy] Organization Golden Rule: criação bloqueada company=${companyId}; deal=${organization.deal?.piperun_deal_id ?? "consulta indisponível"}`);
+      return null;
+    }
+  }
   const dealPayload: Record<string, unknown> = {
     title: lead.nome || email,
     pipeline_id: pipelineId,

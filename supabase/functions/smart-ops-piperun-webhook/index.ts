@@ -23,6 +23,7 @@ import { addDealNote, piperunPut } from "../_shared/piperun-field-map.ts";
 import { buildSellerDealSummaryHTML } from "../_shared/seller-summary.ts";
 import { validateLeadIdentity, logRejectedLead } from "../_shared/lead-identity-guard.ts";
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
+import { loadOrganizationOpenVendasDeal } from "../_shared/organization-golden-rule.ts";
 import { sanitizeEquipmentLabel } from "../_shared/equipment-field-guard.ts";
 import { normalizeAreaAtuacao } from "../_shared/zernio-field-normalizer.ts";
 import { hydrateDealPayload, needsHydration, fetchCompanyContacts } from "../_shared/piperun-deal-hydrate.ts";
@@ -980,6 +981,68 @@ Deno.serve(async (req) => {
             event_timestamp: new Date().toISOString(),
           });
         } catch {}
+      }
+    }
+
+    // Um contato novo da mesma empresa não tem canonicalPid próprio, então a
+    // guarda acima não enxerga o atendimento já aberto de outro contato. O
+    // PipeRun já criou esse deal; aqui apenas auditamos, sem mudar owner, etapa,
+    // status ou o vínculo histórico recebido.
+    if (leadId && ids.companyId && Number(ids.pipelineId) === PIPELINES.VENDAS && Number(deal.status) === 0) {
+      const organization = await loadOrganizationOpenVendasDeal(supabase, {
+        companyId: ids.companyId,
+        excludeLeadId: leadId,
+        excludeDealId: dealId,
+      });
+      if (!organization.fetched_ok) {
+        console.warn(`[piperun-webhook] Organization Golden Rule: falha na consulta company=${ids.companyId}, deal=${dealId}`);
+      } else if (organization.deal) {
+        const preserved = organization.deal;
+        const dedupeHash = `golden-rule:organization:${dealId}:${preserved.piperun_deal_id}`;
+        try {
+          const { data: existing } = await supabase
+            .from("lead_activity_log")
+            .select("id")
+            .eq("dedupe_hash", dedupeHash)
+            .maybeSingle();
+          if (!existing) {
+            await supabase.from("lead_activity_log").insert({
+              lead_id: leadId,
+              event_type: "golden_rule_organization_duplicate",
+              entity_type: "deal",
+              entity_id: String(dealId),
+              entity_name: "Negócio paralelo detectado na mesma organização",
+              event_data: {
+                reason: "organization_open_vendas_deal_exists",
+                canonical_deal_id: String(preserved.piperun_deal_id),
+                canonical_owner_id: preserved.owner_id,
+                canonical_owner_name: preserved.owner_name,
+                incoming_deal_id: String(dealId),
+                incoming_owner_id: ids.ownerId ?? null,
+                incoming_owner_name: ids.ownerName ?? null,
+                company_id: ids.companyId,
+              },
+              source_channel: "crm",
+              event_timestamp: ids.dealCreatedAt ?? new Date().toISOString(),
+              dedupe_hash: dedupeHash,
+            });
+            await supabase.from("system_health_logs").insert({
+              function_name: "smart-ops-piperun-webhook",
+              severity: "warning",
+              error_type: "golden_rule_organization_duplicate",
+              lead_id: leadId,
+              lead_email: personEmail,
+              details: {
+                company_id: ids.companyId,
+                canonical_deal_id: String(preserved.piperun_deal_id),
+                incoming_deal_id: String(dealId),
+                incoming_owner_id: ids.ownerId ?? null,
+              },
+            });
+          }
+        } catch (e) {
+          console.warn("[piperun-webhook] Organization Golden Rule audit failed:", e);
+        }
       }
     }
 

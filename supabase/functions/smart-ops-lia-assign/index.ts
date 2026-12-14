@@ -23,6 +23,7 @@ import {
   STAGE_ESTAGNADOS_RECONVERTEU,
   LOST_REASON_CONVERTEU_OUTRA_CAMPANHA,
 } from "../_shared/golden-rule-guard.ts";
+import { loadOrganizationOpenVendasDeal } from "../_shared/organization-golden-rule.ts";
 import {
   PIPELINES,
   PIPELINE_NAMES,
@@ -975,8 +976,75 @@ async function createNewDeal(
   customFields: Array<{ custom_field_id: number; value: string }>,
   email: string,
   supabase: ReturnType<typeof createClient>,
-  formResponses?: Array<{ label?: string; value?: unknown }>
+  formResponses?: Array<{ label?: string; value?: unknown }>,
+  options: { allowOrganizationOpenDeal?: boolean } = {},
 ): Promise<string | null> {
+  // Outro contato da mesma organização pode já estar em atendimento. A exceção
+  // de reconversão vale somente para o próprio lead; nunca fecha ou substitui
+  // o negócio de outro contato. O bypass explícito de "Sob Consulta" permanece.
+  if (pipelineId === PIPELINES.VENDAS && companyId && options.allowOrganizationOpenDeal !== true) {
+    const organization = await loadOrganizationOpenVendasDeal(supabase, {
+      companyId,
+      excludeLeadId: String(lead.id ?? ""),
+    });
+    if (!organization.fetched_ok) {
+      console.warn(`[lia-assign] ORGANIZATION GOLDEN RULE: falha ao consultar company=${companyId}; criação bloqueada por segurança`);
+      try {
+        await supabase.from("system_health_logs").insert({
+          function_name: "smart-ops-lia-assign",
+          severity: "warning",
+          error_type: "golden_rule_organization_check_failed",
+          lead_id: lead.id,
+          lead_email: email,
+          details: { company_id: companyId, form_name: lead.form_name },
+        });
+      } catch {}
+      return null;
+    }
+    const preserved = organization.deal;
+    if (preserved) {
+      console.warn(`[lia-assign] ORGANIZATION GOLDEN RULE: company=${companyId} já tem Vendas ${preserved.piperun_deal_id} com ${preserved.owner_name}; novo deal bloqueado`);
+      try {
+        await supabase.from("lead_activity_log").insert({
+          lead_id: lead.id,
+          event_type: "golden_rule_organization_blocked",
+          entity_type: "deal",
+          entity_id: String(preserved.piperun_deal_id),
+          entity_name: "Criação bloqueada: organização já em atendimento em Vendas",
+          event_data: {
+            reason: "organization_open_vendas_deal_exists",
+            company_id: companyId,
+            preserved_deal_id: String(preserved.piperun_deal_id),
+            preserved_owner_id: preserved.owner_id,
+            preserved_owner_name: preserved.owner_name,
+            preserved_stage_id: preserved.stage_id,
+            preserved_stage_name: preserved.stage_name,
+            form_name: lead.form_name,
+            source: lead.source,
+          },
+          source_channel: "form",
+          event_timestamp: new Date().toISOString(),
+        });
+      } catch {}
+      try {
+        await supabase.from("system_health_logs").insert({
+          function_name: "smart-ops-lia-assign",
+          severity: "warning",
+          error_type: "golden_rule_organization_blocked",
+          lead_id: lead.id,
+          lead_email: email,
+          details: {
+            company_id: companyId,
+            preserved_deal_id: String(preserved.piperun_deal_id),
+            preserved_owner_id: preserved.owner_id,
+            form_name: lead.form_name,
+          },
+        });
+      } catch {}
+      return null;
+    }
+  }
+
   // CONVERSÃO ATUAL: um Deal NOVO representa a conversão que acabou de
   // acontecer. A origem tem de sair do formulário/campanha DESTA submissão —
   // nunca do `piperun_origin_name` herdado do deal anterior (era isso que
@@ -4547,7 +4615,8 @@ Deno.serve(async (req) => {
                 PIPERUN_API_KEY, personId, companyId,
                 lead as Record<string, unknown>,
                 pipeline_id, stage_id, assignedOwnerId,
-                customFields, leadEmail, supabase, inputFormResponses
+                customFields, leadEmail, supabase, inputFormResponses,
+                { allowOrganizationOpenDeal: force_new_deal === true },
               );
               console.log(`[lia-assign] Created new deal: ${piperunId}`);
             }
