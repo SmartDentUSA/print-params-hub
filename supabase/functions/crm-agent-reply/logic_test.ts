@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { authorizedSdrTest, classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, pauseAfterMeeting, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId, realPhone } from "./logic.ts";
+import { classifyLinks, humanPauseActive, inboundContent, opensNewAttendance, pauseAfterMeeting, sdrPhoneAllowed, stopKeywordHit, withinSchedule , automatedOutbound, officialAccountId, realPhone } from "./logic.ts";
 
 Deno.test("reunião confirmada mantém o SDR respondendo", () => {
   assertEquals(pauseAfterMeeting(true), false);
@@ -71,10 +71,10 @@ Deno.test("realPhone aceita só número real e nunca o identificador oculto", ()
   assertEquals(realPhone("1234567890123", "1234567890123@lid"), null);
 });
 
-Deno.test("teste autorizado só libera o SDR Para reuniões no celular 5519992612348", () => {
-  const agent = "8ce3dc7d-dbef-4657-ae90-bc903a6e7c80";
-  assertEquals(authorizedSdrTest(agent, "+55 19 99261-2348"), true);
-  assertEquals(authorizedSdrTest(agent, "5516992724222"), false);
-  assertEquals(authorizedSdrTest("outro-agente", "5519992612348"), false);
-  assertEquals(authorizedSdrTest(agent, null), false);
+Deno.test("SDR oficial aceita qualquer número real, sem lista de celulares de teste", () => {
+  assertEquals(sdrPhoneAllowed("+55 19 99261-2348"), true);
+  assertEquals(sdrPhoneAllowed("5516992724222"), true);
+  assertEquals(sdrPhoneAllowed("+1 202 555 0147"), true);
+  assertEquals(sdrPhoneAllowed("123"), false);
+  assertEquals(sdrPhoneAllowed(null), false);
 });
