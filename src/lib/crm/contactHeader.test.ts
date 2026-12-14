@@ -30,9 +30,9 @@ describe("plain values in CRM headers", () => {
 describe("CS signals on funnel cards", () => {
   const date = (v: string) => v.slice(0, 10);
   it("shows training status with its date, or that there is none", () => {
-    assert.equal(csTrainingLabel({ status: "agendado", date: "2027-01-25" }, date), "Treinamento agendado · 25/01/2027");
-    assert.equal(csTrainingLabel({ status: "finalizado", date: null }, date), "Treinamento finalizado");
-    assert.equal(csTrainingLabel(null, date), "Sem treinamento");
+    assert.equal(csTrainingLabel({ status: "agendado", date: "2027-01-25" }, date), "Agendado · 25/01/2027");
+    assert.equal(csTrainingLabel({ status: "finalizado", date: null }, date), "Realizado");
+    assert.equal(csTrainingLabel(null, date), "Não agendado");
   });
   it("shows the NPS score, or that it was not answered", () => {
     assert.equal(csNpsLabel({ score: 10, date: "2026-11-25T10:00:00Z" }, date), "NPS 10 · 2026-11-25");

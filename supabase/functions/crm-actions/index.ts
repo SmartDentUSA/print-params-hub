@@ -390,17 +390,19 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   // Treinamento e NPS aparecem só nos cards do funil CS; uma falha aqui não impede o funil de abrir.
   let csSignals: ReturnType<typeof csSignalsIndex> | null = null;
   if (isCs && leadIds.length) {
-    const enrollments: any[] = []; const responses: any[] = [];
+    const enrollments: any[] = []; const responses: any[] = []; const trainingScope: string[] = [];
     for (let offset = 0; offset < leadIds.length; offset += 200) {
       const ids = leadIds.slice(offset, offset + 200);
-      const [e, n] = await Promise.all([
+      const [e, n, scope] = await Promise.all([
         sb.from("smartops_course_enrollments").select("lead_id, status, enrolled_at, start_date:turma_snapshot->>start_date").in("lead_id", ids),
         sb.from("smartops_nps_responses").select("lead_id, score_recomendacao, created_at").in("lead_id", ids),
+        sb.rpc("fn_crm_training_scope_leads" as never, { p_lead_ids: ids } as never),
       ]);
       for (const row of e.data ?? []) enrollments.push({ ...row, turma_snapshot: { start_date: (row as any).start_date ?? null } });
       responses.push(...(n.data ?? []));
+      trainingScope.push(...(((scope as any).data ?? []) as string[]));
     }
-    csSignals = csSignalsIndex(enrollments, responses);
+    csSignals = csSignalsIndex(enrollments, responses, trainingScope);
   }
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);

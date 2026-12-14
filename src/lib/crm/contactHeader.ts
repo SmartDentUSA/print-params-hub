@@ -19,15 +19,15 @@ export function plainValue(value: unknown): string {
   } catch { return text; }
 }
 
-export type CsSignals = { treinamento: { status: string; date: string | null } | null; nps: { score: number | null; date: string | null } | null };
-const TRAINING_STATUS: Record<string, string> = { agendado: "Treinamento agendado", finalizado: "Treinamento finalizado" };
+export type CsSignals = { treinamento_aplicavel?: boolean; treinamento: { status: string; date: string | null } | null; nps: { score: number | null; date: string | null } | null };
+const TRAINING_STATUS: Record<string, string> = { agendado: "Agendado", finalizado: "Realizado" };
 
 /** A calendar day ("2027-01-25") is shown as written; parsing it as a timestamp would shift it to the day before in Brazil. */
 const dayOr = (v: string, date: (v: string) => string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); return m ? `${m[3]}/${m[2]}/${m[1]}` : date(v); };
 /** CS card lines: what happened and when; never a guess when there is no record. */
 export function csTrainingLabel(t: CsSignals["treinamento"], date: (v: string) => string): string {
-  if (!t) return "Sem treinamento";
-  return [TRAINING_STATUS[t.status] ?? `Treinamento ${t.status}`, t.date ? dayOr(t.date, date) : ""].filter(Boolean).join(" · ");
+  if (!t) return "Não agendado";
+  return [TRAINING_STATUS[t.status] ?? t.status, t.date ? dayOr(t.date, date) : ""].filter(Boolean).join(" · ");
 }
 export function csNpsLabel(n: CsSignals["nps"], date: (v: string) => string): string {
   if (!n) return "Não respondido";

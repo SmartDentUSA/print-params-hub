@@ -13,9 +13,17 @@ Deno.test("card de CS: mostra a inscrição e o NPS mais recentes do lead; sem r
       { lead_id: "a", score_recomendacao: 7, created_at: "2026-10-25T10:00:00Z" },
       { lead_id: "a", score_recomendacao: 10, created_at: "2026-11-25T10:00:00Z" },
     ],
+    ["a", "b", "c"],
   );
-  assertEquals(signals("a"), { treinamento: { status: "agendado", date: "2027-01-25" }, nps: { score: 10, date: "2026-11-25T10:00:00Z" } });
-  assertEquals(signals("b"), { treinamento: { status: "finalizado", date: "2026-09-01T10:00:00Z" }, nps: null });
-  assertEquals(signals("c"), { treinamento: null, nps: null });
-  assertEquals(signals(null), { treinamento: null, nps: null });
+  assertEquals(signals("a"), { treinamento_aplicavel: true, treinamento: { status: "agendado", date: "2027-01-25" }, nps: { score: 10, date: "2026-11-25T10:00:00Z" } });
+  assertEquals(signals("b"), { treinamento_aplicavel: true, treinamento: { status: "finalizado", date: "2026-09-01T10:00:00Z" }, nps: null });
+  assertEquals(signals("c"), { treinamento_aplicavel: true, treinamento: null, nps: null });
+  assertEquals(signals(null), { treinamento_aplicavel: false, treinamento: null, nps: null });
+});
+
+Deno.test("card de CS: treinamentos só para leads de soluções e equipamentos", () => {
+  const signals = csSignalsIndex([{ lead_id: "insumo", status: "finalizado", enrolled_at: "2026-10-01T10:00:00Z" }], [], ["equip"]);
+  assertEquals(signals("insumo").treinamento_aplicavel, false);
+  assertEquals(signals("insumo").treinamento, null);
+  assertEquals(signals("equip"), { treinamento_aplicavel: true, treinamento: null, nps: null });
 });

@@ -6,12 +6,17 @@ export const CS_TRAINING_FILTERS = ["agendado", "finalizado", "none"] as const;
 
 export type CsEnrollment = { lead_id: string | null; status: string | null; enrolled_at: string | null; turma_snapshot?: { start_date?: string | null } | null };
 export type CsNps = { lead_id: string | null; score_recomendacao: number | null; created_at: string | null };
-export type CsSignals = { treinamento: { status: string; date: string | null } | null; nps: { score: number | null; date: string | null } | null };
+export type CsSignals = { treinamento_aplicavel: boolean; treinamento: { status: string; date: string | null } | null; nps: { score: number | null; date: string | null } | null };
 
 const time = (v: string | null | undefined) => (v ? Date.parse(v) || 0 : 0);
 
 /** Um sinal por lead: a inscrição e a resposta mais recentes. */
-export function csSignalsIndex(enrollments: CsEnrollment[], responses: CsNps[]) {
+/**
+ * `trainingScope`: leads de soluções e equipamentos. Só eles mostram a linha de treinamentos;
+ * quem comprou apenas insumos não tem treinamento a agendar.
+ */
+export function csSignalsIndex(enrollments: CsEnrollment[], responses: CsNps[], trainingScope: Iterable<string> = []) {
+  const scope = new Set(trainingScope);
   const training = new Map<string, CsEnrollment>(); const nps = new Map<string, CsNps>();
   for (const e of enrollments) {
     if (!e.lead_id || !e.status) continue;
@@ -25,8 +30,10 @@ export function csSignalsIndex(enrollments: CsEnrollment[], responses: CsNps[]) 
   }
   return (leadId: string | null | undefined): CsSignals => {
     const e = leadId ? training.get(leadId) : undefined; const r = leadId ? nps.get(leadId) : undefined;
+    const inScope = !!leadId && scope.has(leadId);
     return {
-      treinamento: e ? { status: String(e.status), date: e.turma_snapshot?.start_date ?? e.enrolled_at ?? null } : null,
+      treinamento_aplicavel: inScope,
+      treinamento: inScope && e ? { status: String(e.status), date: e.turma_snapshot?.start_date ?? e.enrolled_at ?? null } : null,
       nps: r ? { score: typeof r.score_recomendacao === "number" ? r.score_recomendacao : null, date: r.created_at ?? null } : null,
     };
   };

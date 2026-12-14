@@ -42289,10 +42289,18 @@ export type Database = {
         }
         Returns: Json
       }
+      fn_crm_lead_training_scope: {
+        Args: { p_lead_id: string }
+        Returns: boolean
+      }
       fn_crm_norm: { Args: { t: string }; Returns: string }
       fn_crm_resolve_stage: {
         Args: { p_pipeline: number; p_stage_id: number; p_stage_name: string }
         Returns: string
+      }
+      fn_crm_training_scope_leads: {
+        Args: { p_lead_ids: string[] }
+        Returns: string[]
       }
       fn_daily_sales_report: { Args: { p_day?: string }; Returns: Json }
       fn_deal_closed_mes: { Args: { closed_at: string }; Returns: string }

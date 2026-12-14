@@ -10,7 +10,7 @@ export const EMPTY_FILTERS: ContactFilters = { origin: "", product: "", area: ""
 export const CS_FILTERS = [
   { key: "scanner", label: "Scanner", options: [["yes", "Com scanner declarado"], ["no", "Sem scanner declarado"]] },
   { key: "printer", label: "Impressora", options: [["yes", "Com impressora declarada"], ["no", "Sem impressora declarada"]] },
-  { key: "training", label: "Treinamento", options: [["agendado", "Agendado"], ["finalizado", "Finalizado"], ["none", "Sem treinamento"]] },
+  { key: "training", label: "Treinamentos", options: [["none", "Não agendado"], ["agendado", "Agendado"], ["finalizado", "Realizado"]] },
   { key: "nps", label: "NPS", options: [["answered", "Respondido"], ["pending", "Não respondido"]] },
 ] as const;
 export function CrmBoardFilters({ filters, onApply, cs = false }: { filters: ContactFilters; onApply: (filters: ContactFilters) => void; cs?: boolean }) {

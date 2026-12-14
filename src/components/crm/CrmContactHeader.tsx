@@ -23,8 +23,9 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
     { label: "Scanner", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" },
     { label: "Impressora", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" },
   ];
+  // Treinamentos só aparecem em leads de soluções e equipamentos (definido no servidor).
+  if (cs?.treinamento_aplicavel) tags.push({ label: "Treinamentos", Icon: GraduationCap, value: csTrainingLabel(cs.treinamento, formatDate), tone: "" });
   if (cs) tags.push(
-    { label: "Treinamento", Icon: GraduationCap, value: csTrainingLabel(cs.treinamento, formatDate), tone: "" },
     { label: "NPS", Icon: Gauge, value: csNpsLabel(cs.nps, formatDate), tone: "" },
   );
   const sameCompany = !company || company.trim().toLowerCase() === contact.nome.trim().toLowerCase();
