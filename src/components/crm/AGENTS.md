@@ -95,3 +95,5 @@
 
 - Lead history summary (`crm-actions` `lead_summary`, `crm-actions/lead-summary.ts`, service-only `crm_lead_summaries`, one row per canonical lead) is generated only on the seller's click, authorizes through `loadDeal` (same access as the deal window) and reads the whole lead (all deals, invoices, tickets, timeline) rather than the open deal; it is separate from `lead-dossier`, whose e-mail-based permission excludes phone-login sellers.
 - Funnel cards render `CrmContactHeader` with `compact` (two-column fields, missing values shortened); the deal window keeps the full list, and `plainValue` only changes how saved JSON-list answers are displayed.
+
+- CRM font sizes come from the scoped scale in `src/styles/crm.css` (`.crm-premium .text-*`), never from per-component overrides, so the whole CRM shrinks or grows in one place. Card seller photos come from `team_members.photo_url` through `sellerPhotoIndex` (`crm-actions/seller-photo.ts`): owner code first, name only when the deal has no code, https only; a missing photo falls back to initials and never blocks the board.

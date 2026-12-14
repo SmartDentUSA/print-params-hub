@@ -12,20 +12,29 @@
   font-family: 'Host Grotesk', 'Poppins', system-ui, sans-serif;
   letter-spacing: -0.025em;
 }
+/* Escala de fontes do CRM: um degrau abaixo do padrão do sistema, só dentro do CRM. */
+.crm-premium .text-xs { font-size: 11px; line-height: 1.45; }
+.crm-premium .text-sm { font-size: 12.5px; line-height: 1.5; }
+.crm-premium .text-base { font-size: 14px; line-height: 1.5; }
+.crm-premium .text-lg { font-size: 15.5px; line-height: 1.4; }
+.crm-premium .text-xl { font-size: 17px; line-height: 1.35; }
+.crm-premium .text-2xl { font-size: 20px; line-height: 1.3; }
+.crm-premium .text-3xl { font-size: 24px; line-height: 1.25; }
+.crm-premium :is(input, textarea, select, button) { font-size: 12.5px; }
 .crm-workspace { border-radius: 22px; background: hsl(var(--crm-canvas) / .6); padding: 18px; }
 .crm-navigation {
   border: 1px solid hsl(var(--crm-line)); border-radius: 14px;
   background: hsl(var(--crm-surface) / .9); padding: 5px;
   box-shadow: 0 4px 18px -14px hsl(var(--crm-ink) / .2);
 }
-.crm-navigation [role=tab] { border: 0; border-radius: 10px; margin: 0; padding: 10px 14px; font-size: 12px; }
+.crm-navigation [role=tab] { border: 0; border-radius: 10px; margin: 0; padding: 8px 12px; font-size: 11.5px; }
 .crm-navigation [role=tab][aria-selected=true] { background: hsl(var(--primary) / .1); color: hsl(var(--primary)); }
 .crm-board-heading { padding: 5px 2px 8px; }
-.crm-board-heading h1 { font-size: 30px; font-weight: 600; }
+.crm-board-heading h1 { font-size: 22px; font-weight: 600; }
 .crm-filter-surface { padding: 16px; border: 1px solid hsl(var(--crm-line)); border-radius: 16px; background: hsl(var(--crm-surface) / .85); }
 .crm-column { border-radius: 18px; background: hsl(var(--crm-ink) / .025); padding: 5px; }
-.crm-column-heading { border-radius: 14px; padding: 14px; background: hsl(var(--crm-surface) / .9); border-color: hsl(var(--crm-line)); }
-.crm-column-heading h3 { font-size: 15px; }
+.crm-column-heading { border-radius: 14px; padding: 10px 12px; background: hsl(var(--crm-surface) / .9); border-color: hsl(var(--crm-line)); }
+.crm-column-heading h3 { font-size: 13px; }
 .crm-deal-card {
   border-radius: 16px; border: 1px solid hsl(var(--crm-line));
   background: linear-gradient(145deg, hsl(var(--crm-surface)), hsl(var(--crm-surface) / .92));
@@ -34,13 +43,16 @@
 }
 .crm-deal-card:hover { border-color: hsl(var(--primary) / .4); box-shadow: 0 12px 28px -18px hsl(var(--crm-ink) / .3); }
 .crm-contact-avatar { background: linear-gradient(145deg, hsl(var(--primary) / .14), hsl(var(--primary) / .04)); border: 1px solid hsl(var(--primary) / .12); color: hsl(var(--primary)); }
-.crm-contact-name { font-size: 16px; font-weight: 600; line-height: 1.25; }
-.crm-deal-card .crm-contact-name { font-size: 14px; }
+.crm-contact-name { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.crm-deal-card .crm-contact-name { font-size: 12.5px; }
+.crm-deal-card :is(dd, p, span, time) { font-size: 10.5px; }
+.crm-deal-card .crm-product-strip span, .crm-deal-card .crm-card-footer > span:first-child span { font-size: 11px; }
+.crm-seller-photo { border: 1px solid hsl(var(--primary) / .2); }
 .crm-card-fields { border-color: hsl(var(--crm-line) / .8); }
 .crm-contact-fields { border-color: hsl(var(--crm-line) / .8); }
 .crm-contact-fields > div { border-radius: 8px; padding: 2px 0; }
 .crm-contact-fields dt { background: hsl(var(--primary) / .055); border-color: hsl(var(--primary) / .12); color: hsl(var(--primary)); }
-.crm-contact-fields dd { font-size: 12px; line-height: 1.45; color: hsl(var(--crm-caption)); }
+.crm-contact-fields dd { font-size: 11px; line-height: 1.45; color: hsl(var(--crm-caption)); }
 .crm-product-strip { border: 1px solid hsl(var(--primary) / .1); border-radius: 10px; background: hsl(var(--primary) / .045); padding: 6px 9px; }
 .crm-card-footer { border-top: 1px solid hsl(var(--crm-line) / .7); padding-top: 8px; }
 .crm-legend { border-radius: 14px; border-color: hsl(var(--crm-line)); background: hsl(var(--crm-surface) / .75); }
@@ -74,3 +86,4 @@
   .crm-deal-content [role=tabpanel] > section { padding: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .crm-deal-card { transition: none; } }
+.crm-deal-card .crm-seller-photo { font-size: 9px; }

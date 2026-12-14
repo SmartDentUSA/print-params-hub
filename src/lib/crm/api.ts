@@ -35,7 +35,7 @@ export type CrmStage = {
 export type CrmPipeline = { id: string; piperun_pipeline_id: number; piperun_name: string; display_name: string };
 export type CrmNextActivity = { id: string; kind: ActivityKind; title: string; due_at: string | null };
 export type CrmCard = {
-  id: string; piperun_deal_id: string | null; value: number | null; owner_id: number | null; owner_name: string | null;
+  id: string; piperun_deal_id: string | null; value: number | null; owner_id: number | null; owner_name: string | null; owner_photo?: string | null;
   stage_id: string | null; stage_name: string | null; created_at: string | null; last_at: string | null;
   lead_id: string | null; nome: string; telefone: string | null; email: string | null; produto: string | null; empresa: string | null;
   next_activity: CrmNextActivity | null; open_activities: number;

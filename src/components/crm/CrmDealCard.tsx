@@ -2,7 +2,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { CalendarClock, Clock, MessageCircle, Package, PenLine, Phone, Plus, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ACTIVITY_LABEL, type CrmCard, type CrmStage } from "@/lib/crm/api";
-import { daysSinceCreation, formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@/lib/crm/format";
+import { daysSinceCreation, initials, formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { CrmContactHeader } from "./CrmContactHeader";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +34,11 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
       ) : null; })()}
       <div className="crm-card-footer mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-primary" title={`Vendedor: ${card.owner_name || "Não atribuído"}`}>
-          <UserRound className="h-3.5 w-3.5 shrink-0" />
+          {card.owner_photo
+            ? <img src={card.owner_photo} alt="" loading="lazy" className="crm-seller-photo h-5 w-5 shrink-0 rounded-full object-cover" />
+            : card.owner_name
+              ? <span aria-hidden="true" className="crm-seller-photo flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[9px] font-semibold">{initials(card.owner_name)}</span>
+              : <UserRound className="h-3.5 w-3.5 shrink-0" />}
           <span className="truncate">{card.owner_name || "Vendedor não atribuído"}</span>
         </span>
         {actions && (

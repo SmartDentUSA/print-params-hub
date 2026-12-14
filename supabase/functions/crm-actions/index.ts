@@ -19,6 +19,7 @@ import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock, remov
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { leadSummaryActions } from "./lead-summary.ts";
+import { sellerPhotoIndex } from "./seller-photo.ts";
 import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -380,7 +381,10 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     if (contactError) throw new HttpError("Não foi possível carregar os dados dos contatos: " + contactError.message, 500);
     for (const row of rows ?? []) contacts.set(row.id, row);
   }
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined) })) };
+  // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
+  const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
+  const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card) })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,
