@@ -1,0 +1,2 @@
+# Social Publisher
+- EventArtPicker reads date-scoped assets through useEventMarketingAssets and src/lib/social/eventArtDates; filter on the end date (start date fallback) before the query limit and use the Brasília calendar day in the query key, so expired events never inflate the picker count while saved post media remains untouched.

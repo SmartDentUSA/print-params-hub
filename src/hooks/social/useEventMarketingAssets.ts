@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { eventArtDateFilter, eventArtToday } from '@/lib/social/eventArtDates';
 
 export interface EventArtAsset {
   kind: string;
@@ -16,12 +17,13 @@ export interface EventArtGroup {
   assets: EventArtAsset[];
 }
 
-async function fetchEventArts(): Promise<EventArtGroup[]> {
+async function fetchEventArts(today: string): Promise<EventArtGroup[]> {
   const { data, error } = await supabase
     .from('smartops_events')
     .select('id, name, start_date, marketing_assets')
     .not('marketing_assets', 'is', null)
-    .order('start_date', { ascending: false })
+    .or(eventArtDateFilter(today))
+    .order('start_date', { ascending: true })
     .limit(50);
   if (error) throw error;
 
@@ -48,9 +50,10 @@ async function fetchEventArts(): Promise<EventArtGroup[]> {
 }
 
 export function useEventMarketingAssets(enabled = true) {
+  const today = eventArtToday();
   return useQuery({
-    queryKey: ['event-marketing-assets'],
-    queryFn: fetchEventArts,
+    queryKey: ['event-marketing-assets', today],
+    queryFn: () => fetchEventArts(today),
     enabled,
     staleTime: 60_000,
   });

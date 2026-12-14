@@ -53,7 +53,7 @@ export function EventArtPicker({ selectedUrls = [], onPick, onClear }: Props) {
         {isError && <p className="text-xs text-destructive">Não foi possível listar as artes de eventos.</p>}
         {!isLoading && !groups.length && (
           <p className="text-xs text-muted-foreground">
-            Nenhuma arte gerada ainda. Gere o carrossel e os stories no card do evento.
+            Nenhuma arte disponível para os próximos eventos. Gere o carrossel e os stories no card do evento.
           </p>
         )}
 
