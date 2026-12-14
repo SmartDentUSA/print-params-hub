@@ -13,7 +13,7 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
+import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { sendActionLink } from "./link-button.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
@@ -406,12 +406,20 @@ async function process(inboxId: string, wantDry: boolean) {
     const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
     let marked = schedMark.hit ? { text: parseTeamMarker(reply).text, hit: null } : parseTeamMarker(reply);
+    // Resina/insumo nunca vira demonstração: a oferta de horários vira encaminhamento ao vendedor.
+    const supply = isSupply(adaptiveProduct);
+    if (schedMark.hit?.kind === "offer" && (supply || isSupply(schedMark.hit.product))) {
+      marked = { text: marked.text, hit: { kind: "team", group: null, product: schedMark.hit.product ?? adaptiveProduct } };
+      schedMark = { text: schedMark.text, hit: null };
+    }
     // Promessa sem marca ("vou encaminhar", "vou consultar a agenda"): o sistema cumpre, uma vez só por atendimento.
     if (!schedMark.hit && !marked.hit && !alreadyForwarded(history.filter((m) => m.role === "assistant").map((m) => m.content))) {
-      const implied = impliedAction(reply, schedOn);
+      const implied = impliedAction(reply, schedOn, supply);
       const product = mentionsProduct(reply, adaptiveProduct) ? adaptiveProduct : null;
       if (implied === "offer" && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product, preference: null } };
       else if (implied === "team") marked = { text: reply, hit: { kind: "team", group: null, product } };
+      // Suporte pós-venda: uma pessoa da equipe assume aqui, sem lead nem negócio novo no Funil de vendas.
+      else if (implied === "human") marked = { text: reply, hit: { kind: "human" } };
       if (implied) console.log("[crm-agent-reply] promessa sem marca →", implied);
     }
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);

@@ -131,7 +131,8 @@ export function segmentReply(text: string, limit: number, min: number): string[]
   const clean = String(text ?? "").trim();
   if (!clean) return [];
   const max = Math.max(50, Math.floor(limit) || 350);
-  const pieces = clean.split(/\n{2,}/).flatMap((p) => p.match(/[^.!?…\n]+[.!?…]*\s*|\n+/g) ?? [p]).map((s) => s.trim()).filter(Boolean)
+  // Só corta em pontuação seguida de espaço: links ("loja.smartdent.com.br") e números ("0.05", "1.290,00") ficam inteiros.
+  const pieces = clean.split(/\n{2,}/).flatMap((p) => p.split(/(?<=[.!?…])\s+|\n+/)).map((s) => s.trim()).filter(Boolean)
     .flatMap((s) => {
       if (s.length <= max) return [s];
       const out: string[] = []; let cur = "";

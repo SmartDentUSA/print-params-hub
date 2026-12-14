@@ -18,6 +18,9 @@ Deno.test("resposta longa é dividida no limite sem cortar frases", () => {
   assertEquals(segs, ["Primeira frase curta.", "Segunda frase um pouco maior aqui.", "Terceira frase final."]);
   for (const s of segmentReply("palavra ".repeat(200), 350, 20)) assertEquals(s.length <= 350, true);
   assertEquals(segmentReply("Tudo cabe numa mensagem só.", 350, 20), ["Tudo cabe numa mensagem só."]);
+  // Links e números com ponto não são cortados nem ganham espaço.
+  assertEquals(segmentReply("Compre aqui: https://loja.smartdent.com.br/resina-vitality. Camada de 0.05 mm, R$ 1.290,00.", 450, 20),
+    ["Compre aqui: https://loja.smartdent.com.br/resina-vitality. Camada de 0.05 mm, R$ 1.290,00."]);
 });
 
 Deno.test("pedaço menor que o mínimo junta-se ao anterior", () => {
