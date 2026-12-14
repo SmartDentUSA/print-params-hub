@@ -12,6 +12,7 @@ export type LinkSectionKey =
   | "forms"
   | "landing"
   | "simulator"
+  | "sdr"
   | "groups"
   | "chat"
   | "courses";
@@ -22,6 +23,7 @@ export const ALL_LINK_SECTIONS: LinkSectionKey[] = [
   "forms",
   "landing",
   "simulator",
+  "sdr",
   "groups",
   "chat",
   "courses",
@@ -52,7 +54,7 @@ export function sectionsToFetch(sections: LinkSectionKey[]): SectionsToFetch {
   const has = (s: LinkSectionKey) => sections.includes(s);
   return {
     disparo: has("disparopro") || has("manual"),
-    shortLinks: has("forms") || has("landing") || has("simulator"),
+    shortLinks: has("forms") || has("landing") || has("simulator") || has("sdr"),
     chat: has("chat"),
     courses: has("courses"),
     groups: has("groups"),
@@ -60,4 +62,4 @@ export function sectionsToFetch(sections: LinkSectionKey[]): SectionsToFetch {
 }
 
 /** Lists offered for the WhatsApp official template buttons (everything except WhatsApp group invites). */
-export const BUTTON_LINK_SECTIONS: LinkSectionKey[] = ["landing", "simulator", "forms", "chat", "courses", "manual", "disparopro"];
+export const BUTTON_LINK_SECTIONS: LinkSectionKey[] = ["landing", "simulator", "sdr", "forms", "chat", "courses", "manual", "disparopro"];

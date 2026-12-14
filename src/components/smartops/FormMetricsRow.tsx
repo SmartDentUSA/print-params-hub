@@ -35,6 +35,7 @@ interface Props {
   shortLinkForm?: ShortLinkInfo | null;
   shortLinkLanding?: ShortLinkInfo | null;
   shortLinkWhatsapp?: ShortLinkInfo | null;
+  shortLinkSdr?: ShortLinkInfo | null;
   generatingTarget?: ShortLinkTarget | null;
   onGenerateShortLink?: (target: ShortLinkTarget) => void;
   onToggleBio?: (target: "form" | "landing_page") => void;
@@ -92,7 +93,7 @@ function ShortChip({
   qrTitle: string;
   qrSuffix: string;
 }) {
-  const qr = <QrCodeButton url={info ? `https://s.smartdent.com.br/${info.short_code}` : qrUrl} title={qrTitle} fileSuffix={qrSuffix} />;
+  const qr = (info || qrUrl) ? <QrCodeButton url={info ? `https://s.smartdent.com.br/${info.short_code}` : qrUrl} title={qrTitle} fileSuffix={qrSuffix} /> : null;
   if (info) {
     const url = `https://s.smartdent.com.br/${info.short_code}`;
     const copy = () =>
@@ -150,6 +151,7 @@ export function FormMetricsRow({
   shortLinkForm,
   shortLinkLanding,
   shortLinkWhatsapp,
+  shortLinkSdr,
   generatingTarget,
   onGenerateShortLink,
   onToggleBio,
@@ -234,6 +236,17 @@ export function FormMetricsRow({
               </div>
             );
           })()}
+          {["sdr_captacao", "captacao"].includes(form.form_purpose) && (
+            <ShortChip
+              label="SDR oficial"
+              info={shortLinkSdr}
+              busy={generatingTarget === "sdr"}
+              onGenerate={() => onGenerateShortLink?.("sdr")}
+              qrUrl={shortLinkSdr ? `https://s.smartdent.com.br/${shortLinkSdr.short_code}` : ""}
+              qrTitle={`${form.name} — SDR WhatsApp oficial`}
+              qrSuffix="sdr-oficial"
+            />
+          )}
           {isCommercial && (
             <button
               type="button"
@@ -255,7 +268,7 @@ export function FormMetricsRow({
                   Cada produto do catálogo abre o simulador deste formulário com o produto já escolhido. Todos contam como a mesma origem de conversão ({form.name}).
                 </DialogDescription>
               </DialogHeader>
-              <ProductSimulatorsPanel forms={[{ id: form.id, name: form.name }]} />
+              <ProductSimulatorsPanel officialSdr forms={[{ id: form.id, name: form.name }]} />
             </DialogContent>
           </Dialog>
         )}

@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { pagePath, whatsappSimulatorPath } from "./paths.ts";
 import { normalizeClickOrigin } from "../_shared/click-origin.ts";
+import { resolveOfficialSdr } from "./sdr.ts";
 
 const FALLBACK_HOME = "https://www.smartdent.com.br/";
 const APP_BASE = "https://www.smartdent.com.br";
@@ -62,8 +63,13 @@ Deno.serve(async (req) => {
 
     // Simulador de WhatsApp: abre a conversa da LIA pelo ID do formulário (resolvido pelo slug).
     const isWhatsapp = link.default_target === "whatsapp";
+    const isSdr = link.default_target === "sdr";
+    const sdrUrl = isSdr ? await resolveOfficialSdr(supabase, link.form_slug, origin, url.searchParams.get("sim")) : null;
+    if (isSdr && !sdrUrl) return Response.redirect(FALLBACK_HOME, 302);
     let path: string;
-    if (isWhatsapp) {
+    if (isSdr) {
+      path = "";
+    } else if (isWhatsapp) {
       const { data: form } = await supabase
         .from("smartops_forms")
         .select("id")
@@ -97,7 +103,7 @@ Deno.serve(async (req) => {
         const sessionId = (await sha256Hex(sessionSeed)).slice(0, 32);
 
         // O simulador registra a própria visita (com o ID do formulário); aqui só o clique.
-        if (isWhatsapp) return;
+        if (isWhatsapp || isSdr) return;
         await supabase.from("lead_page_views").insert({
           session_id: sessionId,
           page_path: path.split("?")[0],
@@ -125,7 +131,7 @@ Deno.serve(async (req) => {
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `${APP_BASE}${path}`,
+        Location: sdrUrl || `${APP_BASE}${path}`,
         "Cache-Control": "no-store",
       },
     });

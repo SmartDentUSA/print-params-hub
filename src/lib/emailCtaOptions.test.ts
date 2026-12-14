@@ -7,6 +7,16 @@ const forms = [
   { slug: "chatsite", name: "CHATSITE" },
 ];
 
+test("oferece SDR oficial separado do simulador com link curto do mesmo formulário", () => {
+  const opts = buildSimulatorCtaOptions([
+    { short_code: "sdr234", form_slug: "black26", default_target: "sdr" },
+    { short_code: "9k8sn6", form_slug: "black26", default_target: "whatsapp" },
+  ], forms);
+  assert.equal(opts.length, 2);
+  assert.equal(opts.find(o => o.id === "sdr234")?.label, "SDR WhatsApp oficial: BLACK26 Engajamento");
+  assert.equal(opts.find(o => o.id === "sdr234")?.url, "https://s.smartdent.com.br/sdr234");
+});
+
 test("oferece só links do simulador de WhatsApp com a URL encurtada oficial", () => {
   const opts = buildSimulatorCtaOptions([
     { short_code: "9k8sn6", form_slug: "black26", default_target: "whatsapp" },

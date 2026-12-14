@@ -63,7 +63,7 @@ interface FormShortLink {
   name: string;
   slug: string;
   short_code: string;
-  default_target: "form" | "landing_page" | "whatsapp";
+  default_target: "form" | "landing_page" | "whatsapp" | "sdr";
   url: string;
   click_count: number;
 }
@@ -322,13 +322,14 @@ export function CampaignLinkPicker({ channel, onInsert, sections }: Props) {
   const formSectionLinks = formLinks.filter((l) => l.default_target === "form");
   const landingSectionLinks = formLinks.filter((l) => l.default_target === "landing_page");
   const simulatorSectionLinks = simulatorOnly(formLinks);
+  const sdrSectionLinks = formLinks.filter((l) => l.default_target === "sdr");
 
   const visibleLinkCount =
     (has("disparopro") ? disparoLinks.length : 0) +
     (has("manual") ? manualLinks.length : 0) +
     (has("forms") ? formSectionLinks.length : 0) +
     (has("landing") ? landingSectionLinks.length : 0) +
-    (has("simulator") ? simulatorSectionLinks.length : 0) +
+    (has("simulator") ? simulatorSectionLinks.length : 0) + (has("sdr") ? sdrSectionLinks.length : 0) +
     (has("groups") ? groupLinks.length : 0) +
     (has("chat") ? chatLinks.length : 0) +
     (has("courses") ? courseLinks.length : 0);
@@ -377,6 +378,7 @@ export function CampaignLinkPicker({ channel, onInsert, sections }: Props) {
                 <div className="mt-2">
                   <ProductSimulatorsPanel
                     forms={commercialForms}
+                    officialSdr={has("sdr")}
                     origin={originForCampaignChannel(channel)}
                     listClassName="max-h-[260px] overflow-y-auto rounded-md border"
                     onInsert={(url) => {
@@ -440,6 +442,14 @@ export function CampaignLinkPicker({ channel, onInsert, sections }: Props) {
                     label="Simulador WhatsApp"
                     icon={<MessageCircle className="w-3 h-3" />}
                     links={simulatorSectionLinks}
+                    onInsert={handleInsertFormLink}
+                  />
+                )}
+                {has("sdr") && sdrSectionLinks.length > 0 && (
+                  <ShortLinkSection
+                    label="SDR WhatsApp oficial"
+                    icon={<MessageCircle className="w-3 h-3" />}
+                    links={sdrSectionLinks}
                     onInsert={handleInsertFormLink}
                   />
                 )}

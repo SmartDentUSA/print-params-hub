@@ -206,7 +206,7 @@ export function SmartOpsFormBuilder() {
   const [periodDays, setPeriodDays] = useState<number>(0);
   const [metricsByForm, setMetricsByForm] = useState<Record<string, FormMetrics>>({});
   const [shortLinksBySlug, setShortLinksBySlug] = useState<
-    Record<string, { form?: ShortLinkInfo; landing_page?: ShortLinkInfo; whatsapp?: ShortLinkInfo }>
+    Record<string, { form?: ShortLinkInfo; landing_page?: ShortLinkInfo; whatsapp?: ShortLinkInfo; sdr?: ShortLinkInfo }>
   >({});
   const [landingBySlug, setLandingBySlug] = useState<Record<string, boolean>>({});
   const [generatingShort, setGeneratingShort] = useState<Record<string, ShortLinkTarget | null>>({});
@@ -351,7 +351,7 @@ export function SmartOpsFormBuilder() {
       .from("smartops_short_links")
       .select("short_code, form_slug, default_target, click_count")
       .in("form_slug", slugs);
-    const map: Record<string, { form?: ShortLinkInfo; landing_page?: ShortLinkInfo; whatsapp?: ShortLinkInfo }> = {};
+    const map: Record<string, { form?: ShortLinkInfo; landing_page?: ShortLinkInfo; whatsapp?: ShortLinkInfo; sdr?: ShortLinkInfo }> = {};
     (data || []).forEach((row: any) => {
       const bucket = (map[row.form_slug] = map[row.form_slug] || {});
       const info: ShortLinkInfo = {
@@ -360,6 +360,7 @@ export function SmartOpsFormBuilder() {
       };
       if (row.default_target === "landing_page") bucket.landing_page = info;
       else if (row.default_target === "whatsapp") bucket.whatsapp = info;
+      else if (row.default_target === "sdr") bucket.sdr = info;
       else bucket.form = info;
     });
     setShortLinksBySlug(map);
@@ -402,6 +403,7 @@ export function SmartOpsFormBuilder() {
         const info: ShortLinkInfo = { short_code: code, click_count: 0 };
         if (target === "landing_page") bucket.landing_page = info;
         else if (target === "whatsapp") bucket.whatsapp = info;
+        else if (target === "sdr") bucket.sdr = info;
         else bucket.form = info;
         return { ...prev, [slug]: bucket };
       });
@@ -1756,6 +1758,7 @@ export function SmartOpsFormBuilder() {
                       shortLinkForm={shortLinksBySlug[form.slug]?.form || null}
                       shortLinkLanding={shortLinksBySlug[form.slug]?.landing_page || null}
                       shortLinkWhatsapp={shortLinksBySlug[form.slug]?.whatsapp || null}
+                      shortLinkSdr={shortLinksBySlug[form.slug]?.sdr || null}
                       generatingTarget={generatingShort[form.slug] || null}
                       onGenerateShortLink={(target) => handleGenerateShortLink(form.slug, target)}
                       onToggleBio={(target) => toggleBio(form, target)}

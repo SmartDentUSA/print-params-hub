@@ -31,6 +31,15 @@ export function productSimulatorUrl(opts: { formId: string; productId: string; b
   return url.toString();
 }
 
+/** Official SDR short link for a catalog product; the final compact link is created by the existing shortener. */
+export function productOfficialSdrUrl(code: string, productId: string, origin?: ClickOrigin | null): string {
+  if (!/^[a-z0-9]{6}$/.test(code) || !UUID.test(productId)) throw new Error("Link SDR inválido");
+  const url = new URL(`https://s.smartdent.com.br/${code}`);
+  url.searchParams.set("sim", productSimulatorId(productId));
+  if (origin) url.searchParams.set("o", origin);
+  return url.toString();
+}
+
 export interface ProductSimulatorGroup {
   category: string;
   items: { id: string; name: string }[];

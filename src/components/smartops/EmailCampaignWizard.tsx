@@ -143,7 +143,7 @@ export function EmailCampaignWizard({ campaignName, eventId, description, filter
       const { data: rows } = await sb
         .from("smartops_short_links")
         .select("short_code, form_slug, default_target")
-        .in("default_target", ["whatsapp", "landing_page"]);
+        .in("default_target", ["whatsapp", "landing_page", "sdr"]);
       const slugs = [...new Set(((rows || []) as any[]).map(r => r.form_slug).filter(Boolean))];
       const { data: forms } = slugs.length
         ? await sb.from("smartops_forms").select("id, slug, name").in("slug", slugs)

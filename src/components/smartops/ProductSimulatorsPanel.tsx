@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Copy, Loader2, MessageCircle, Search } from "lucide-react";
 import { PRODUCT_CATALOG_ENTITY_TYPES } from "@/lib/catalogEntityTypes";
 import type { CatalogRow } from "@/lib/catalogProductOptions";
-import { groupProductSimulators, productSimulatorUrl } from "@/lib/productSimulators";
+import { groupProductSimulators, productSimulatorUrl, productOfficialSdrUrl } from "@/lib/productSimulators";
 import { CLICK_ORIGINS, CLICK_ORIGIN_LABEL, type ClickOrigin } from "@/lib/clickOrigin";
 import { shortenUrl } from "@/utils/shortLink";
 
@@ -38,10 +38,11 @@ interface Props {
   /** Inserir o link curto em vez de copiar. */
   onInsert?: (url: string) => void;
   listClassName?: string;
+  officialSdr?: boolean;
 }
 
 /** Lista de todos os produtos do catálogo, cada um com o próprio simulador de WhatsApp do formulário. */
-export function ProductSimulatorsPanel({ forms, origin: fixedOrigin, onInsert, listClassName }: Props) {
+export function ProductSimulatorsPanel({ forms, origin: fixedOrigin, onInsert, listClassName, officialSdr = false }: Props) {
   const [rows, setRows] = useState<CatalogRow[] | null>(null);
   const [formId, setFormId] = useState(forms[0]?.id ?? "");
   const [search, setSearch] = useState("");
@@ -71,6 +72,25 @@ export function ProductSimulatorsPanel({ forms, origin: fixedOrigin, onInsert, l
     } finally {
       setBusy(null);
     }
+  };
+
+  const pickSdr = async (productId: string) => {
+    if (!formId) return;
+    setBusy(`sdr:${productId}`);
+    try {
+      const { data: form, error: formError } = await (supabase as any).from("smartops_forms").select("slug").eq("id", formId).single();
+      if (formError) throw formError;
+      const { data: link, error: linkError } = await (supabase as any).from("smartops_short_links").select("short_code").eq("form_slug", form.slug).eq("default_target", "sdr").limit(1).single();
+      if (linkError) throw linkError;
+      const full = productOfficialSdrUrl(link.short_code, productId, effectiveOrigin);
+      const short = await shortenUrl(full);
+      if (short === full) throw new Error("Não foi possível encurtar o link SDR");
+      if (onInsert) { onInsert(short); return; }
+      await navigator.clipboard.writeText(short);
+      toast.success("Link curto do SDR oficial copiado");
+    } catch {
+      toast.error("Não foi possível gerar o link curto do SDR oficial");
+    } finally { setBusy(null); }
   };
 
   if (!forms.length) return <p className="text-xs text-muted-foreground">Nenhuma campanha comercial ativa.</p>;
@@ -118,6 +138,12 @@ export function ProductSimulatorsPanel({ forms, origin: fixedOrigin, onInsert, l
               <div key={p.id} className="flex items-center gap-2 border-t border-border px-2 py-1.5 text-xs">
                 <MessageCircle className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
+                {officialSdr && (
+                  <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-[10px]" disabled={busy !== null} onClick={() => pickSdr(p.id)}>
+                    {busy === `sdr:${p.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Copy className="h-3 w-3" />}
+                    SDR oficial
+                  </Button>
+                )}
                 <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-[10px]" disabled={busy === p.id} onClick={() => pick(p.id)}>
                   {busy === p.id ? <Loader2 className="h-3 w-3 animate-spin" /> : onInsert ? null : <Copy className="h-3 w-3" />}
                   {onInsert ? "Inserir" : "Copiar link"}

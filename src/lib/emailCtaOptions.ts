@@ -21,14 +21,14 @@ export function buildSimulatorCtaOptions(rows: ShortRow[], forms: FormRow[]): Si
   const seen = new Set<string>();
   const out: SimulatorCtaOption[] = [];
   for (const r of rows) {
-    if (r.default_target !== "whatsapp" || !r.short_code || !r.form_slug) continue;
+    if (!["whatsapp", "sdr"].includes(r.default_target || "") || !r.short_code || !r.form_slug) continue;
     const name = nameBySlug.get(r.form_slug);
     if (!name || seen.has(r.short_code)) continue;
     seen.add(r.short_code);
     out.push({
       id: r.short_code,
       tipo: "whatsapp",
-      label: `Simulador WhatsApp: ${name}`,
+      label: `${r.default_target === "sdr" ? "SDR WhatsApp oficial" : "Simulador WhatsApp"}: ${name}`,
       url: `${OFFICIAL_SHORT_BASE}/${r.short_code}`,
     });
   }

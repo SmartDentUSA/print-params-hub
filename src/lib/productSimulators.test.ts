@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupProductSimulators, productIdFromSimulator, productSimulatorId, productSimulatorUrl } from "./productSimulators";
+import { groupProductSimulators, productIdFromSimulator, productSimulatorId, productSimulatorUrl, productOfficialSdrUrl } from "./productSimulators";
 
 const ELEGOO = "e3e1e4cd-0000-4000-8000-000000000001";
 const FORM = "e0467abe-8628-4f12-894f-90e1439cf682";
@@ -47,4 +47,12 @@ test("catálogo da Base de Conhecimento: produto sem formulário próprio abre o
   const { kbCatalogWhatsAppTarget } = await import("./productSimulators");
   assert.deepEqual(kbCatalogWhatsAppTarget(ELEGOO, null), { formId: "b9d5740b-30cd-4a07-8bcb-92d7bc4a68f4", productId: ELEGOO, simulator: `p-${ELEGOO}` });
   assert.deepEqual(kbCatalogWhatsAppTarget(ELEGOO, "f0000000-0000-4000-8000-000000000001"), { formId: "f0000000-0000-4000-8000-000000000001" });
+});
+
+ test("SDR por produto preserva o formulário e canal sem substituir o simulador", () => {
+  const u = new URL(productOfficialSdrUrl("abc234", ELEGOO, "email"));
+  assert.equal(u.origin + u.pathname, "https://s.smartdent.com.br/abc234");
+  assert.equal(u.searchParams.get("sim"), `p-${ELEGOO}`);
+  assert.equal(u.searchParams.get("o"), "email");
+  assert.throws(() => productOfficialSdrUrl("https://outro.site", ELEGOO));
 });
