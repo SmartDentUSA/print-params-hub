@@ -41,6 +41,9 @@ export type CrmCard = {
   next_activity: CrmNextActivity | null; open_activities: number;
   origem_lead?: string | null; area_atuacao?: string | null; especialidade?: string | null;
   tem_scanner?: string | boolean | null; tem_impressora?: string | boolean | null;
+  scanner_marca?: string | null; equip_scanner?: string | null;
+  impressora_modelo?: string | null; equip_impressora?: string | null;
+  lead_status?: string | null; omie_ultima_compra?: string | null; ltv_total?: number | null;
 };
 export type CrmBoardResponse = {
   me: { name: string; is_admin: boolean; team_member_id: string | null };

@@ -15,7 +15,8 @@ import {
   ACTIVITY_LABEL, CRM_FILES_BUCKET, crmCall, PROPOSAL_STATUS_LABEL, type CrmActivity, type CrmDealDetail, type CrmMedia, type CrmEvent, type CrmFile, type CrmNote, type ProposalStatus,
 } from "@/lib/crm/api";
 import { CrmMediaPlayer } from "./CrmMediaPlayer";
-import { formatBRL, formatDate, formatDateTime, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
+import { formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@/lib/crm/format";
+import { CrmContactHeader } from "./CrmContactHeader";
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
 import { CrmFilesTab } from "./CrmFilesTab";
@@ -222,8 +223,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
               {/* Lateral */}
               <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-r bg-gradient-to-b from-primary/10 via-background to-background p-5">
                 <div className="flex flex-col items-center text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-xl font-semibold text-primary">{initials(nome)}</div>
-                  <h2 className="mt-3 text-lg font-semibold leading-tight">{nome}</h2>
+                  <CrmContactHeader contact={{ ...d.lead, nome, email, telefone: d.lead?.telefone_normalized || d.lead?.telefone_raw || d.person?.telefone_normalized, origem_lead: d.deal.origin_name || d.deal.piperun_origin_name || d.lead?.origem_primeiro_contato || d.lead?.origem_campanha || d.lead?.form_name || d.lead?.source }} />
                   <div className="mt-2 flex items-center gap-2">
                     {isOpen ? (
                       <Select value={d.deal.crm_stage_id ?? undefined} onValueChange={(v) => move.mutate(v)} disabled={move.isPending}>
