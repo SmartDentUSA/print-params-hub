@@ -28,15 +28,35 @@ Nome da campanha: **BEYOND DIGITAL.** — Real People. Real Stories. Real Impact
 - Envio público de fotos e vídeos mexe com dados pessoais e imagem: precisa de autorização registrada e de limites de envio antes de abrir ao público.
 - Itens marcados "a confirmar" precisam de uma segunda leitura antes de virar tarefa.
 
-## Ordem sugerida de construção (após sua aprovação de cada etapa)
+## Distinção de arquitetura (terceiro arquivo)
 
-1. Definir o slug do evento e ligar os 3 formulários a links/QR por canal.
-2. Formulário e página de participação BEYOND DIGITAL, com autorização de imagem e envio para pasta individual no Drive.
-3. Curadoria (recebido, aprovado, editado, publicado).
-4. Convites e programação dos palestrantes, com pilares; teste de regressão da TV.
-5. Landing única do evento.
-6. Painel do evento com custo, CPL, CAC e receita originada/influenciada.
-7. Galeria, testeira LED, agenda pessoal, PDF e IA.
+BEYOND DIGITAL é um movimento permanente; o CIOSP 2027 é só o lançamento. A comunidade precisa de cadastro próprio, independente do evento, com histórico de participações em vários eventos. Hoje não existe nada disso: nem cadastro da comunidade, nem autorização de imagem, nem controle de camisetas (tamanho, modelo, status, retirada, estoque).
+
+## Ordem de construção (a do seu arquivo, após aprovação de cada etapa)
+
+P0
+1. Slug e endereço público do evento.
+2. Criação padronizada de eventos, repetível sem duplicar e com formulários conforme o tipo.
+3. Rastreabilidade de formulários, links e QR Codes por canal.
+4. Cadastro da comunidade BEYOND DIGITAL (inclui camisetas).
+5. Formulário público de participação, reutilizando perguntas existentes.
+6. Identificação segura de clientes existentes, sem duplicar nem sobrescrever origem.
+7. Autorização de imagem (com revogação) e envio para pasta individual no Drive.
+8. Landing inicial para divulgação.
+
+P1
+9. Curadoria de fotos e vídeos. 10. Agendamento dos palestrantes. 11. Seis pilares. 12. Landing completa. 13. Galeria. 14. Testeira LED. 15. Painel operacional e comercial.
+
+P2
+16. Agenda pessoal e PDF. 17. IA e comparativos.
+
+Protegido em todas as etapas: página da TV. Divulgação pública só depois de homologar formulário, identificação e envio seguro.
+
+## Decisões que preciso de você antes da etapa 4
+
+- Regra de elegibilidade da camiseta e modelos/tamanhos disponíveis.
+- Texto da autorização de imagem.
+- Tamanho da camiseta é uma pergunta nova de formulário: a regra atual proíbe criar campos novos, então preciso da sua autorização expressa para essa exceção.
 
 ## Detalhes técnicos
 
