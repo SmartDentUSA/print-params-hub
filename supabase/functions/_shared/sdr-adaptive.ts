@@ -327,9 +327,15 @@ const PAGE_SKIP = new Set(["theme", "nav", "legal", "price", "conditions", "regi
 export function pageLines(content: any): string[] {
   const out: string[] = [];
   const clean = (v: unknown) => String(v ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  // Texto longo (ex.: transcrição do áudio do produto) vira trechos de até ~400 caracteres, cortados no fim da frase.
+  const chunks = (t: string) => t.split(/(?<=[.!?…])\s+/).reduce((acc: string[], f) => {
+    const last = acc[acc.length - 1];
+    if (last !== undefined && (last + " " + f).length <= 400) acc[acc.length - 1] = last + " " + f; else acc.push(f.length > 400 ? f.slice(0, 399) + "…" : f);
+    return acc;
+  }, []);
   // deno-lint-ignore no-explicit-any
   const walk = (v: any) => {
-    if (typeof v === "string") { const t = clean(v); if (t.length >= 25 && !/^https?:\/\//.test(t)) out.push(t.length > 400 ? t.slice(0, 399) + "…" : t); return; }
+    if (typeof v === "string") { const t = clean(v); if (t.length >= 25 && !/^https?:\/\//.test(t)) out.push(...chunks(t)); return; }
     if (Array.isArray(v)) return v.forEach(walk);
     if (!v || typeof v !== "object") return;
     if (v.q && v.a) { out.push(`${clean(v.q)} — ${clean(v.a)}`.slice(0, 500)); return; }

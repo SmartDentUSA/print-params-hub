@@ -11,7 +11,8 @@ const ACCEPT = ["audio/mpeg", "audio/mp3"];
 
 interface Props {
   value: string;
-  onChange: (url: string) => void;
+  /** transcript: texto do áudio (lido pelo Agente SDR); vazio se a transcrição falhar. */
+  onChange: (url: string, transcript?: string) => void;
 }
 
 export default function HeroAudioUpload({ value, onChange }: Props) {
@@ -36,8 +37,12 @@ export default function HeroAudioUpload({ value, onChange }: Props) {
         .upload(path, file, { cacheControl: "31536000", upsert: false, contentType: "audio/mpeg" });
       if (error) throw error;
       const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-      onChange(data.publicUrl);
-      toast.success("Áudio enviado");
+      // Transcreve antes de salvar no estado, para o texto ir junto com o áudio (o Agente SDR lê o texto).
+      const { data: tr, error: trErr } = await supabase.functions.invoke("lp-audio-transcribe", { body: { url: data.publicUrl } });
+      const transcript = typeof tr?.transcript === "string" ? tr.transcript : "";
+      onChange(data.publicUrl, transcript || undefined);
+      if (trErr || !transcript) toast.warning("Áudio enviado, mas a transcrição falhou. O agente não vai conseguir usar o conteúdo dele.");
+      else toast.success("Áudio enviado e transcrito");
     } catch (err: any) {
       toast.error(err?.message || "Falha no upload");
     } finally {
@@ -85,7 +90,7 @@ export default function HeroAudioUpload({ value, onChange }: Props) {
           <audio src={value} controls className="w-full h-8" />
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Arquivo .mp3 até 30 MB. Aparece como player animado no card do hero.</p>
+      <p className="text-[11px] text-muted-foreground">Arquivo .mp3 até 30 MB. Aparece como player animado no card do hero. O áudio é transcrito e o texto é usado pelo Agente SDR.</p>
     </div>
   );
 }
