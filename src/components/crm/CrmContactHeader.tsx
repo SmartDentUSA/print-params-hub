@@ -35,13 +35,16 @@ export function CrmContactHeader({ contact }: { contact: HeaderContact }) {
           <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground"><Phone className="h-3 w-3 shrink-0" aria-hidden="true" />{contact.telefone || "Telefone não informado"}</p>
         </div>
       </div>
-      <div className="mt-2.5 flex flex-wrap gap-1">
+      <dl className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
         {tags.map(({ label, Icon, value, tone }) => (
-          <span key={label} title={`${label}: ${value}`} className={`inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] leading-3 ${tone}`}>
-            <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="sr-only">{label}: </span><span className="min-w-0 break-words">{value}</span>
-          </span>
+          <div key={label} title={`${label}: ${value}`} className="grid grid-cols-[24px_minmax(0,1fr)] items-start gap-2">
+            <dt className={`flex h-6 w-6 items-center justify-center rounded-md border ${tone}`}>
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">{label}</span>
+            </dt>
+            <dd className="min-w-0 break-words py-1 text-[11px] leading-4 text-foreground">{value}</dd>
+          </div>
         ))}
-      </div>
+      </dl>
     </section>
   );
 }
