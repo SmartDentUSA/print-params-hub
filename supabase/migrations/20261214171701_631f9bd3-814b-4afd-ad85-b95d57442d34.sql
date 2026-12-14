@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS public.smartops_course_enrollments_lead_id_idx;
+DROP INDEX IF EXISTS public.smartops_nps_responses_lead_id_idx;

@@ -19,7 +19,7 @@ import { CrmDealCard, CrmDealCardView, type CardActions } from "./CrmDealCard";
 import { CrmDealDialog } from "./CrmDealDialog";
 import { ActivityDialog, NoteDialog, type DealRef } from "./CrmQuickDialogs";
 import { CrmStageSettings } from "./CrmStageSettings";
-import { CrmBoardFilters, type ContactFilters } from "./CrmBoardFilters";
+import { CrmBoardFilters, EMPTY_FILTERS, type ContactFilters } from "./CrmBoardFilters";
 import { CrmClientLegend } from "./CrmClientLegend";
 
 const PAGE = 40;
@@ -61,7 +61,7 @@ export function CrmBoard() {
   const sort = params.get("crm_sort") ?? "recent";
   const period = params.get("crm_period") ?? "all";
   const status = params.get("crm_status") ?? "open";
-  const filters = { origin: params.get("crm_origin") ?? "", product: params.get("crm_product") ?? "", area: params.get("crm_area") ?? "", specialty: params.get("crm_specialty") ?? "" };
+  const filters = Object.fromEntries(Object.keys(EMPTY_FILTERS).map((key) => [key, params.get(`crm_${key}`) ?? ""])) as ContactFilters;
   const applyFilters = (next: ContactFilters) => setParams((prev) => {
     const p = new URLSearchParams(prev);
     for (const [key, value] of Object.entries(next)) { if (value.trim()) p.set(`crm_${key}`, value.trim()); else p.delete(`crm_${key}`); }
@@ -69,12 +69,13 @@ export function CrmBoard() {
   }, { replace: true });
   const owner = params.get("crm_owner");
   const pipelineId = Number(params.get("crm_pipeline") ?? 18784);
+  const isCs = pipelineId === 83896; // CS Onboarding: filtros e sinais de treinamento/NPS
   const openDealId = params.get("crm_deal");
 
   const [searchInput, setSearchInput] = useState(search);
   useEffect(() => { setSearchInput(search); }, [search]);
   const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner, pipelineId, status, filters.origin, filters.product, filters.area, filters.specialty]);
+  useEffect(() => { setLimit(PAGE); }, [search, sort, period, owner, pipelineId, status, ...Object.values(filters)]);
 
   const [dragging, setDragging] = useState<CrmCard | null>(null);
   const [conversation, setConversation] = useState<DealRef | null>(null);
@@ -82,12 +83,13 @@ export function CrmBoard() {
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit, status, filters.origin, filters.product, filters.area, filters.specialty];
+  const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit, status, ...Object.values(filters)];
   const q = useQuery({
     queryKey, placeholderData: keepPreviousData, refetchInterval: 120_000,
     queryFn: () => crmCall<CrmBoardResponse>("board", {
       pipeline_id: pipelineId, owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
       status, origin: filters.origin || null, product: filters.product || null, area: filters.area || null, specialty: filters.specialty || null,
+      ...(isCs ? { scanner: filters.scanner || null, printer: filters.printer || null, training: filters.training || null, nps: filters.nps || null } : {}),
     }),
   });
   const data = q.data;
@@ -198,6 +200,7 @@ export function CrmBoard() {
             const next = new URLSearchParams(prev);
             next.set("crm_pipeline", v);
             next.delete("crm_deal");
+            for (const key of ["scanner", "printer", "training", "nps"]) next.delete(`crm_${key}`);
             return next;
           }, { replace: true });
           setConversation(null);
@@ -236,7 +239,7 @@ export function CrmBoard() {
         </p>
       </div>
 
-      <CrmBoardFilters filters={filters} onApply={applyFilters} />
+      <CrmBoardFilters filters={filters} onApply={applyFilters} cs={isCs} />
       <CrmClientLegend />
 
       {unknown && unknown.count > 0 && (

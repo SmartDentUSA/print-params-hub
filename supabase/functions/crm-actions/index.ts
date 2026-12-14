@@ -20,6 +20,7 @@ import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { leadSummaryActions } from "./lead-summary.ts";
 import { sellerPhotoIndex } from "./seller-photo.ts";
+import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
 import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -189,6 +190,8 @@ const BoardIn = z.object({
   status: z.enum(["open", "won", "lost", "deleted"]).default("open"),
   origin: z.string().trim().max(120).nullable().optional(), product: z.string().trim().max(120).nullable().optional(),
   area: z.string().trim().max(120).nullable().optional(), specialty: z.string().trim().max(120).nullable().optional(),
+  scanner: z.enum(["yes", "no"]).nullable().optional(), printer: z.enum(["yes", "no"]).nullable().optional(),
+  training: z.enum(CS_TRAINING_FILTERS).nullable().optional(), nps: z.enum(["answered", "pending"]).nullable().optional(),
 });
 const DealIn = z.object({ deal_id: uuid });
 const MoveIn = z.object({ deal_id: uuid, stage_id: uuid });
@@ -362,11 +365,14 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   if (pipelinesError) throw new HttpError("Não foi possível carregar a lista de funis.", 500);
 
   const { all, ownerId, ownerName, ownerKey, sellers } = await ownerScope(ctx, input.owner);
+  const isCs = pipelineId === CS_PIPELINE;
   const from = input.period_days ? new Date(Date.now() - input.period_days * 86400_000).toISOString() : null;
   const { data: board, error } = await sb.rpc("fn_crm_board_filtered", {
     p_pipeline: pipelineId, p_all: all, p_owner_id: ownerId, p_owner_name: ownerName,
     p_search: input.search?.trim() || null, p_limit: input.limit ?? 40, p_sort: input.sort ?? "recent", p_from: from,
     p_status: input.status, p_origin: input.origin || null, p_product: input.product || null, p_area: input.area || null, p_specialty: input.specialty || null,
+    // Filtros de CS só valem no funil CS Onboarding; em outro funil são ignorados.
+    p_scanner: isCs ? input.scanner ?? null : null, p_printer: isCs ? input.printer ?? null : null, p_training: isCs ? input.training ?? null : null, p_nps: isCs ? input.nps ?? null : null,
   });
   if (error) throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
   // Read only the canonical contacts already returned by the authorized board,
@@ -381,10 +387,25 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     if (contactError) throw new HttpError("Não foi possível carregar os dados dos contatos: " + contactError.message, 500);
     for (const row of rows ?? []) contacts.set(row.id, row);
   }
+  // Treinamento e NPS aparecem só nos cards do funil CS; uma falha aqui não impede o funil de abrir.
+  let csSignals: ReturnType<typeof csSignalsIndex> | null = null;
+  if (isCs && leadIds.length) {
+    const enrollments: any[] = []; const responses: any[] = [];
+    for (let offset = 0; offset < leadIds.length; offset += 200) {
+      const ids = leadIds.slice(offset, offset + 200);
+      const [e, n] = await Promise.all([
+        sb.from("smartops_course_enrollments").select("lead_id, status, enrolled_at, start_date:turma_snapshot->>start_date").in("lead_id", ids),
+        sb.from("smartops_nps_responses").select("lead_id, score_recomendacao, created_at").in("lead_id", ids),
+      ]);
+      for (const row of e.data ?? []) enrollments.push({ ...row, turma_snapshot: { start_date: (row as any).start_date ?? null } });
+      responses.push(...(n.data ?? []));
+    }
+    csSignals = csSignalsIndex(enrollments, responses);
+  }
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
   const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card) })) };
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), ...(csSignals ? { cs: csSignals(card.lead_id) } : {}) })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,

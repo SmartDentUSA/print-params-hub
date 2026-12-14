@@ -42260,15 +42260,19 @@ export type Database = {
           p_area?: string
           p_from?: string
           p_limit?: number
+          p_nps?: string
           p_origin?: string
           p_owner_id: number
           p_owner_name: string
           p_pipeline: number
+          p_printer?: string
           p_product?: string
+          p_scanner?: string
           p_search?: string
           p_sort?: string
           p_specialty?: string
           p_status?: string
+          p_training?: string
         }
         Returns: Json
       }

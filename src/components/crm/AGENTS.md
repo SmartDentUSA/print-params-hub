@@ -97,3 +97,5 @@
 - Funnel cards render `CrmContactHeader` with `compact` (two-column fields, missing values shortened); the deal window keeps the full list, and `plainValue` only changes how saved JSON-list answers are displayed.
 
 - CRM font sizes come from the scoped scale in `src/styles/crm.css` (`.crm-premium .text-*`), never from per-component overrides, so the whole CRM shrinks or grows in one place. Card seller photos come from `team_members.photo_url` through `sellerPhotoIndex` (`crm-actions/seller-photo.ts`): owner code first, name only when the deal has no code, https only; a missing photo falls back to initials and never blocks the board.
+
+- CS Onboarding (pipeline 83896) board extras: `scanner`/`printer`/`training`/`nps` filters go to `fn_crm_board_filtered` only for that funnel, and cards get `cs` from `crm-actions/cs-signals.ts`, reading `smartops_course_enrollments` and `smartops_nps_responses` (latest per lead); the lead columns `cs_treinamento`/`nps_*` hold only defaults and must not be used. Deal number and company render under the name in the compact header.

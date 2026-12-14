@@ -23,15 +23,12 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
     <div className={cn("crm-deal-card rounded-xl border bg-card text-left shadow-sm transition-shadow hover:shadow-md", dragging && "rotate-1 shadow-lg ring-2 ring-primary/30")}>
-      <CrmContactHeader contact={card} compact />
+      <CrmContactHeader contact={card} compact company={card.empresa} dealNumber={card.piperun_deal_id} cs={card.cs} />
       <div className="crm-product-strip mt-2.5 flex items-center gap-1.5 text-xs text-muted-foreground">
         <Package className="h-3.5 w-3.5 shrink-0 text-primary" />
         <span className="truncate font-medium text-foreground" title={card.produto || undefined}>{card.produto || "Sem produto"}</span>
         {Number(card.value) > 0 && <span className="ml-auto shrink-0 font-semibold text-foreground">{formatBRL(card.value)}</span>}
       </div>
-      {(() => { const company = card.empresa && card.empresa.trim().toLowerCase() !== card.nome.trim().toLowerCase() ? card.empresa : ""; return (company || card.piperun_deal_id) ? (
-        <div className="mt-1.5 flex justify-between gap-2 text-[11px] text-muted-foreground"><span className="truncate" title={company || undefined}>{company}</span>{card.piperun_deal_id && <span className="shrink-0 text-muted-foreground/70" title="Número do negócio">#{card.piperun_deal_id}</span>}</div>
-      ) : null; })()}
       <div className="crm-card-footer mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-primary" title={`Vendedor: ${card.owner_name || "Não atribuído"}`}>
           {card.owner_photo
