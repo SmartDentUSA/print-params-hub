@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { type CrmPaymentTerms } from "@/lib/crm/api";
+import { type CrmPaymentTerms, type CrmParty } from "@/lib/crm/api";
 import { formatBRL, formatDateTime, phoneDigits } from "@/lib/crm/format";
 
 import { ProposalDocument } from "@/components/crm/ProposalDocument";
@@ -17,6 +17,7 @@ type Decision = "aceitar" | "alterar" | "recusar";
 type PublicProposal = {
   version: string; number: string; status: string; created_at: string; valid_until: string | null; expired: boolean; can_answer: boolean;
   client_name: string | null; entity: "pf" | "pj";
+  contract: Pick<CrmParty, "document" | "contact_name" | "phone" | "address">;
   items: { name: string; quantity: number; list_price: number; unit_price: number; total: number }[];
   totals: { list_total?: number; discount?: number; payment_discount?: number; subtotal?: number; freight?: number; total?: number };
   payment_terms: CrmPaymentTerms | null; payment_method: string | null; installments: number | null; freight_type: string | null;

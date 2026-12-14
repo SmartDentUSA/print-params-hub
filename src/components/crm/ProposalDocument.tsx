@@ -1,10 +1,12 @@
 import letterhead from "@/assets/proposal-bg.png.asset.json";
 import { resolveAssetUrl } from "@/utils/assetUrl";
-import { paymentTermsLines, type CrmPaymentTerms } from "@/lib/crm/api";
-import { formatBRL, formatDay, formatItemDiscount } from "@/lib/crm/format";
+import { ENTITY_LABEL, paymentTermsLines, type CrmPaymentTerms, type CrmParty } from "@/lib/crm/api";
+import { formatBRL, formatDay, formatDocument, formatItemDiscount } from "@/lib/crm/format";
+import { partyAddress } from "@/lib/crm/proposalPdf";
 
 type DocumentProposal = {
   number: string; created_at: string; valid_until: string | null; client_name: string | null; entity: "pf" | "pj";
+  contract?: Pick<CrmParty, "document" | "contact_name" | "phone" | "address">;
   items: { name: string; sku?: string | null; quantity: number; list_price: number; unit_price: number; total: number }[];
   totals: { list_total?: number; discount?: number; payment_discount?: number; subtotal?: number; freight?: number; total?: number };
   payment_terms: CrmPaymentTerms | null; payment_method: string | null; installments: number | null; freight_type: string | null;
@@ -17,7 +19,8 @@ export function ProposalDocument({ proposal: p }: { proposal: DocumentProposal }
   const terms = paymentTermsLines(p);
   const fields = [
     [p.entity === "pj" ? "RAZÃO SOCIAL" : "CLIENTE", p.client_name ?? "—"], ["PROPOSTA Nº", p.number],
-    ["CONTATO", p.client_name ?? "—"], ["DATA", formatDay(p.created_at.slice(0, 10))],
+    [p.entity === "pj" ? "CNPJ" : "CPF", p.contract?.document ? formatDocument(p.contract.document) : "—"], ["DATA", formatDay(p.created_at.slice(0, 10))],
+    ["CONTATO", p.contract?.contact_name ?? (p.entity === "pf" ? p.client_name : null) ?? "—"], ["TELEFONE", p.contract?.phone ?? "—"],
     ["VENDEDOR", p.seller.name ?? "—"], ["VALIDADE", formatDay(p.valid_until)],
   ];
   const totals: [string, number, boolean?][] = [];
@@ -30,7 +33,9 @@ export function ProposalDocument({ proposal: p }: { proposal: DocumentProposal }
     <article className="proposal-paper" aria-label={`Documento da proposta ${p.number}`}>
       <header className="proposal-letterhead"><img src={resolveAssetUrl(letterhead.url)} alt="Smart Dent — Brasil e Estados Unidos · Certificações internacionais" /></header>
       <div className="proposal-paper-content">
+        <div className="mb-3"><span className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{ENTITY_LABEL[p.entity]}</span></div>
         <dl className="proposal-document-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl className="proposal-document-fields mt-2 !grid-cols-1"><div><dt>ENDEREÇO</dt><dd>{partyAddress(p.contract?.address) || "—"}</dd></div></dl>
         {p.intro_text && <p className="mt-5 whitespace-pre-line leading-relaxed">{p.intro_text}</p>}
         <div className="proposal-table-scroll" tabIndex={0} role="region" aria-label="Itens da proposta">
           <table className="proposal-document-table">
@@ -43,7 +48,6 @@ export function ProposalDocument({ proposal: p }: { proposal: DocumentProposal }
           {terms.ps && <section><h2>Condições de pagamento</h2><p>{terms.ps}</p></section>}
           {terms.mrr && <section><h2>Pagamento da mensalidade (MRR)</h2><p>{terms.mrr}</p></section>}
           {terms.carrier && <section><h2>Transportadora</h2><p>{terms.carrier}</p></section>}
-          <section><h2>Dados para contrato</h2><p>{p.entity === "pj" ? "Pessoa jurídica" : "Pessoa física"}</p></section>
           {p.notes && <section><h2>Observações</h2><p>{p.notes}</p></section>}
           {p.terms_text && <section><h2>Condições gerais</h2><p>{p.terms_text}</p></section>}
         </div>

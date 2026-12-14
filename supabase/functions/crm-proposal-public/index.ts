@@ -1,6 +1,6 @@
 // crm-proposal-public — página do cliente para a proposta do CRM.
 // Público, sem login: o acesso é o token aleatório do link. Só devolve a proposta daquele token
-// (sem documento, endereço ou contatos do cliente) e registra abertura, aceite, pedido de alteração ou recusa.
+// (com os dados de contrato autorizados no cabeçalho) e registra abertura, aceite, pedido de alteração ou recusa.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";

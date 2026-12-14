@@ -57,12 +57,16 @@ export async function sha256Hex(text: string): Promise<string> {
 /** Content identity ignores access counters; customer answers must match what was displayed. */
 export const proposalContentVersion = (p: Row) => sha256Hex(JSON.stringify(publicProposalView({ ...p, status: "emitida", responded_at: null, accepted_name: null }, new Date("2026-01-01T12:00:00Z"))));
 
-/** O que a página pública mostra: sem documento, endereço, e-mail ou telefone do cliente. */
+/** Dados de contrato autorizados pelo proprietário, somente da proposta acessada pelo token. */
 export function publicProposalView(p: Row, now = new Date()) {
   return {
     number: p.number, status: p.status, created_at: p.created_at, valid_until: p.valid_until ?? null, expired: isExpired(p.valid_until, now),
     can_answer: isAwaitingAnswer(p.status),
     client_name: p.party?.name ?? null, entity: p.contract_entity,
+    contract: {
+      document: p.party?.document ?? null, contact_name: p.party?.contact_name ?? null, phone: p.party?.phone ?? null,
+      address: Object.fromEntries(["street", "number", "complement", "district", "postal_code", "city", "state"].map((key) => [key, p.party?.address?.[key] ?? null])),
+    },
     items: (Array.isArray(p.items) ? p.items : []).map((i: Row) => ({ name: i.name, quantity: num(i.quantity), list_price: num(i.list_price), unit_price: num(i.unit_price), total: num(i.total) })),
     totals: p.totals ?? {}, payment_terms: p.payment_terms ?? null, payment_method: p.payment_method ?? null, installments: p.installments ?? null,
     freight_type: p.freight_type ?? null, notes: p.notes ?? null, intro_text: p.intro_text ?? null, terms_text: p.terms_text ?? null,

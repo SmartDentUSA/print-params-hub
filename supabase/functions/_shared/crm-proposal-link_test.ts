@@ -38,10 +38,24 @@ Deno.test("aceite exige nome e proposta dentro da validade; alteração exige de
   assertEquals(responseBlock(P, "alterar", { note: "Trocar a cor para A3" }, NOW), null);
 });
 
-Deno.test("página pública não expõe documento, e-mail nem endereço do cliente", () => {
+Deno.test("cabeçalho recebe somente dados de contrato autorizados da própria proposta", () => {
+  const party = { ...P.party, contact_name: "Ana Contato", phone: "+55 19 99999-1234", address: { street: "Rua Um", number: "42", complement: "Sala 3", district: "Centro", postal_code: "13480-000", city: "Limeira", state: "SP", internal: "segredo" }, internal: "segredo" };
+  const view = publicProposalView({ ...P, party }, NOW);
+  assertEquals(view.contract, { document: "12345678901", contact_name: "Ana Contato", phone: "+55 19 99999-1234", address: { street: "Rua Um", number: "42", complement: "Sala 3", district: "Centro", postal_code: "13480-000", city: "Limeira", state: "SP" } });
+  const v = JSON.stringify(view);
+  assert(!v.includes("ana@x.com") && !v.includes("segredo") && !v.includes(P.public_token));
+});
+
+Deno.test("propostas antigas sem contato ou endereço retornam campos vazios sem inventar dados", () => {
   const v = JSON.stringify(publicProposalView(P, NOW));
   assert(v.includes("Ana Souza") && v.includes("Resina Vitality"));
-  assert(!v.includes("12345678901") && !v.includes("ana@x.com") && !v.includes("Limeira") && !v.includes("a".repeat(64)));
+  assertEquals(publicProposalView(P, NOW).contract.contact_name, null);
+  assertEquals(publicProposalView(P, NOW).contract.phone, null);
+  assertEquals(publicProposalView(P, NOW).contract.address.street, null);
+});
+
+Deno.test("versão exibida muda quando os dados do contrato mudam", async () => {
+  assert(await proposalContentVersion(P) !== await proposalContentVersion({ ...P, party: { ...P.party, phone: "5519999991234" } }));
 });
 
 Deno.test("proposta entra na timeline como crm_proposal com os itens, como as do PipeRun", () => {
