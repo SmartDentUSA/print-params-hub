@@ -86,6 +86,8 @@ export function CrmBoard() {
   const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit, status, ...Object.values(filters)];
   const q = useQuery({
     queryKey, placeholderData: keepPreviousData, refetchInterval: 120_000,
+    // O servidor já repete uma vez uma leitura cancelada por tempo limite; evita multiplicar a carga.
+    retry: 1,
     queryFn: () => crmCall<CrmBoardResponse>("board", {
       pipeline_id: pipelineId, owner: owner ?? undefined, search: search || null, sort, limit, period_days: period === "all" ? null : Number(period),
       status, origin: filters.origin || null, product: filters.product || null, area: filters.area || null, specialty: filters.specialty || null,

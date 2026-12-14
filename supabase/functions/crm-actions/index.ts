@@ -21,6 +21,7 @@ import { isAdminUser } from "../_shared/admin-role.ts";
 import { leadSummaryActions } from "./lead-summary.ts";
 import { sellerPhotoIndex } from "./seller-photo.ts";
 import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
+import { isStatementTimeout, readWithTimeoutRetry } from "./read-retry.ts";
 import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -367,14 +368,17 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   const { all, ownerId, ownerName, ownerKey, sellers } = await ownerScope(ctx, input.owner);
   const isCs = pipelineId === CS_PIPELINE;
   const from = input.period_days ? new Date(Date.now() - input.period_days * 86400_000).toISOString() : null;
-  const { data: board, error } = await sb.rpc("fn_crm_board_filtered", {
+  const { data: board, error } = await readWithTimeoutRetry(() => sb.rpc("fn_crm_board_filtered", {
     p_pipeline: pipelineId, p_all: all, p_owner_id: ownerId, p_owner_name: ownerName,
     p_search: input.search?.trim() || null, p_limit: input.limit ?? 40, p_sort: input.sort ?? "recent", p_from: from,
     p_status: input.status, p_origin: input.origin || null, p_product: input.product || null, p_area: input.area || null, p_specialty: input.specialty || null,
     // Filtros de CS só valem no funil CS Onboarding; em outro funil são ignorados.
     p_scanner: isCs ? input.scanner ?? null : null, p_printer: isCs ? input.printer ?? null : null, p_training: isCs ? input.training ?? null : null, p_nps: isCs ? input.nps ?? null : null,
-  });
-  if (error) throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
+  }));
+  if (error) {
+    if (isStatementTimeout(error)) throw new HttpError("O banco está ocupado neste momento. Aguarde alguns segundos e tente abrir o funil novamente.", 503);
+    throw new HttpError("Não foi possível carregar o funil: " + error.message, 500);
+  }
   // Read only the canonical contacts already returned by the authorized board,
   // in bounded batches: never rejoin the full funnel or make per-card requests.
   const cards = Array.isArray(board?.cards) ? board.cards : [];
