@@ -1,5 +1,5 @@
 import { useDraggable } from "@dnd-kit/core";
-import { CalendarClock, Clock, MessageCircle, Package, PenLine, Phone, Plus } from "lucide-react";
+import { Briefcase, CalendarClock, Clock, Megaphone, MessageCircle, Package, PenLine, Phone, Plus, Printer, ScanLine, Stethoscope } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ACTIVITY_LABEL, type CrmCard, type CrmStage } from "@/lib/crm/api";
 import { formatBRL, formatDate, initials, isOverdue, phoneDigits } from "@/lib/crm/format";
@@ -20,11 +20,11 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
   const next = card.next_activity;
   const equipment = (value: string | boolean | null | undefined) => value === true ? "Sim" : value === false ? "Não" : value?.trim() || "Não informado";
   const contactFields = [
-    ["Origem do lead", card.origem_lead || "Não informada"],
-    ["Área de atuação", card.area_atuacao || "Não informada"],
-    ["Especialidade", card.especialidade || "Não informada"],
-    ["Tem scanner", equipment(card.tem_scanner)],
-    ["Tem impressora", equipment(card.tem_impressora)],
+    { label: "Origem do lead", Icon: Megaphone, value: card.origem_lead || "Não informada" },
+    { label: "Área de atuação", Icon: Briefcase, value: card.area_atuacao || "Não informada" },
+    { label: "Especialidade", Icon: Stethoscope, value: card.especialidade || "Não informada" },
+    { label: "Tem scanner", Icon: ScanLine, value: equipment(card.tem_scanner) },
+    { label: "Tem impressora", Icon: Printer, value: equipment(card.tem_impressora) },
   ];
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
@@ -45,9 +45,12 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
         {Number(card.value) > 0 && <span className="ml-auto shrink-0 font-medium text-foreground">{formatBRL(card.value)}</span>}
       </div>
       <dl className="mt-2.5 space-y-1 text-[11px] leading-4">
-        {contactFields.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[92px_minmax(0,1fr)] gap-2">
-            <dt className="text-muted-foreground">{label}</dt>
+        {contactFields.map(({ label, Icon, value }) => (
+          <div key={label} className="flex items-start gap-1.5" title={label}>
+            <dt className="mt-0.5 shrink-0 text-muted-foreground">
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sr-only">{label}</span>
+            </dt>
             <dd className="min-w-0 break-words text-foreground">{value}</dd>
           </div>
         ))}
