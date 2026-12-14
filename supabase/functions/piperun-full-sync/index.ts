@@ -65,6 +65,13 @@ async function findLeadByCascade(
     if (byEmail) return byEmail as FullSyncLeadRecord;
     const ciMatch = await findLeadByEmail(supabase, email);
     if (ciMatch) return ciMatch;
+    // Lead unido: o e-mail do contato antigo fica como secundário do canônico.
+    const { data: bySecondary } = await supabase
+      .from("lia_attendances").select(SELECT_COLS)
+      .contains("email_secundarios", [email.toLowerCase().trim()])
+      .is("merged_into", null)
+      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (bySecondary) return bySecondary as FullSyncLeadRecord;
   }
 
   return null;
