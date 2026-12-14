@@ -20,6 +20,7 @@ import { CrmDealDialog } from "./CrmDealDialog";
 import { ActivityDialog, NoteDialog, type DealRef } from "./CrmQuickDialogs";
 import { CrmStageSettings } from "./CrmStageSettings";
 import { CrmBoardFilters, type ContactFilters } from "./CrmBoardFilters";
+import { CrmClientLegend } from "./CrmClientLegend";
 
 const PAGE = 40;
 const SORTS: Record<string, string> = { recent: "Mais recentes", oldest: "Mais antigas", created: "Criados por último", value: "Maior valor" };
@@ -236,6 +237,7 @@ export function CrmBoard() {
       </div>
 
       <CrmBoardFilters filters={filters} onApply={applyFilters} />
+      <CrmClientLegend />
 
       {unknown && unknown.count > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">

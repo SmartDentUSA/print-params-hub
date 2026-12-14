@@ -2,6 +2,7 @@ import { Briefcase, Megaphone, Phone, Printer, ScanLine, Stethoscope } from "luc
 import { initials } from "@/lib/crm/format";
 import { declaredEquipment } from "@/lib/crm/contactHeader";
 import { resolveClientDot } from "@/hooks/useLeadCardSignals";
+import { CRM_CLIENT_COLORS } from "./CrmClientLegend";
 
 type HeaderContact = {
   nome: string; email?: string | null; telefone?: string | null;
@@ -14,7 +15,7 @@ type HeaderContact = {
 export function CrmContactHeader({ contact }: { contact: HeaderContact }) {
   const dot = resolveClientDot(contact.omie_ultima_compra ?? null,
     contact.lead_status === "CLIENTE_ativo" || Number(contact.ltv_total) > 0 || !!contact.omie_ultima_compra);
-  const colors = { verde: "bg-green-500", amarelo: "bg-yellow-400", vermelho: "bg-red-500", nao_cliente: "bg-background border border-muted-foreground/50" };
+  const clientColor = CRM_CLIENT_COLORS[dot];
   const tags = [
     { label: "Origem do lead", Icon: Megaphone, value: contact.origem_lead || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
     { label: "Área de atuação", Icon: Briefcase, value: contact.area_atuacao || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
@@ -28,7 +29,7 @@ export function CrmContactHeader({ contact }: { contact: HeaderContact }) {
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-xs font-semibold text-muted-foreground">{initials(contact.nome)}</div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${colors[dot]}`} title={dot === "nao_cliente" ? "Não é cliente" : "Cliente"} />
+            <span role="img" aria-label={clientColor.label} className={`h-2 w-2 shrink-0 rounded-full ${clientColor.color}`} title={clientColor.label} />
             <p className="break-words text-sm font-semibold leading-tight">{contact.nome}</p>
           </div>
           <p className="mt-0.5 break-all text-[11px] text-muted-foreground">{contact.email || "E-mail não informado"}</p>
