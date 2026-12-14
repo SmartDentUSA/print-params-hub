@@ -92,8 +92,8 @@ export function realPhone(phone: string | null | undefined, jid: string): string
   return d.length >= 10 && d.length <= 13 && d !== lid ? d : null;
 }
 
-/** Exceção de homologação autorizada: não muda a equipe, a API ou a captura AUTO. */
-export function authorizedSdrTest(agentId: string | null, phone: unknown): boolean {
-  return agentId === "8ce3dc7d-dbef-4657-ae90-bc903a6e7c80"
-    && String(phone ?? "").replace(/\D/g, "") === "5519992612348";
+/** Sem lista de teste: o SDR oficial aceita qualquer número real de WhatsApp, inclusive da equipe. */
+export function sdrPhoneAllowed(phone: unknown): boolean {
+  const d = String(phone ?? "").replace(/\D/g, "");
+  return d.length >= 10 && d.length <= 15;
 }

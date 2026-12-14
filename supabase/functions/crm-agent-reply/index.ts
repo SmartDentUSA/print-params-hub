@@ -19,7 +19,7 @@ import { sendActionLink } from "./link-button.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { authorizedSdrTest, automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, stopKeywordHit, withinSchedule } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -261,11 +261,12 @@ async function process(inboxId: string, wantDry: boolean) {
         media: () => downloadMedia(tm as Instance, jidKey),
       };
     }
-    // No número oficial chegam também a equipe (captura AUTO) e respostas de campanhas, que têm fluxo próprio: o agente não entra neles.
+    // No número oficial, qualquer número pode falar com o SDR, inclusive a equipe.
+    // AUTO e respostas de campanhas mantêm seus fluxos próprios e prioridade.
     if (official && row.direction === "inbound" && !dry) {
       const { data: staff } = await sb.rpc("fn_team_member_by_phone", { p_phone: digits(row.phone) });
       if (staff) {
-        if (!authorizedSdrTest(agent.id, row.phone)) { await finish(runId, "skipped", { reason: "telefone_da_equipe" }); return; }
+        if (!sdrPhoneAllowed(row.phone)) { await finish(runId, "skipped", { reason: "telefone_invalido" }); return; }
         // AUTO continua com prioridade absoluta, inclusive enquanto lê mídia/confirma o cadastro.
         const { data: capture, error: captureError } = await sb.from("field_capture_sessions").select("id")
           .eq("conversation_id", String((row.raw_payload as { conversation?: { id?: string }; message?: { conversationId?: string } } | null)?.conversation?.id ?? (row.raw_payload as { message?: { conversationId?: string } } | null)?.message?.conversationId ?? "")).in("status", ["collecting", "processing"]).limit(1);
@@ -278,10 +279,6 @@ async function process(inboxId: string, wantDry: boolean) {
       if ((sent ?? []).some((m) => automatedOutbound(m.raw_payload, "broadcast"))) { await finish(runId, "skipped", { reason: "resposta_de_campanha" }); return; }
     }
     const origin = agent.conversion_origin?.trim() || null;
-    // No celular de teste autorizado, o que sai do número oficial são as automações já existentes (captura, agente de produto, convite de teste): nunca contam como pessoa assumindo o SDR.
-    if (official && row.direction === "outbound" && authorizedSdrTest(agent.id, row.phone)) {
-      await finish(runId, "skipped", { reason: "automacao_teste_sdr" }); return;
-    }
     const now = new Date();
 
     // Conversa do contato nesta instância
