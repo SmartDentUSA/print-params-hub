@@ -19,6 +19,7 @@ import { formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@
 import { CrmContactHeader } from "./CrmContactHeader";
 import { cn } from "@/lib/utils";
 import { CrmContactTab } from "./CrmContactTab";
+import { CrmLeadSummary } from "./CrmLeadSummary";
 import { CrmFilesTab } from "./CrmFilesTab";
 import { CrmStagePath } from "./CrmStagePath";
 import { MeetingReports } from "./CrmMeetingReport";
@@ -320,6 +321,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
                 <div className="crm-deal-content flex-1 overflow-y-auto p-5">
                   <TabsContent value="historico" className="mt-0 space-y-6">
+                    <CrmLeadSummary dealId={dealId!} />
                     <section>
                       <div className="mb-3 flex items-center justify-between">
                         <h3 className="text-sm font-semibold">Acontecendo neste negócio</h3>

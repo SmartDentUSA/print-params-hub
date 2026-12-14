@@ -29,18 +29,20 @@
 .crm-deal-card {
   border-radius: 16px; border: 1px solid hsl(var(--crm-line));
   background: linear-gradient(145deg, hsl(var(--crm-surface)), hsl(var(--crm-surface) / .92));
-  padding: 16px; box-shadow: 0 5px 18px -14px hsl(var(--crm-ink) / .24);
+  padding: 12px 14px; box-shadow: 0 5px 18px -14px hsl(var(--crm-ink) / .24);
   transition: border-color .2s ease, box-shadow .2s ease;
 }
 .crm-deal-card:hover { border-color: hsl(var(--primary) / .4); box-shadow: 0 12px 28px -18px hsl(var(--crm-ink) / .3); }
 .crm-contact-avatar { background: linear-gradient(145deg, hsl(var(--primary) / .14), hsl(var(--primary) / .04)); border: 1px solid hsl(var(--primary) / .12); color: hsl(var(--primary)); }
 .crm-contact-name { font-size: 16px; font-weight: 600; line-height: 1.25; }
+.crm-deal-card .crm-contact-name { font-size: 14px; }
+.crm-card-fields { border-color: hsl(var(--crm-line) / .8); }
 .crm-contact-fields { border-color: hsl(var(--crm-line) / .8); }
 .crm-contact-fields > div { border-radius: 8px; padding: 2px 0; }
 .crm-contact-fields dt { background: hsl(var(--primary) / .055); border-color: hsl(var(--primary) / .12); color: hsl(var(--primary)); }
 .crm-contact-fields dd { font-size: 12px; line-height: 1.45; color: hsl(var(--crm-caption)); }
-.crm-product-strip { border: 1px solid hsl(var(--primary) / .1); border-radius: 10px; background: hsl(var(--primary) / .045); padding: 9px; }
-.crm-card-footer { border-top: 1px solid hsl(var(--crm-line) / .7); padding-top: 10px; }
+.crm-product-strip { border: 1px solid hsl(var(--primary) / .1); border-radius: 10px; background: hsl(var(--primary) / .045); padding: 6px 9px; }
+.crm-card-footer { border-top: 1px solid hsl(var(--crm-line) / .7); padding-top: 8px; }
 .crm-legend { border-radius: 14px; border-color: hsl(var(--crm-line)); background: hsl(var(--crm-surface) / .75); }
 .crm-deal-shell { border-radius: 22px; border-color: hsl(var(--crm-line)); background: hsl(var(--crm-surface)); box-shadow: 0 28px 80px -30px hsl(var(--crm-ink) / .4); }
 .crm-deal-sidebar { background: linear-gradient(165deg, hsl(var(--primary) / .07), hsl(var(--crm-surface)) 65%); border-color: hsl(var(--crm-line)); padding: 24px; }

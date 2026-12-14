@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { declaredEquipment } from "./contactHeader";
+import { declaredEquipment, plainValue } from "./contactHeader";
 
 describe("declared equipment in CRM headers", () => {
   it("shows the declared scanner model instead of yes", () => {
@@ -13,5 +13,15 @@ describe("declared equipment in CRM headers", () => {
     for (const value of [true, false, "Sim", "Não", "nao", null, "", "Não informado"]) {
       assert.equal(declaredEquipment(value), "Marca não informada");
     }
+  });
+});
+
+describe("plain values in CRM headers", () => {
+  it("turns a saved JSON list into readable text and keeps normal text", () => {
+    assert.equal(plainValue('["IMPLANTODONTISTA"]'), "IMPLANTODONTISTA");
+    assert.equal(plainValue('["A","B"]'), "A, B");
+    assert.equal(plainValue("ORTODONTISTA"), "ORTODONTISTA");
+    assert.equal(plainValue(null), "");
+    assert.equal(plainValue("[META] - Exocad"), "[META] - Exocad");
   });
 });

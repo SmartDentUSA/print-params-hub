@@ -8,3 +8,13 @@ export function declaredEquipment(...values: unknown[]): string {
   }
   return "Marca não informada";
 }
+
+/** Saved answers sometimes arrive as a JSON list ('["IMPLANTODONTISTA"]'); show them as plain text. */
+export function plainValue(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!/^\[.*\]$/s.test(text)) return text;
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.map((v) => String(v ?? "").trim()).filter(Boolean).join(", ") : text;
+  } catch { return text; }
+}

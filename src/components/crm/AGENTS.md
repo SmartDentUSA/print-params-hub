@@ -92,3 +92,6 @@
 - SDR tone lives in the "Jeito de falar" section of `adaptiveBlock` (distilled from recorded sales meetings): it changes wording only, never the validated-knowledge, qualification or handoff rules; seller transcripts are never passed to the model as facts.
 
 - CRM card footers show the deal owner and original board `created_at` in São Paulo time; elapsed complete days use `daysSinceCreation` in `src/lib/crm/format.ts`, never the last-movement timestamp, so imports and updates do not reset deal age.
+
+- Lead history summary (`crm-actions` `lead_summary`, `crm-actions/lead-summary.ts`, service-only `crm_lead_summaries`, one row per canonical lead) is generated only on the seller's click, authorizes through `loadDeal` (same access as the deal window) and reads the whole lead (all deals, invoices, tickets, timeline) rather than the open deal; it is separate from `lead-dossier`, whose e-mail-based permission excludes phone-login sellers.
+- Funnel cards render `CrmContactHeader` with `compact` (two-column fields, missing values shortened); the deal window keeps the full list, and `plainValue` only changes how saved JSON-list answers are displayed.

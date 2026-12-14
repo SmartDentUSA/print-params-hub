@@ -1,6 +1,6 @@
 import { Briefcase, Megaphone, Phone, Printer, ScanLine, Stethoscope } from "lucide-react";
 import { initials } from "@/lib/crm/format";
-import { declaredEquipment } from "@/lib/crm/contactHeader";
+import { declaredEquipment, plainValue } from "@/lib/crm/contactHeader";
 import { resolveClientDot } from "@/hooks/useLeadCardSignals";
 import { CRM_CLIENT_COLORS } from "./CrmClientLegend";
 
@@ -12,17 +12,45 @@ type HeaderContact = {
   lead_status?: string | null; omie_ultima_compra?: string | null; ltv_total?: number | null;
 };
 
-export function CrmContactHeader({ contact }: { contact: HeaderContact }) {
+export function CrmContactHeader({ contact, compact = false }: { contact: HeaderContact; compact?: boolean }) {
   const dot = resolveClientDot(contact.omie_ultima_compra ?? null,
     contact.lead_status === "CLIENTE_ativo" || Number(contact.ltv_total) > 0 || !!contact.omie_ultima_compra);
   const clientColor = CRM_CLIENT_COLORS[dot];
   const tags = [
-    { label: "Origem do lead", Icon: Megaphone, value: contact.origem_lead || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
-    { label: "Área de atuação", Icon: Briefcase, value: contact.area_atuacao || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
-    { label: "Especialidade", Icon: Stethoscope, value: contact.especialidade || "Especialidade não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
+    { label: "Origem do lead", Icon: Megaphone, value: plainValue(contact.origem_lead) || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
+    { label: "Área de atuação", Icon: Briefcase, value: plainValue(contact.area_atuacao) || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
+    { label: "Especialidade", Icon: Stethoscope, value: plainValue(contact.especialidade) || "Especialidade não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
     { label: "Scanner", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" },
     { label: "Impressora", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" },
   ];
+  if (compact) {
+    return (
+      <section aria-label="Identificação do contato" className="min-w-0 text-left">
+        <div className="flex items-center gap-2.5">
+          <div className="crm-contact-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold">{initials(contact.nome)}</div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span role="img" aria-label={clientColor.label} className={`h-2 w-2 shrink-0 rounded-full ${clientColor.color}`} title={clientColor.label} />
+              <p className="crm-contact-name truncate" title={contact.nome}>{contact.nome}</p>
+            </div>
+            <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted-foreground"><Phone className="h-3 w-3 shrink-0" aria-hidden="true" />{contact.telefone || "Telefone não informado"}</p>
+          </div>
+        </div>
+        <p className="mt-1.5 truncate text-[11px] text-muted-foreground" title={contact.email || undefined}>{contact.email || "E-mail não informado"}</p>
+        <dl className="crm-card-fields mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t pt-2.5">
+          {tags.map(({ label, Icon, value }, i) => {
+            const missing = /não informada$/i.test(value);
+            return (
+              <div key={label} title={`${label}: ${value}`} className={`flex min-w-0 items-center gap-1.5 ${i === 0 ? "col-span-2" : ""}`}>
+                <dt className="shrink-0 text-primary"><Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">{label}</span></dt>
+                <dd className={`min-w-0 truncate text-[11.5px] leading-5 ${missing ? "italic text-muted-foreground/70" : i === 0 ? "font-medium text-foreground" : "text-foreground"}`}>{missing ? "Não informado" : value}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </section>
+    );
+  }
   return (
     <section aria-label="Identificação do contato" className="min-w-0 text-left">
       <div className="flex items-start gap-2.5">
