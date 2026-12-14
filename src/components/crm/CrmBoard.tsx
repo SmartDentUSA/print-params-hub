@@ -240,7 +240,7 @@ export function CrmBoard() {
       </div>
 
       <CrmBoardFilters filters={filters} onApply={applyFilters} cs={isCs} />
-      <CrmClientLegend />
+      <CrmClientLegend counts={isCs ? data.board.client_dots : null} />
 
       {unknown && unknown.count > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">

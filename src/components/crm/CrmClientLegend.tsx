@@ -5,7 +5,8 @@ export const CRM_CLIENT_COLORS = {
   vermelho: { color: "bg-crm-client-old", label: "Última compra há mais de 9 meses ou cliente sem data" },
 };
 
-export function CrmClientLegend() {
+/** counts: só no funil CS, quantos negócios (com os filtros da tela) têm cada cor. */
+export function CrmClientLegend({ counts }: { counts?: Partial<Record<keyof typeof CRM_CLIENT_COLORS, number>> | null }) {
   return (
     <section aria-label="Legenda das cores dos leads" className="crm-legend rounded-lg border bg-card px-3 py-2.5">
       <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">Cor antes do nome · última compra</p>
@@ -14,6 +15,11 @@ export function CrmClientLegend() {
           <li key={key} className="flex items-center gap-1.5">
             <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${color}`} />
             <span>{label}</span>
+            {counts && (
+              <span className="rounded-full border bg-muted px-1.5 text-[10.5px] font-semibold tabular-nums text-foreground">
+                {(counts[key as keyof typeof CRM_CLIENT_COLORS] ?? 0).toLocaleString("pt-BR")}
+              </span>
+            )}
           </li>
         ))}
       </ul>

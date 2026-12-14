@@ -49,7 +49,7 @@ export type CrmCard = {
 export type CrmBoardResponse = {
   me: { name: string; is_admin: boolean; team_member_id: string | null };
   pipeline: CrmPipeline; pipelines?: CrmPipeline[]; stages: CrmStage[]; sellers: Array<{ id: string; nome: string }>; owner: string;
-  board: { total_count: number; total_value: number; stages: Array<{ stage_id: string | null; count: number; value: number }>; cards: CrmCard[] };
+  board: { total_count: number; total_value: number; client_dots?: Record<"nao_cliente" | "verde" | "amarelo" | "vermelho", number> | null; stages: Array<{ stage_id: string | null; count: number; value: number }>; cards: CrmCard[] };
 };
 
 export const ACTIVITY_KINDS = ["ligacao", "reuniao", "follow_up", "tarefa"] as const;
