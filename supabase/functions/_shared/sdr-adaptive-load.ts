@@ -256,7 +256,7 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
   return [...new Set(out)];
 }
 
-const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
+const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["impressora_modelo", "Modelo da impressora"], ["equip_pos_impressao", "Pós-impressão"], ["equip_notebook", "Notebook"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
 
 /** Dados brutos usados para montar o contexto: servem para gravar na ficha o que o contato respondeu na conversa. */
 export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string> };

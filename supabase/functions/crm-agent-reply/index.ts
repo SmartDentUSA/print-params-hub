@@ -529,6 +529,8 @@ async function process(inboxId: string, wantDry: boolean) {
         const out = await r.json().catch(() => ({}));
         if (!r.ok || !out?.success) throw new Error(`ticket_${r.status}: ${JSON.stringify(out).slice(0, 200)}`);
         ticket = String(out.ticket_full_id ?? "");
+        // Como a Dra. L.I.A.: o contato recebe o número do chamado.
+        if (ticket) await sendText(`Chamado ${ticket} aberto com o nosso suporte técnico, com tudo o que você me contou. A equipe continua com você por aqui.`);
         await timeline(leadId, "crm_agent_support_ticket", `crmagent:suporte:${convKey()}`, { agent: agent.name, ticket });
       } catch (e) { console.error("[crm-agent-reply] chamado de suporte", e); }
       await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: new Date().toISOString() }).eq("id", conv!.id);
