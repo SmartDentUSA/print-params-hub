@@ -856,11 +856,11 @@ function ContentEditor({
           <p className="text-[11px] text-muted-foreground">Substitui o selo &quot;Revenda Oficial exocad&quot; por um player animado no canto do card do hero.</p>
           <HeroAudioUpload
             value={content.hero.audio?.url ?? ""}
-            onChange={(url) =>
+            onChange={(url, transcript) =>
               patch({
                 hero: {
                   ...content.hero,
-                  audio: url ? { url, label: content.hero.audio?.label } : undefined,
+                  audio: url ? { url, label: content.hero.audio?.label, transcript } : undefined,
                 },
               })
             }
@@ -873,7 +873,7 @@ function ContentEditor({
                 patch({
                   hero: {
                     ...content.hero,
-                    audio: { url: content.hero.audio!.url, label: v || undefined },
+                    audio: { ...content.hero.audio!, label: v || undefined },
                   },
                 })
               }

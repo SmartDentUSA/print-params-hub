@@ -61,7 +61,7 @@ export type LPContent = {
     primaryCta: string;
     secondaryCta?: string;
     productCardCaption?: string;
-    audio?: { url: string; label?: string };
+    audio?: { url: string; label?: string; transcript?: string };
   };
   positioning?: {
     eyebrow?: string;

@@ -149,3 +149,11 @@ Deno.test("landing page vira linhas de texto, sem preço, condições nem links"
   });
   assertEquals(lines, ["Escaneamento, desenho com IA e impressão 3D dentro da clínica.", "É só um scanner? — Não. É um conjunto de captura, CAD e impressão."]);
 });
+
+Deno.test("transcrição do áudio da landing page entra inteira, em trechos de até 400 caracteres", () => {
+  const texto = Array.from({ length: 12 }, (_, i) => `Ponto ${i + 1}: o DentalCAD tem módulos para coroas, pontes e protocolos sobre implante.`).join(" ");
+  const lines = pageLines({ hero: { audio: { url: "https://x/lp-audio/a.mp3", label: "Ouvir", transcript: texto } } });
+  assert(lines.length >= 2);
+  assert(lines.every((l) => l.length <= 400));
+  assertEquals(lines.join(" "), texto);
+});
