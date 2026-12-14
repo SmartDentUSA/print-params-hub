@@ -775,3 +775,6 @@ verify_jwt = false
 
 [functions.crm-proposal-public]
 verify_jwt = false
+
+[functions.ads-control]
+verify_jwt = false

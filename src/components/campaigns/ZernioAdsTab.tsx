@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { AdDetailDialog } from './ZernioAdDetailDialog';
 import { CampaignRevenueDialog } from './CampaignRevenueDialog';
+import { AdControls } from './AdControls';
 import {
   useZernioAdCampaigns,
   useZernioAds,
@@ -73,6 +74,14 @@ function StatusBadge({ status }: { status?: string }) {
   const s = (status ?? '').toLowerCase();
   const variant = s === 'active' ? 'default' : s === 'paused' ? 'secondary' : 'outline';
   return <Badge variant={variant as never}>{s || '—'}</Badge>;
+}
+
+/** Chave liga/desliga: true ligado, false pausado, null quando o item não pode ser alternado (encerrado, recusado…). */
+function switchOf(status?: string): boolean | null {
+  const s = (status ?? '').toLowerCase();
+  if (s === 'active' || s === 'enabled' || s === 'enable') return true;
+  if (s === 'paused' || s === 'disable' || s === 'disabled') return false;
+  return null;
 }
 
 function budgetLabel(ad: { budget?: { amount?: number; type?: string } | null; currency?: string }) {
@@ -277,6 +286,7 @@ export default function ZernioAdsTab() {
                     <th className="px-3 py-2 text-left">Nome</th>
                     <th className="px-3 py-2 text-left">Conta</th>
                     <th className="px-3 py-2 text-left">Status</th>
+                    <th className="px-3 py-2 text-left">Controle</th>
                     <th className="px-3 py-2 text-right">Orçamento</th>
                     <th className="px-3 py-2 text-right">Investido</th>
                     <th className="px-3 py-2 text-right">Receita</th>
@@ -321,6 +331,20 @@ export default function ZernioAdsTab() {
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">{c.platformAdAccountName ?? '—'}</td>
                           <td className="px-3 py-2"><StatusBadge status={c.status} /></td>
+                          <td className="px-3 py-2">
+                            <AdControls
+                              target={{
+                                kind: 'campaign',
+                                name: c.campaignName,
+                                platform: c.platform,
+                                switchedOn: switchOf(c.status),
+                                campaignId: c.platformCampaignId,
+                                budget: c.budget,
+                                budgetLevel: c.budgetLevel,
+                                currency: c.currency,
+                              }}
+                            />
+                          </td>
                           <td className="px-3 py-2 text-right">{budgetLabel(c)}</td>
                           <td className="px-3 py-2 text-right font-medium">{fmtMoney(spend, c.currency)}</td>
                           <td className="px-3 py-2 text-right font-medium">
@@ -375,6 +399,21 @@ export default function ZernioAdsTab() {
                               </td>
                               <td className="px-3 py-2 text-muted-foreground">{a.platform}</td>
                               <td className="px-3 py-2"><StatusBadge status={a.status} /></td>
+                              <td className="px-3 py-2">
+                                <AdControls
+                                  target={{
+                                    kind: 'ad',
+                                    name: a.name,
+                                    platform: a.platform,
+                                    switchedOn: switchOf(a.configuredStatus ?? a.status),
+                                    adId: a._id,
+                                    adSetId: a.platformAdSetId,
+                                    budget: a.budget,
+                                    budgetLevel: a.budgetLevel,
+                                    currency: a.currency,
+                                  }}
+                                />
+                              </td>
                               <td className="px-3 py-2 text-right">{budgetLabel(a)}</td>
                               <td className="px-3 py-2 text-right">{fmtMoney(a.metrics?.spend, a.currency)}</td>
                               <td className="px-3 py-2 text-right text-muted-foreground">—</td>

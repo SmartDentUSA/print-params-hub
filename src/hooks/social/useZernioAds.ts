@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
 export interface AdMetrics {
@@ -24,6 +24,8 @@ export interface ZernioAd {
   platform: string;
   status: string;
   platformStatus?: string;
+  /** Chave liga/desliga do próprio anúncio (ACTIVE/PAUSED), independente da campanha. */
+  configuredStatus?: string;
   platformAdId: string;
   platformAdSetId?: string;
   platformCampaignId?: string;
@@ -367,6 +369,38 @@ export function useCampaignRevenueDetail(campaignId: string | null, days: number
       });
       if (error) throw error;
       return (data ?? []) as CampaignRevenueDeal[];
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Controle: pausar, ativar e mudar orçamento (só administradores, validado no servidor).
+// ---------------------------------------------------------------------------
+
+export type AdControlRequest =
+  | { action: 'campaign_status'; campaignId: string; platform: string; status: 'active' | 'paused' }
+  | { action: 'ad_status'; adId: string; status: 'active' | 'paused' }
+  | { action: 'campaign_budget'; campaignId: string; platform: string; amount: number; budgetType: 'daily' | 'lifetime' }
+  | { action: 'adset_budget'; adSetId: string; platform: string; amount: number; budgetType: 'daily' | 'lifetime' };
+
+export function useAdControl() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (request: AdControlRequest) => {
+      const { data, error } = await supabase.functions.invoke('ads-control', { body: request });
+      if (error) {
+        let message = 'Não foi possível concluir a alteração.';
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          if (body?.error) message = String(body.error);
+        } catch { /* mantém a mensagem padrão */ }
+        throw new Error(message);
+      }
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['zernio-ad-campaigns'] });
+      qc.invalidateQueries({ queryKey: ['zernio-ads'] });
     },
   });
 }
