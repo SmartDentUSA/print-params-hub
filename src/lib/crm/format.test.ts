@@ -1,8 +1,17 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { conversionRate, deltaPct, discountedPrice, initials, phoneDigits, itemDiscountPct } from "./format.ts";
+import { conversionRate, deltaPct, discountedPrice, initials, phoneDigits, itemDiscountPct, daysSinceCreation } from "./format.ts";
 
 describe("CRM — formatação", () => {
+  test("dias desde a criação usam dias completos e não inventam datas ausentes", () => {
+    const now = Date.parse("2026-12-14T16:50:00Z");
+    assert.equal(daysSinceCreation("2026-12-11T16:50:00Z", now), 3);
+    assert.equal(daysSinceCreation("2026-12-13T16:51:00Z", now), 0);
+    assert.equal(daysSinceCreation("2026-12-13T16:50:00Z", now), 1);
+    assert.equal(daysSinceCreation("2026-12-15T16:50:00Z", now), 0);
+    assert.equal(daysSinceCreation(null, now), null);
+    assert.equal(daysSinceCreation("inválida", now), null);
+  });
   test("percentual do item usa os preços salvos: 19.900 para 17.910 é 10%", () => {
     assert.equal(itemDiscountPct(19900, 17910), 10);
     assert.equal(itemDiscountPct(100, 87.5), 12.5);

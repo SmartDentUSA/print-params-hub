@@ -1,8 +1,8 @@
 import { useDraggable } from "@dnd-kit/core";
-import { CalendarClock, Clock, MessageCircle, Package, PenLine, Phone, Plus } from "lucide-react";
+import { CalendarClock, Clock, MessageCircle, Package, PenLine, Phone, Plus, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ACTIVITY_LABEL, type CrmCard, type CrmStage } from "@/lib/crm/api";
-import { formatBRL, formatDate, isOverdue, phoneDigits } from "@/lib/crm/format";
+import { daysSinceCreation, formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { CrmContactHeader } from "./CrmContactHeader";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +19,7 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
 }) {
   const phone = phoneDigits(card.telefone);
   const next = card.next_activity;
+  const age = daysSinceCreation(card.created_at);
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
     <div className={cn("crm-deal-card rounded-xl border bg-card p-3 text-left shadow-sm transition-shadow hover:shadow-md", dragging && "rotate-1 shadow-lg ring-2 ring-primary/30")}>
@@ -29,22 +30,11 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
         <span className="truncate">{card.produto || "Sem produto"}</span>
         {Number(card.value) > 0 && <span className="ml-auto shrink-0 font-medium text-foreground">{formatBRL(card.value)}</span>}
       </div>
-      <div className="crm-card-footer mt-3 flex items-center gap-1.5">
-        <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-md border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[11px] font-medium text-primary">
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: stage?.color ?? "hsl(var(--primary))" }} />
-          <span className="truncate">{stage?.display_name ?? card.stage_name ?? "Sem etapa"}</span>
+      <div className="crm-card-footer mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-primary" title={`Vendedor: ${card.owner_name || "Não atribuído"}`}>
+          <UserRound className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{card.owner_name || "Vendedor não atribuído"}</span>
         </span>
-        {next ? (
-          <span className={cn("inline-flex min-w-0 items-center gap-1 text-[11px]", isOverdue(next.due_at) ? "text-destructive" : "text-success")}
-            title={`${ACTIVITY_LABEL[next.kind] ?? "Atividade"}: ${next.title}`}>
-            <CalendarClock className="h-3 w-3 shrink-0" />
-            <span className="truncate">{card.open_activities > 1 ? `${card.open_activities} atividades` : next.due_at ? formatDate(next.due_at) : "1 atividade"}</span>
-          </span>
-        ) : (
-          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground" title="Última movimentação">
-            <Clock className="h-3 w-3 shrink-0" /><span className="truncate">{formatDate(card.last_at)}</span>
-          </span>
-        )}
         {actions && (
           <div className="ml-auto flex shrink-0 items-center" onPointerDown={stop} onClick={stop}>
             {phone ? (
@@ -68,6 +58,17 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+        )}
+        <div className="flex w-full items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground" title="Criação do negócio — horário de Brasília">
+          <Clock className="mt-0.5 h-3 w-3 shrink-0" />
+          {age === null ? <span>Criação não informada</span> : <span><time dateTime={card.created_at!}>{formatDateTime(card.created_at)}</time> · {age} {age === 1 ? "dia" : "dias"} desde a criação</span>}
+        </div>
+        {next && (
+          <span className={cn("inline-flex w-full min-w-0 items-center gap-1 text-[11px]", isOverdue(next.due_at) ? "text-destructive" : "text-success")}
+            title={`${ACTIVITY_LABEL[next.kind] ?? "Atividade"}: ${next.title}`}>
+            <CalendarClock className="h-3 w-3 shrink-0" />
+            <span className="truncate">{card.open_activities > 1 ? `${card.open_activities} atividades` : next.due_at ? formatDate(next.due_at) : "1 atividade"}</span>
+          </span>
         )}
       </div>
     </div>

@@ -7,6 +7,13 @@ export const formatDate = (iso: string | null | undefined) =>
 export const formatDateTime = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
+/** Complete elapsed days since the original creation timestamp, never the last update. */
+export function daysSinceCreation(iso: string | null | undefined, now = Date.now()): number | null {
+  if (!iso) return null;
+  const created = new Date(iso).getTime();
+  return Number.isFinite(created) ? Math.max(0, Math.floor((now - created) / 86_400_000)) : null;
+}
+
 export function initials(name: string | null | undefined): string {
   const parts = String(name ?? "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
