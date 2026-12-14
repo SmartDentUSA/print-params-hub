@@ -267,7 +267,11 @@ export function CloseDealDialog({ deal, outcome, onClose, onDone }: {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{outcome === "won" ? "Marcar como ganho" : "Marcar como perdido"}</DialogTitle>
-          <DialogDescription>{deal?.nome} — a alteração também é gravada no PipeRun.</DialogDescription>
+          <DialogDescription>
+            {deal?.nome} — {outcome === "won"
+              ? "o Ganho só será confirmado se a proposta mais recente tiver todos os dados e condições aprovados pelo cliente."
+              : "a alteração também é gravada no PipeRun."}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {outcome === "lost" && (

@@ -1,5 +1,6 @@
 // Ganho no CRM → cliente e pedido de venda na Omie.
 // A proposta aceita é a fonte dos dados; nenhum valor ou código é inferido no cliente.
+import { proposalApprovalBlock } from "./crm-proposal-link.ts";
 
 export type OmieParty = {
   entity: "pf" | "pj";
@@ -304,6 +305,9 @@ const responseOrder = (data: any) => {
 
 /** Executa com uma trava por negócio; uma resposta perdida pode ser repetida sem criar outro pedido. */
 export async function exportAcceptedProposalToOmie(sb: any, input: { deal: { id: string }; proposal: OmieProposal; lead: { id: string; omie_codigo_cliente?: number | null }; seller: OmieSellerOwner }, fetchImpl: typeof fetch = fetch) {
+  // Repete a trava aqui para nenhum outro chamador contornar a aprovação do cliente.
+  const approvalBlock = await proposalApprovalBlock(input.proposal);
+  if (approvalBlock) throw new OmieExportError(approvalBlock, 409);
   const block = omieProposalBlock(input.proposal);
   if (block) throw new OmieExportError(block, 409);
   const { data: existing } = await sb.from("crm_omie_exports").select("*").eq("deal_id", input.deal.id).maybeSingle();

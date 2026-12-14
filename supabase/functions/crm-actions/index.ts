@@ -18,7 +18,7 @@ import { boardContact } from "./board-contact.ts";
 import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock, removeOmieOrderForReopen } from "../_shared/omie-order.ts";
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
-import { newProposalToken, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
+import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
 
@@ -506,8 +506,11 @@ async function actionLostReasons() {
 async function exportWonDeal(ctx: Ctx, deal: any) {
   let proposal: any = null;
   try {
-    const { data } = await sb.from("crm_proposals").select("*").eq("deal_id", deal.id).eq("status", "assinada").order("responded_at", { ascending: false }).limit(1).maybeSingle();
+    // A proposta vigente é a última criada. Uma aprovação antiga nunca cobre uma proposta mais nova pendente, recusada ou em alteração.
+    const { data } = await sb.from("crm_proposals").select("*").eq("deal_id", deal.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
     proposal = data;
+    const approvalBlock = await proposalApprovalBlock(proposal);
+    if (approvalBlock) throw new OmieExportError(approvalBlock, 409);
     const block = omieProposalBlock(proposal as any);
     if (block) throw new OmieExportError(block, 409);
     const leadId = await canonicalLeadId(deal.lead_id);

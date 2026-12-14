@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { matchOmieSeller, resolveOmieSeller, buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, omiePartyMissing, omieProposalBlock, removeOmieOrderForReopen, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
+import { matchOmieSeller, resolveOmieSeller, buildOmieClientPayload, buildOmieInstallments, buildOmieOrderPayload, exportAcceptedProposalToOmie, omiePartyMissing, omieProposalBlock, removeOmieOrderForReopen, resolveOmieProducts, upsertOmieClientByDocument, type OmieProposal } from "./omie-order.ts";
 
 const proposal: OmieProposal = {
   id: "ccc55ba9-1204-44ca-b2e7-f030151f6d04",
@@ -20,6 +20,12 @@ Deno.test("Ganho exige proposta aceita", () => {
   assertStringIncludes(omieProposalBlock(null)!, "proposta aceita");
   assertStringIncludes(omieProposalBlock({ ...proposal, status: "visualizada" })!, "proposta aceita");
   assertEquals(omieProposalBlock(proposal), null);
+});
+
+Deno.test("integração da Omie não pode ser chamada sem o aceite completo do cliente", async () => {
+  const mock = omieFetch([]);
+  await assertRejects(() => exportAcceptedProposalToOmie({}, { deal: { id: "d1" }, proposal, lead: { id: "lead1" }, seller: { name: "Daniele" } }, mock.fetchImpl), Error, "aceite completo");
+  assertEquals(mock.calls.length, 0);
 });
 
 Deno.test("Ganho exige cadastro PJ completo, inclusive endereço e contatos", () => {

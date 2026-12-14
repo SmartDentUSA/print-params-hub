@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { acceptanceText, isProposalToken, newProposalToken, proposalLink, proposalTimelineRow, publicProposalView, responseBlock, sha256Hex, proposalContentVersion } from "./crm-proposal-link.ts";
+import { acceptanceText, isProposalToken, newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow, publicProposalView, responseBlock, sha256Hex, proposalContentVersion } from "./crm-proposal-link.ts";
 
 Deno.test("customer response version changes with revised items but not openings", async () => {
   const version = await proposalContentVersion(P);
@@ -75,4 +75,30 @@ Deno.test("o código do aceite muda quando o conteúdo da proposta muda", async 
   assertEquals(a.length, 64);
   assert(a !== b);
   assertEquals(a, await sha256Hex(acceptanceText({ ...P })));
+});
+
+Deno.test("Ganho exige aceite identificado da proposta vigente", async () => {
+  assert((await proposalApprovalBlock(null))?.includes("proposta mais recente"));
+  assert((await proposalApprovalBlock({ ...P, status: "visualizada" }))?.includes("aprovada pelo cliente"));
+  assert((await proposalApprovalBlock({ ...P, status: "assinada", accepted_name: "Ana Souza", responded_at: NOW.toISOString(), accepted_text_hash: null }))?.includes("aceite completo"));
+  const approved = { ...P, status: "assinada", accepted_name: "Ana Souza", responded_at: NOW.toISOString(), accepted_text_hash: await sha256Hex(acceptanceText(P)) };
+  assertEquals(await proposalApprovalBlock(approved), null);
+});
+
+Deno.test("telefone ou endereço diferente do conteúdo aprovado bloqueia o Ganho", async () => {
+  const approved = { ...P, status: "assinada", accepted_name: "Ana Souza", responded_at: NOW.toISOString(), accepted_text_hash: await sha256Hex(acceptanceText(P)) };
+  assert((await proposalApprovalBlock({ ...approved, party: { ...P.party, phone: "5519999991234" } }))?.includes("não correspondem"));
+  assert((await proposalApprovalBlock({ ...approved, party: { ...P.party, address: { city: "São Paulo" } } }))?.includes("nova proposta"));
+});
+
+Deno.test("aceites antigos continuam válidos quando o documento não mudou", async () => {
+  const legacyText = [
+    "Proposta SD-000010", "Cliente: Ana Souza (pf) 12345678901",
+    "2 x Resina Vitality — 250 g · A2 | 450.00 | 900.00",
+    "Frete: 50.00", "Total: 950.00",
+    `Pagamento: ${JSON.stringify({ method: "Boleto", installments: 3 })}`,
+    "Validade: 2026-12-20", "Observacoes: ", "Condicoes: ",
+  ].join("\n");
+  const approved = { ...P, status: "assinada", accepted_name: "Ana Souza", responded_at: NOW.toISOString(), accepted_text_hash: await sha256Hex(legacyText) };
+  assertEquals(await proposalApprovalBlock(approved), null);
 });
