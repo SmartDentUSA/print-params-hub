@@ -46,6 +46,8 @@ Deno.test("marca do time comercial sai do texto e leva grupo e produto", () => {
   assertEquals(r.hit, { kind: "team", group: "grupo_resinas", product: "Resina Vitality" });
   assertEquals(parseTeamMarker("Uma pessoa continua por aqui. [[PASSAR_ATENDENTE]]"), { text: "Uma pessoa continua por aqui.", hit: { kind: "human" } });
   assertEquals(parseTeamMarker("Oi").hit, null);
+  assertEquals(parseTeamMarker("Vou abrir um chamado com o suporte técnico. [[SUPORTE|Scanner T300]]"), { text: "Vou abrir um chamado com o suporte técnico.", hit: { kind: "support", equipment: "Scanner T300" } });
+  assertEquals(parseTeamMarker("Abro o chamado. [[SUPORTE|<equipamento ou produto>]]").hit, { kind: "support", equipment: null });
 });
 
 Deno.test("atalhos de horário", () => {

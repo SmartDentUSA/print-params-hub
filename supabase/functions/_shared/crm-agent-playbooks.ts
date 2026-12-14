@@ -68,10 +68,17 @@ const fillStep = (t: string) => t.replace(/\{\{\s*produto\s*\}\}/gi, "[produto q
 
 /** Marca que o agente escreve no fim da mensagem para o sistema passar o contato ao time comercial. */
 export const teamMarker = (group: string | null) => `[[TIME_COMERCIAL|${group ?? ""}|<produto que o contato quer>]]`;
-export type FlowMark = { kind: "team"; group: string | null; product: string | null } | { kind: "human" };
+/** Pedido de suporte de algo já comprado: vira chamado na tela de Suporte Técnico, nunca negócio no Funil de vendas. */
+export const SUPPORT_MARKER = "[[SUPORTE|<equipamento ou produto>]]";
+export type FlowMark = { kind: "team"; group: string | null; product: string | null } | { kind: "human" } | { kind: "support"; equipment: string | null };
 export function parseTeamMarker(text: string): { text: string; hit: FlowMark | null } {
-  const team = /\[\[\s*TIME_COMERCIAL\s*(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/i, human = /\[\[\s*PASSAR_ATENDENTE\s*\]\]/i;
-  const clean = () => text.replace(new RegExp(team.source, "gi"), "").replace(new RegExp(human.source, "gi"), "").replace(/[ \t]+\n/g, "\n").trim();
+  const team = /\[\[\s*TIME_COMERCIAL\s*(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/i, human = /\[\[\s*PASSAR_ATENDENTE\s*\]\]/i, support = /\[\[\s*SUPORTE\s*(?:\|([^\]]*))?\]\]/i;
+  const clean = () => text.replace(new RegExp(team.source, "gi"), "").replace(new RegExp(human.source, "gi"), "").replace(new RegExp(support.source, "gi"), "").replace(/[ \t]+\n/g, "\n").trim();
+  const s = text.match(support);
+  if (s) {
+    const equipment = (s[1] ?? "").replace(/[<>]/g, "").trim();
+    return { text: clean(), hit: { kind: "support", equipment: equipment && !/equipamento ou produto/i.test(equipment) ? equipment.slice(0, 120) : null } };
+  }
   const m = text.match(team);
   if (m) {
     const product = (m[2] ?? "").replace(/[<>]/g, "").trim();

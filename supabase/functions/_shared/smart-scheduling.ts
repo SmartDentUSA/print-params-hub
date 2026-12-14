@@ -231,7 +231,7 @@ export function schedulingBlock(offer: ActiveOffer): string {
     "- Depois de [[HORARIO|n]] ou [[SEM_HORARIO|...]] não faça mais perguntas.",
     "- Interesse comercial num equipamento, software ou solução (preço, proposta, condições de pagamento ou pedido para falar com um especialista): o caminho é a demonstração com o especialista. Responda o que souber em uma frase e termine com [[AGENDAR|<produto de interesse>]]; o sistema informa o nome do especialista e os horários. Não ofereça \"encaminhar ao comercial\" no lugar disso.",
     "- Resinas, insumos e materiais (preço, compra, reposição, quantidade): NUNCA use [[AGENDAR]] nem ofereça demonstração. Siga o fluxo de resinas e insumos: loja online ou especialista do time comercial.",
-    "- Suporte de algo que o contato já comprou (instalação, validade, defeito, garantia, manutenção, uso do equipamento ou do material): NUNCA use [[AGENDAR]] nem o fluxo do time comercial. Responda o que souber e, se precisar de uma pessoa, diga que alguém da equipe continua por aqui e termine com [[PASSAR_ATENDENTE]].",
+    "- Suporte de algo que o contato já comprou (instalação, validade, defeito, garantia, manutenção, uso do equipamento ou do material): NUNCA use [[AGENDAR]] nem o fluxo do time comercial. Siga a regra fixa de suporte (marca [[SUPORTE]]).",
     "- Nunca escreva que vai encaminhar, registrar o atendimento ou consultar a agenda sem terminar a mesma mensagem com a marca correspondente: sem a marca nada acontece e o contato fica sem resposta.",
   ];
   if (offer?.options.length) {
@@ -253,14 +253,14 @@ export function isSupply(product: string | null | undefined): boolean {
  * vira oferta de horários; o resto vira encaminhamento ao time. Pergunta ("quer que eu encaminhe?") não é promessa, e
  * "vou te passar o link" ou "vou consultar a compatibilidade" também não: passar/consultar/registrar só contam com destino de pessoa ou agenda.
  */
-export function impliedAction(text: string, schedOn: boolean, supply = false): "offer" | "team" | "human" | null {
+export function impliedAction(text: string, schedOn: boolean, supply = false): "offer" | "team" | "support" | null {
   const t = plain(text);
   const verb = String.raw`\b(?:vou|irei|vamos)\s+(?:te\s+|lhe\s+|ja\s+|agora\s+)?`;
   const promise = new RegExp(`${verb}(?:encaminh|transfer|acion|conect|direcion)\\w*`).test(t)
     || new RegExp(`${verb}(?:pass|registr|consult|solicit|pedir)\\w*\\b[^.?!]{0,40}\\b(?:especialista|vendedor|consultor|time|equipe|comercial|agenda|atendimento|suporte)`).test(t)
     || /\bespecialista\b[^.?!]{0,60}\b(dara sequencia|vai continuar|vai entrar em contato|vai falar|falara|entrara em contato|dara continuidade)\b/.test(t);
   if (!promise) return null;
-  if (/\b(suporte|instal\w*|assistencia tecnica|defeito|garantia|validade|manutencao|conserto)\b/.test(t)) return "human";
+  if (/\b(suporte|instal\w*|assistencia tecnica|defeito|garantia|validade|manutencao|conserto)\b/.test(t)) return "support";
   if (schedOn && /\b(agenda|agendar|agendamento|demonstracao|horarios?)\b/.test(t)) return "offer";
   if (schedOn && !supply && /\b(preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
   return "team";
