@@ -1,6 +1,8 @@
-# Auditoria — WE ARE DIGITAL / CIOSP 2027
+# Auditoria — BEYOND DIGITAL / CIOSP 2027
 
-Somente leitura. Nada foi alterado no sistema. Base: documento WE ARE DIGITAL e o arquivo "Fluxo padrão de eventos". Evento conferido: 44º Congresso Internacional de Odontologia de São Paulo (27–30/01/2027).
+Somente leitura. Nada foi alterado no sistema. Base: documento BEYOND DIGITAL e o arquivo "Fluxo padrão de eventos". Evento conferido: 44º Congresso Internacional de Odontologia de São Paulo (27–30/01/2027).
+
+Nome da campanha: **BEYOND DIGITAL.** — Real People. Real Stories. Real Impact. (substitui "WE ARE DIGITAL" dos documentos enviados). O nome ainda não aparece em nenhum formulário, página ou texto do sistema.
 
 ## Resultado por item do documento
 
@@ -8,7 +10,7 @@ Somente leitura. Nada foi alterado no sistema. Base: documento WE ARE DIGITAL e 
 |---|---|---|
 | Evento | Ativo, tipo feira/congresso, 08h–19h, 4 dias, estande J161, capa PT/EN/ES, texto "sobre" em PT | Endereço público (slug) vazio; textos EN/ES vazios; sem campos de objetivo, orçamento e responsáveis; sem as 10 fases do ciclo de vida (hoje só ativo/inativo) |
 | Rito de criação | Ao criar o evento, os 3 formulários (leads, KOL Expansão, distribuição) nascem sozinhos; criação de pastas no Drive conforme os dias | Formulários sempre criados, sem escolher por tipo de evento; landing rascunho, links e QR por canal não são gerados; repetir o processo sem duplicar ainda não testado |
-| Formulários | 3 ativos e ligados ao evento: Cadastro de leads (11 campos), KOL Expansão (13), Distribuição (24); QR Code por formulário | 0 respostas e 0 landing pages ligadas; formulário WE ARE DIGITAL (participação) não existe |
+| Formulários | 3 ativos e ligados ao evento: Cadastro de leads (11 campos), KOL Expansão (13), Distribuição (24); QR Code por formulário | 0 respostas e 0 landing pages ligadas; formulário BEYOND DIGITAL (participação) não existe |
 | Rastreabilidade | Formulários guardam origem e UTM (source, medium, campaign, term); campanhas podem ser ligadas ao evento; links curtos | Sem link/QR por canal para o evento; UTM Content é lido pela página, mas a gravação na entrada do lead precisa ser confirmada; formulário sem número de versão; QR sem identificador próprio |
 | CRM | Regra de Ouro, origem congelada, distribuição em funil próprio, KOL Expansão no funil KOL | Encaminhamento de "comunidade" e "educação" não existe; receita originada x influenciada por evento não é separada |
 | Palestrantes | Página de autoagendamento, convites, regras 45 min + 30 min, cadastro de profissionais com nome artístico | 0 convites, 0 horários, lista de palestrantes vazia; sem campo de pilar; nenhum evento CIOSP 2026 cadastrado para recuperar temas |
@@ -29,7 +31,7 @@ Somente leitura. Nada foi alterado no sistema. Base: documento WE ARE DIGITAL e 
 ## Ordem sugerida de construção (após sua aprovação de cada etapa)
 
 1. Definir o slug do evento e ligar os 3 formulários a links/QR por canal.
-2. Formulário e página de participação WE ARE DIGITAL, com autorização de imagem e envio para pasta individual no Drive.
+2. Formulário e página de participação BEYOND DIGITAL, com autorização de imagem e envio para pasta individual no Drive.
 3. Curadoria (recebido, aprovado, editado, publicado).
 4. Convites e programação dos palestrantes, com pilares; teste de regressão da TV.
 5. Landing única do evento.
