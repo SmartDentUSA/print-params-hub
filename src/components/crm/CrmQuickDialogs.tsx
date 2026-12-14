@@ -21,6 +21,7 @@ export function useCrmRefresh() {
   const qc = useQueryClient();
   return (dealId?: string) => {
     qc.invalidateQueries({ queryKey: ["crm-board"] });
+    qc.invalidateQueries({ queryKey: ["crm-company-history"] });
     if (dealId) qc.invalidateQueries({ queryKey: ["crm-deal", dealId] });
   };
 }

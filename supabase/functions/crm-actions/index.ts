@@ -22,6 +22,7 @@ import { leadSummaryActions } from "./lead-summary.ts";
 import { sellerPhotoIndex } from "./seller-photo.ts";
 import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
 import { isStatementTimeout, readWithTimeoutRetry } from "./read-retry.ts";
+import { loadCompanyHistory } from "./company-history.ts";
 import { newProposalToken, proposalApprovalBlock, proposalLink, proposalTimelineRow } from "../_shared/crm-proposal-link.ts";
 import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, canAccessDeal, closeBlock, reopenBlock, crmAccess, contractParty, defaultContractEntity, piperunLocalDateTime, proposalTotals, safeFileName, type Actor, isCrmFirst, pipelineMoveMode, targetStage, CARRIERS, PAYMENT_METHODS_MRR, PAYMENT_METHODS_PS, DASHBOARD_PERIODS, dashboardRange, contactView, splitSellers } from "./rules.ts";
@@ -1746,6 +1747,12 @@ async function actionProposalLink(ctx: Ctx, raw: unknown) {
 }
 
 const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
+  company_history: async (ctx, raw) => {
+    const { deal_id } = parse(DealIn, raw);
+    const deal = await loadDeal(ctx, deal_id);
+    if (!deal) throw new HttpError("Negócio não encontrado.", 404);
+    return { history: await loadCompanyHistory(sb, ctx.actor, deal) };
+  },
   board: actionBoard, dashboard: actionDashboard, deal: actionDeal, move_stage: actionMove, move_pipeline: actionMovePipeline, lost_reasons: () => actionLostReasons(), close: actionClose, reopen: actionReopen,
   add_note: actionNote, add_voice_note: actionVoiceNote, transcribe_activity_audio: actionTranscribeActivityAudio, add_activity: actionActivity, toggle_activity: actionToggle, delete_activity: actionActivityDelete,
   schedule_meeting: actionMeeting, meeting_report: actionMeetingReport, conversation: actionConversation, send_message: actionSend,
