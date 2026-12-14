@@ -1,19 +1,19 @@
 # Auditoria — WE ARE DIGITAL / CIOSP 2027
 
-Somente leitura. Nada foi alterado no sistema. Evento conferido: 44º Congresso Internacional de Odontologia de São Paulo (27–30/01/2027).
+Somente leitura. Nada foi alterado no sistema. Base: documento WE ARE DIGITAL e o arquivo "Fluxo padrão de eventos". Evento conferido: 44º Congresso Internacional de Odontologia de São Paulo (27–30/01/2027).
 
 ## Resultado por item do documento
 
 | Item | O que já existe | O que falta |
 |---|---|---|
-| Evento | Ativo, tipo feira/congresso, 08h–19h, 4 dias, estande J161, capa PT/EN/ES, texto "sobre" em PT | Endereço público (slug) vazio; textos EN/ES vazios; sem campos de objetivo, orçamento e responsáveis |
-| Rito de criação | Formulário de distribuição é criado sozinho ao criar o evento; existem rotinas para clonar o de leads e o de KOL Expansão; criação de pastas no Drive | Não há um passo único que gere tudo e possa ser repetido sem duplicar; reexecução ainda não testada |
+| Evento | Ativo, tipo feira/congresso, 08h–19h, 4 dias, estande J161, capa PT/EN/ES, texto "sobre" em PT | Endereço público (slug) vazio; textos EN/ES vazios; sem campos de objetivo, orçamento e responsáveis; sem as 10 fases do ciclo de vida (hoje só ativo/inativo) |
+| Rito de criação | Ao criar o evento, os 3 formulários (leads, KOL Expansão, distribuição) nascem sozinhos; criação de pastas no Drive conforme os dias | Formulários sempre criados, sem escolher por tipo de evento; landing rascunho, links e QR por canal não são gerados; repetir o processo sem duplicar ainda não testado |
 | Formulários | 3 ativos e ligados ao evento: Cadastro de leads (11 campos), KOL Expansão (13), Distribuição (24); QR Code por formulário | 0 respostas e 0 landing pages ligadas; formulário WE ARE DIGITAL (participação) não existe |
-| Rastreabilidade | Formulários guardam origem e UTM (source, medium, campaign, term); campanhas podem ser ligadas ao evento; links curtos | Sem link/QR por canal registrado para o evento; utm_content e versão do formulário a confirmar |
+| Rastreabilidade | Formulários guardam origem e UTM (source, medium, campaign, term); campanhas podem ser ligadas ao evento; links curtos | Sem link/QR por canal para o evento; UTM Content é lido pela página, mas a gravação na entrada do lead precisa ser confirmada; formulário sem número de versão; QR sem identificador próprio |
 | CRM | Regra de Ouro, origem congelada, distribuição em funil próprio, KOL Expansão no funil KOL | Encaminhamento de "comunidade" e "educação" não existe; receita originada x influenciada por evento não é separada |
 | Palestrantes | Página de autoagendamento, convites, regras 45 min + 30 min, cadastro de profissionais com nome artístico | 0 convites, 0 horários, lista de palestrantes vazia; sem campo de pilar; nenhum evento CIOSP 2026 cadastrado para recuperar temas |
 | TV | Página da TV e agenda pública do evento existentes, lendo o próprio evento | Depende do slug; nada a construir — apenas teste de regressão |
-| Landing oficial | Agenda pública em /evento/… | Landing única com pilares, especialistas, comunidade, experiências e "minha agenda" não existe |
+| Landing oficial | Agenda pública em /evento/… | Landing única com pilares, especialistas, comunidade e experiências não existe; agenda do visitante e PDF também não |
 | Comunidade | Sorteio público e formulários já registram autorização | Página "Faça parte", identificação segura, envio público de foto/vídeo, registro e revogação de autorização de imagem não existem; hoje o envio de mídia exige login da equipe |
 | Drive | Pasta do evento criada com 32 destinos; envio de mídia com legenda por IA (usado no IN26: 552 mídias; CIPRO: 99) | 0 mídias no CIOSP; sem pasta por participante, sem status aprovado/editado/publicado, sem curadoria |
 | Testeira LED / galeria | Nada | Tudo |
@@ -40,7 +40,8 @@ Somente leitura. Nada foi alterado no sistema. Evento conferido: 44º Congresso 
 
 - Evento: `smartops_events` id `1987fd7b-…a133`; `slug` nulo; `speakers` vazio; `speaker_rules` 45/30; `drive_subfolders` com 32 chaves.
 - Formulários: `smartops_forms` com `event_id` (finalidades `feira_evento`, `kol_expansao`, `distribuicao`); 0 linhas em `smartops_form_landing_pages` e `lead_form_submissions`.
-- Gatilho em `smartops_events`: só `trg_event_clone_distribuicao_form`; `fn_clone_lead_form_for_event` e `fn_clone_kol_expansao_form_for_event` existem, ponto de chamada a confirmar.
+- Gatilho de inserção em `smartops_events` (`trg_event_clone_distribuicao_form`) gera os três formulários, chamando `fn_clone_lead_form_for_event` e `fn_clone_kol_expansao_form_for_event` (regra em supabase/functions/AGENTS.md).
+- `smartops_events` não tem colunas de fase, orçamento, objetivo ou responsáveis.
 - `event-drive-media-upload` valida sessão do usuário (sem envio anônimo); `event_drive_media.status` é técnico, não de curadoria.
 - `event_participants` (0 linhas) e `event_sales` (144) só aparecem nos tipos gerados, sem tela.
 - TV (`/agenda-tv/:slug`) e agenda (`/evento/:slug`) leem `smartops_events` direto; não tocar.
