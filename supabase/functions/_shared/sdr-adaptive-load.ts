@@ -3,7 +3,7 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
-import { fieldValues, meetingInsights, normText, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
@@ -287,6 +287,12 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
     lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
   ]);
+  // Landing page publicada do formulário do produto: só os trechos ligados ao que o contato falou por último.
+  const page = form ? await safe("landing page", async () => {
+    const { data, error } = await sb.from("smartops_form_landing_pages").select("content").eq("form_id", form.id).eq("status", "published").order("updated_at", { ascending: false }).limit(1);
+    if (error) throw new Error(error.message);
+    return pickRelevant(pageLines(data?.[0]?.content), input.userMessages.slice(-3).join(" "), 12);
+  }, [] as string[]) : [];
   const facts = lead ? FACTS.filter(([k]) => lead[k] != null && String(lead[k]).trim()).map(([k, label]) => `${label}: ${clip(lead[k], 120)}`) : [];
   // Um mesmo título (ex.: a mesma página vista várias vezes) entra uma vez só, na data mais recente.
   const seen = new Set<string>();
@@ -297,7 +303,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   return {
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, values) : null,
-    lead: { known: !!lead, facts, history }, knowledge, playbook, insights,
+    lead: { known: !!lead, facts, history }, knowledge, page, playbook, insights,
     source: { lead, form, values },
   };
 }

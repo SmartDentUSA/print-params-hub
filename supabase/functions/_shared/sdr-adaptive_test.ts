@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { adaptiveBlock, fieldValues, fieldVisible, matchProduct, qualification, trackInterest, type CatalogProduct, type FormField } from "./sdr-adaptive.ts";
+import { adaptiveBlock, fieldValues, fieldVisible, matchProduct, pageLines, qualification, trackInterest, type CatalogProduct, type FormField } from "./sdr-adaptive.ts";
 
 const catalog: CatalogProduct[] = [
   { id: "chair", name: "CHAIRSIDE SMART A.I. PRO", category: "Soluções", aliases: [] },
@@ -139,4 +139,13 @@ Deno.test("Frases de depoimentos não viram afirmações técnicas nem promessa 
   assert(text.includes("não como promessa de resultado igual para todos nem validação clínica/regulatória"));
   assert(text.includes("nunca inventar ou combinar falas"));
   assertEquals(text.includes("## Conhecimento validado sobre o produto"), false);
+});
+
+Deno.test("landing page vira linhas de texto, sem preço, condições nem links", () => {
+  const lines = pageLines({
+    hero: { title: "Chairside Smart A.I. Pro", sub: "Escaneamento, desenho com IA e impressão 3D dentro da clínica.", image_url: "https://x/y.png" },
+    faq: { title: "Perguntas frequentes", items: [{ q: "É só um scanner?", a: "Não. É um conjunto de captura, CAD e impressão." }] },
+    price: { value: "R$ 99.000,00 à vista no boleto" }, conditions: { text: "Parcelamento em até 12x sem juros no cartão" },
+  });
+  assertEquals(lines, ["Escaneamento, desenho com IA e impressão 3D dentro da clínica.", "É só um scanner? — Não. É um conjunto de captura, CAD e impressão."]);
 });

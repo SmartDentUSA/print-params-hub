@@ -179,6 +179,7 @@ export function agentSystemPrompt(a: AgentConfig, vars: AgentVars, withTools: bo
   const parts = [`Você é ${a.assistant_name || a.name || "o assistente"}, assistente de IA${a.company_name ? ` da ${a.company_name}` : ""}, atendendo contatos pelo WhatsApp.`];
   if (a.company_description?.trim()) parts.push(`# Empresa\n${a.company_description.trim()}`);
   if (a.personality?.trim()) parts.push(`# Personalidade\n${a.personality.trim()}`);
+  if (vars.leadName?.trim()) parts.push(`# Contato\nNome do contato (cadastro ou perfil do WhatsApp): ${vars.leadName.replace(/\s+/g, " ").trim().slice(0, 60)}. Chame pelo primeiro nome se for nome de pessoa; se ele disser na conversa como prefere ser chamado, use esse.`);
   if (a.instructions?.trim()) parts.push(`# Instruções\n${fillVariables(a.instructions, v).trim()}`);
   if (a.welcome_message?.trim()) parts.push(`# Mensagem de boas-vindas (já enviada ao contato; não repita)\n${fillVariables(a.welcome_message, v).trim()}`);
   const tz = vars.timeZone ?? "America/Sao_Paulo";

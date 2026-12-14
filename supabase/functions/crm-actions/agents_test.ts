@@ -40,6 +40,8 @@ Deno.test("só ferramentas ligadas entram no prompt, e o teste não as recebe", 
   assertEquals(test.includes("# Ferramentas"), false);
   assertEquals(agentSystemPrompt(a, { leadName: "Ana" }, true).includes("# Ferramentas"), true);
   assertEquals(test.includes("Nunca informe preços"), true);
+  assertEquals(test.includes("perfil do WhatsApp): Ana."), true);
+  assertEquals(agentSystemPrompt(a, {}, false).includes("# Contato"), false);
 });
 
 Deno.test("instâncias: só ativas e conectadas entram; uma instância pertence a um agente", async () => {
