@@ -1,3 +1,74 @@
 /* Ficha do lead (Público / Lista) embutida na janela do negócio: sem altura fixa de tela. */
 .crm-lead-embed .intel-detail { height: auto; max-height: none; overflow: visible; }
 .crm-lead-embed.intel-dark { border-radius: 10px; }
+
+.crm-premium {
+  font-family: 'Poppins', 'Host Grotesk', system-ui, sans-serif;
+  color: hsl(var(--crm-ink));
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.crm-premium :is(h1, h2, h3, .crm-contact-name) {
+  font-family: 'Host Grotesk', 'Poppins', system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+.crm-workspace { border-radius: 22px; background: hsl(var(--crm-canvas) / .6); padding: 18px; }
+.crm-navigation {
+  border: 1px solid hsl(var(--crm-line)); border-radius: 14px;
+  background: hsl(var(--crm-surface) / .9); padding: 5px;
+  box-shadow: 0 4px 18px -14px hsl(var(--crm-ink) / .2);
+}
+.crm-navigation [role=tab] { border: 0; border-radius: 10px; margin: 0; padding: 10px 14px; font-size: 12px; }
+.crm-navigation [role=tab][aria-selected=true] { background: hsl(var(--primary) / .1); color: hsl(var(--primary)); }
+.crm-board-heading { padding: 5px 2px 8px; }
+.crm-board-heading h1 { font-size: 30px; font-weight: 600; }
+.crm-filter-surface { padding: 16px; border: 1px solid hsl(var(--crm-line)); border-radius: 16px; background: hsl(var(--crm-surface) / .85); }
+.crm-column { border-radius: 18px; background: hsl(var(--crm-ink) / .025); padding: 5px; }
+.crm-column-heading { border-radius: 14px; padding: 14px; background: hsl(var(--crm-surface) / .9); border-color: hsl(var(--crm-line)); }
+.crm-column-heading h3 { font-size: 15px; }
+.crm-deal-card {
+  border-radius: 16px; border: 1px solid hsl(var(--crm-line));
+  background: linear-gradient(145deg, hsl(var(--crm-surface)), hsl(var(--crm-surface) / .92));
+  padding: 16px; box-shadow: 0 5px 18px -14px hsl(var(--crm-ink) / .24);
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+.crm-deal-card:hover { border-color: hsl(var(--primary) / .4); box-shadow: 0 12px 28px -18px hsl(var(--crm-ink) / .3); }
+.crm-contact-avatar { background: linear-gradient(145deg, hsl(var(--primary) / .14), hsl(var(--primary) / .04)); border: 1px solid hsl(var(--primary) / .12); color: hsl(var(--primary)); }
+.crm-contact-name { font-size: 16px; font-weight: 600; line-height: 1.25; }
+.crm-contact-fields { border-color: hsl(var(--crm-line) / .8); }
+.crm-contact-fields > div { border-radius: 8px; padding: 2px 0; }
+.crm-contact-fields dt { background: hsl(var(--primary) / .055); border-color: hsl(var(--primary) / .12); color: hsl(var(--primary)); }
+.crm-contact-fields dd { font-size: 12px; line-height: 1.45; color: hsl(var(--crm-caption)); }
+.crm-product-strip { border: 1px solid hsl(var(--primary) / .1); border-radius: 10px; background: hsl(var(--primary) / .045); padding: 9px; }
+.crm-card-footer { border-top: 1px solid hsl(var(--crm-line) / .7); padding-top: 10px; }
+.crm-legend { border-radius: 14px; border-color: hsl(var(--crm-line)); background: hsl(var(--crm-surface) / .75); }
+.crm-deal-shell { border-radius: 22px; border-color: hsl(var(--crm-line)); background: hsl(var(--crm-surface)); box-shadow: 0 28px 80px -30px hsl(var(--crm-ink) / .4); }
+.crm-deal-sidebar { background: linear-gradient(165deg, hsl(var(--primary) / .07), hsl(var(--crm-surface)) 65%); border-color: hsl(var(--crm-line)); padding: 24px; }
+.crm-deal-sidebar > div:first-child { align-items: stretch; }
+.crm-deal-tabs { background: hsl(var(--crm-surface)); border-color: hsl(var(--crm-line)); padding-block: 8px; }
+.crm-deal-tabs [role=tab] { height: 34px; padding-inline: 10px; gap: 6px; border-radius: 9px; }
+.crm-deal-tabs [role=tab][data-state=active] { background: hsl(var(--primary) / .08); color: hsl(var(--primary)); }
+.crm-deal-content { background: hsl(var(--crm-canvas) / .45); padding: 24px; }
+.crm-deal-content [role=tabpanel] > section, .crm-contact-section, .crm-info-surface { border: 1px solid hsl(var(--crm-line)); background: hsl(var(--crm-surface)); border-radius: 16px; padding: 20px; }
+.crm-deal-content ol.space-y-4 > li { background: hsl(var(--crm-canvas) / .45); border: 1px solid hsl(var(--crm-line) / .6); border-radius: 12px; padding: 12px 14px; }
+.crm-deal-content label { font-size: 12px; color: hsl(var(--crm-caption)); }
+.crm-deal-content input, .crm-deal-content textarea { border-radius: 9px; }
+.crm-deal-content input:disabled, .crm-deal-content textarea:disabled { opacity: 1; background: hsl(var(--crm-canvas) / .65); color: hsl(var(--crm-ink)); }
+.crm-field-label { display: flex; align-items: center; gap: 6px; }
+.crm-premium .crm-lead-embed.intel-dark {
+  --bg: hsl(var(--crm-canvas)); --surface: hsl(var(--crm-surface));
+  --surface2: hsl(var(--crm-canvas)); --surface3: hsl(var(--crm-canvas));
+  --border: hsl(var(--crm-line)); --border2: hsl(var(--crm-line));
+  --text: hsl(var(--crm-ink)); --muted: hsl(var(--crm-caption)); --muted2: hsl(var(--crm-caption));
+  --accent: hsl(var(--primary)); --accent2: hsl(var(--success)); --accent3: hsl(var(--warning));
+  font-family: 'Poppins', system-ui, sans-serif !important; border-radius: 14px;
+}
+.crm-premium .crm-lead-embed :is(.lead-name, .ltv-val, h2, h3) { font-family: 'Host Grotesk', 'Poppins', system-ui, sans-serif; }
+@media (max-width: 640px) {
+  .crm-workspace { padding: 10px; border-radius: 16px; }
+  .crm-deal-shell { flex-direction: column; height: 96dvh; width: calc(100vw - 16px); }
+  .crm-deal-shell .crm-deal-sidebar { width: 100%; max-height: 35dvh; border-right: 0; border-bottom: 1px solid hsl(var(--crm-line)); padding: 16px; }
+  .crm-deal-content { padding: 14px; }
+  .crm-deal-content [role=tabpanel] > section { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .crm-deal-card { transition: none; } }

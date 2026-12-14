@@ -46,7 +46,7 @@ function toForm(lead: Record<string, any> | null): Form {
 
 function Section({ title, badge, highlight, children }: { title: string; badge?: string; highlight?: boolean; children: React.ReactNode }) {
   return (
-    <section className={cn("rounded-xl border p-4", highlight && "border-primary/50 bg-primary/5")}>
+    <section className={cn("crm-contact-section rounded-xl border p-4", highlight && "border-primary/50 bg-primary/5")}>
       <div className="mb-3 flex items-center gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
         {badge && <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-primary-foreground">{badge}</span>}

@@ -1,13 +1,13 @@
 export const CRM_CLIENT_COLORS = {
-  nao_cliente: { color: "bg-white border border-slate-400", label: "Não cliente" },
-  verde: { color: "bg-green-500", label: "Última compra até 3 meses" },
-  amarelo: { color: "bg-yellow-400", label: "Última compra há mais de 3 até 9 meses" },
-  vermelho: { color: "bg-red-500", label: "Última compra há mais de 9 meses ou cliente sem data" },
+  nao_cliente: { color: "bg-crm-client-none border border-muted-foreground/60", label: "Não cliente" },
+  verde: { color: "bg-crm-client-recent", label: "Última compra até 3 meses" },
+  amarelo: { color: "bg-crm-client-warm", label: "Última compra há mais de 3 até 9 meses" },
+  vermelho: { color: "bg-crm-client-old", label: "Última compra há mais de 9 meses ou cliente sem data" },
 };
 
 export function CrmClientLegend() {
   return (
-    <section aria-label="Legenda das cores dos leads" className="rounded-lg border bg-card px-3 py-2">
+    <section aria-label="Legenda das cores dos leads" className="crm-legend rounded-lg border bg-card px-3 py-2.5">
       <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">Cor antes do nome · última compra</p>
       <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-muted-foreground">
         {Object.entries(CRM_CLIENT_COLORS).map(([key, { color, label }]) => (

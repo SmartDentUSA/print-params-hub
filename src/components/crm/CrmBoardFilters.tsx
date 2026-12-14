@@ -9,7 +9,7 @@ export function CrmBoardFilters({ filters, onApply }: { filters: ContactFilters;
   const [draft, setDraft] = useState(filters);
   useEffect(() => setDraft(filters), [filters.origin, filters.product, filters.area, filters.specialty]);
   const fields = [{ key: "origin", label: "Origem dos leads" }, { key: "product", label: "Produto de interesse" }, { key: "area", label: "Área de atuação" }, { key: "specialty", label: "Especialidade" }] as const;
-  return <form aria-label="Filtros do contato" className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); onApply(draft); }}>
+  return <form aria-label="Filtros do contato" className="crm-filter-surface flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); onApply(draft); }}>
     {fields.map(({ key, label }) => <label key={key} className="min-w-[160px] flex-1 space-y-1 text-xs text-muted-foreground">
       <span>{label}</span>
       <Input className="h-9" aria-label={label} placeholder="Todos" maxLength={120} value={draft[key]} list={key === "area" || key === "specialty" ? `crm-filter-${key}` : undefined} onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))} />

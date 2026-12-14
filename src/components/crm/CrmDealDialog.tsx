@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRightLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Mail,
-  FileText, MessageCircle, PenLine, Plus, RotateCcw, Trash2, Video, X,
+  FileText, FolderOpen, History, Info, ListTodo, MessageCircle, Package, PenLine, Phone, Plus, RotateCcw, Trash2, UserRound, Video, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -34,9 +34,10 @@ const LeadDetailPanel = lazy(() => import("@/components/smartops/LeadDetailPanel
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function Field({ label, value, copy }: { label: string; value: React.ReactNode; copy?: string | null }) {
+  const Icon = /mail/i.test(label) ? Mail : /telefone/i.test(label) ? Phone : /produto/i.test(label) ? Package : /responsável/i.test(label) ? UserRound : Info;
   return (
     <div className="border-b py-2.5 last:border-b-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="crm-field-label text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</p>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-sm">
         <span className="min-w-0 break-words">{value || "—"}</span>
         {copy && (
@@ -208,7 +209,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
   return (
     <>
       <Dialog open={!!dealId} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="flex h-[92vh] max-w-[1240px] gap-0 overflow-hidden p-0 [&>button.absolute]:hidden">
+        <DialogContent className="crm-premium crm-deal-shell flex h-[92vh] max-w-[1240px] gap-0 overflow-hidden p-0 [&>button.absolute]:hidden">
           <DialogTitle className="sr-only">{nome}</DialogTitle>
           <DialogDescription className="sr-only">Detalhes do negócio</DialogDescription>
           {q.isLoading && <div className="flex flex-1 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
@@ -221,7 +222,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
           {d && ref && (
             <>
               {/* Lateral */}
-              <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-r bg-gradient-to-b from-primary/10 via-background to-background p-5">
+              <aside className="crm-deal-sidebar flex w-[310px] shrink-0 flex-col overflow-y-auto border-r bg-gradient-to-b from-primary/10 via-background to-background p-5">
                 <div className="flex flex-col items-center text-center">
                   <CrmContactHeader contact={{ ...d.lead, nome, email, telefone: d.lead?.telefone_normalized || d.lead?.telefone_raw || d.person?.telefone_normalized, origem_lead: d.deal.origin_name || d.deal.piperun_origin_name || d.lead?.origem_primeiro_contato || d.lead?.origem_campanha || d.lead?.form_name || d.lead?.source }} />
                   <div className="mt-2 flex items-center gap-2">
@@ -233,7 +234,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                         <SelectContent>{d.stages.map((s) => <SelectItem key={s.id} value={s.id}>{s.display_name}</SelectItem>)}</SelectContent>
                       </Select>
                     ) : (
-                      <span className={cn("rounded-md px-2 py-1 text-xs font-semibold", d.deal.status === "ganha" ? "bg-emerald-100 text-emerald-800" : "bg-destructive/10 text-destructive")}>
+                      <span className={cn("rounded-md px-2 py-1 text-xs font-semibold", d.deal.status === "ganha" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
                         {d.deal.status === "ganha" ? "Ganho" : "Perdido"}
                       </span>
                     )}
@@ -261,7 +262,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                   )}
                   {isOpen && (
                     <div className="grid grid-cols-2 gap-2">
-                      <Button variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                      <Button variant="outline" className="border-success/30 bg-success/5 text-success hover:bg-success/10 hover:text-success"
                         onClick={() => setClosing({ deal: ref, outcome: "won" })}>Ganho</Button>
                       <Button variant="outline" className="border-destructive/40 bg-destructive/5 text-destructive hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => setClosing({ deal: ref, outcome: "lost" })}>Perdido</Button>
@@ -295,10 +296,14 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
               {/* Conteúdo */}
               <Tabs value={tab} onValueChange={setTab} className="flex min-w-0 flex-1 flex-col">
-                <div className="flex items-center justify-between gap-2 border-b px-4">
+                <div className="crm-deal-tabs flex items-center justify-between gap-2 border-b px-4">
                   <TabsList className="h-12 flex-1 justify-start gap-0.5 overflow-x-auto bg-transparent p-0">
-                    {[["historico", "Histórico"], ["atividades", "Atividades"], ["agendamentos", "Agendamentos"], ["propostas", `Propostas${d.proposals.length ? ` (${d.proposals.length})` : ""}`], ["arquivos", "Arquivos"], ["contato", "Informações do Contato"], ["negocio", "Informações do Negócio"]].map(([v, l]) => (
-                      <TabsTrigger key={v} value={v} className="whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">{l}</TabsTrigger>
+                    {[
+                      { value: "historico", label: "Histórico", Icon: History }, { value: "atividades", label: "Atividades", Icon: ListTodo },
+                      { value: "agendamentos", label: "Agendamentos", Icon: CalendarDays }, { value: "propostas", label: `Propostas${d.proposals.length ? ` (${d.proposals.length})` : ""}`, Icon: FileText },
+                      { value: "arquivos", label: "Arquivos", Icon: FolderOpen }, { value: "contato", label: "Informações do Contato", Icon: UserRound }, { value: "negocio", label: "Informações do Negócio", Icon: Info },
+                    ].map(({ value, label, Icon }) => (
+                      <TabsTrigger key={value} value={value} className="whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none"><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}</TabsTrigger>
                     ))}
                   </TabsList>
                   <div className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
@@ -313,7 +318,7 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-5">
+                <div className="crm-deal-content flex-1 overflow-y-auto p-5">
                   <TabsContent value="historico" className="mt-0 space-y-6">
                     <section>
                       <div className="mb-3 flex items-center justify-between">
@@ -404,13 +409,13 @@ export function CrmDealDialog({ dealId, position, total, onPrev, onNext, onClose
 
                   <TabsContent value="negocio" className="mt-0 space-y-6">
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl border border-primary/20 bg-primary/5 p-4"><p className="text-xs font-medium text-primary">Número</p><p className="mt-1 text-xl font-semibold">#{d.deal.piperun_deal_id ?? "—"}</p></div>
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-medium text-emerald-700">Valor total</p><p className="mt-1 text-xl font-semibold">{formatBRL(d.deal.value)}</p></div>
-                      <div className="rounded-xl border bg-muted/40 p-4"><p className="text-xs font-medium text-muted-foreground">Data de criação</p><p className="mt-1 text-xl font-semibold">{formatDate(d.deal.piperun_created_at ?? d.deal.created_at)}</p></div>
+                      <div className="crm-info-surface rounded-xl border p-4"><p className="flex items-center gap-1.5 text-xs font-medium text-primary"><Info className="h-4 w-4" />Número</p><p className="mt-2 text-xl font-semibold">#{d.deal.piperun_deal_id ?? "—"}</p></div>
+                      <div className="crm-info-surface rounded-xl border p-4"><p className="flex items-center gap-1.5 text-xs font-medium text-success"><Package className="h-4 w-4" />Valor total</p><p className="mt-2 text-xl font-semibold">{formatBRL(d.deal.value)}</p></div>
+                      <div className="crm-info-surface rounded-xl border p-4"><p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><CalendarDays className="h-4 w-4" />Data de criação</p><p className="mt-2 text-xl font-semibold">{formatDate(d.deal.piperun_created_at ?? d.deal.created_at)}</p></div>
                     </div>
                     <CrmStagePath key={`${d.deal.id}:${d.pipeline?.id ?? ""}`} d={d} isOpen={isOpen} pending={move.isPending || movePipeline.isPending}
                       onMoveStage={(id) => move.mutate(id)} onMovePipeline={(pipeline_id, stage_id) => movePipeline.mutate({ pipeline_id, stage_id })} />
-                    <div className="rounded-xl border p-4">
+                    <div className="crm-info-surface rounded-xl border p-4">
                       <div className="grid gap-x-8 sm:grid-cols-2">
                         <div>
                           <Field label="Origem do negócio" value={d.deal.origin_name ?? d.deal.piperun_origin_name} />

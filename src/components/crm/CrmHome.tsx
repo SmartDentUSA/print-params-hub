@@ -4,6 +4,7 @@ import { Bot, BrainCircuit, Kanban, LayoutDashboard, LayoutTemplate, Loader2, Us
 import { cn } from "@/lib/utils";
 import { CrmBoard } from "./CrmBoard";
 import { CrmTabErrorBoundary } from "./CrmTabErrorBoundary";
+import "@/styles/crm.css";
 
 const CrmDashboard = lazy(() => import("./CrmDashboardHome"));
 const CrmProposalTemplates = lazy(() => import("./CrmProposalTemplates"));
@@ -33,8 +34,8 @@ export function CrmHome() {
   }, { replace: true });
 
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="Áreas do CRM" className="flex gap-1 overflow-x-auto border-b">
+    <div className="crm-premium crm-workspace space-y-5">
+      <div role="tablist" aria-label="Áreas do CRM" className="crm-navigation flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => select(t.id)}
             className={cn("-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors",

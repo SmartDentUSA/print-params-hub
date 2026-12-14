@@ -24,6 +24,12 @@ export default {
 				'brand-body': ['Poppins', '"Host Grotesk"', 'system-ui', 'sans-serif'],
 			},
 			colors: {
+				'crm-client': {
+					none: 'hsl(var(--crm-client-none))',
+					recent: 'hsl(var(--crm-client-recent))',
+					warm: 'hsl(var(--crm-client-warm))',
+					old: 'hsl(var(--crm-client-old))',
+				},
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',
 				ring: 'hsl(var(--ring))',

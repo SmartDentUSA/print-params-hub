@@ -21,21 +21,21 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
   const next = card.next_activity;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
-    <div className={cn("rounded-xl border bg-card p-3 text-left shadow-sm transition-shadow hover:shadow-md", dragging && "rotate-1 shadow-lg ring-2 ring-primary/30")}>
+    <div className={cn("crm-deal-card rounded-xl border bg-card p-3 text-left shadow-sm transition-shadow hover:shadow-md", dragging && "rotate-1 shadow-lg ring-2 ring-primary/30")}>
       <CrmContactHeader contact={card} />
       {(card.empresa || card.piperun_deal_id) && <div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground"><span className="truncate">{card.empresa}</span>{card.piperun_deal_id && <span className="shrink-0">#{card.piperun_deal_id}</span>}</div>}
-      <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
+      <div className="crm-product-strip mt-3 flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
         <Package className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">{card.produto || "Sem produto"}</span>
         {Number(card.value) > 0 && <span className="ml-auto shrink-0 font-medium text-foreground">{formatBRL(card.value)}</span>}
       </div>
-      <div className="mt-2.5 flex items-center gap-1.5">
+      <div className="crm-card-footer mt-3 flex items-center gap-1.5">
         <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-md border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[11px] font-medium text-primary">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: stage?.color ?? "hsl(var(--primary))" }} />
           <span className="truncate">{stage?.display_name ?? card.stage_name ?? "Sem etapa"}</span>
         </span>
         {next ? (
-          <span className={cn("inline-flex min-w-0 items-center gap-1 text-[11px]", isOverdue(next.due_at) ? "text-destructive" : "text-emerald-700")}
+          <span className={cn("inline-flex min-w-0 items-center gap-1 text-[11px]", isOverdue(next.due_at) ? "text-destructive" : "text-success")}
             title={`${ACTIVITY_LABEL[next.kind] ?? "Atividade"}: ${next.title}`}>
             <CalendarClock className="h-3 w-3 shrink-0" />
             <span className="truncate">{card.open_activities > 1 ? `${card.open_activities} atividades` : next.due_at ? formatDate(next.due_at) : "1 atividade"}</span>

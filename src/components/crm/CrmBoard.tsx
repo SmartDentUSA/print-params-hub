@@ -31,8 +31,8 @@ function Column({ stage, cards, count, value, canLoadMore, onLoadMore, actions, 
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled: dropDisabled });
   return (
-    <section aria-label={`Etapa ${stage.display_name}`} className="flex w-[292px] shrink-0 flex-col">
-      <header className="rounded-xl border bg-card px-3 py-2.5">
+    <section aria-label={`Etapa ${stage.display_name}`} className="crm-column flex w-[310px] shrink-0 flex-col">
+      <header className="crm-column-heading rounded-xl border bg-card px-3 py-2.5">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: stage.color ?? "hsl(var(--primary))" }} />
           <h3 className="truncate text-sm font-semibold">{stage.display_name}</h3>
@@ -40,7 +40,7 @@ function Column({ stage, cards, count, value, canLoadMore, onLoadMore, actions, 
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{formatBRL(value)}</p>
       </header>
-      <div ref={setNodeRef} className={cn("mt-2 flex min-h-[140px] flex-1 flex-col gap-2 rounded-xl p-1 transition-colors", isOver && "bg-primary/5 ring-2 ring-primary/30")}>
+      <div ref={setNodeRef} className={cn("mt-2 flex min-h-[140px] flex-1 flex-col gap-3 rounded-xl p-1 transition-colors", isOver && "bg-primary/5 ring-2 ring-primary/30")}>
         {cards.map((c) => <CrmDealCard key={c.id} card={c} stage={stage} actions={actions} />)}
         {cards.length === 0 && (
           <div className="flex h-20 items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">Arraste negócios para cá</div>
@@ -161,7 +161,7 @@ export function CrmBoard() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="crm-board-heading flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{data.pipeline.display_name}</h1>
           <p className="text-sm text-muted-foreground">Negócios {({ open: "em aberto", won: "ganhos", lost: "perdidos", deleted: "excluídos" } as Record<string, string>)[status]} de {ownerLabel}</p>
@@ -232,7 +232,7 @@ export function CrmBoard() {
           </Select>
         )}
         <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
-          {data.board.total_count.toLocaleString("pt-BR")} negócios · <span className="font-semibold text-emerald-700">{formatBRL(data.board.total_value)}</span>
+          {data.board.total_count.toLocaleString("pt-BR")} negócios · <span className="font-semibold text-success">{formatBRL(data.board.total_value)}</span>
         </p>
       </div>
 

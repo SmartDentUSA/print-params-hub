@@ -20,23 +20,23 @@ export function CrmContactHeader({ contact }: { contact: HeaderContact }) {
     { label: "Origem do lead", Icon: Megaphone, value: contact.origem_lead || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
     { label: "Área de atuação", Icon: Briefcase, value: contact.area_atuacao || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
     { label: "Especialidade", Icon: Stethoscope, value: contact.especialidade || "Especialidade não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
-    { label: "Scanner", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-300" },
-    { label: "Impressora", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300" },
+    { label: "Scanner", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" },
+    { label: "Impressora", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" },
   ];
   return (
     <section aria-label="Identificação do contato" className="min-w-0 text-left">
       <div className="flex items-start gap-2.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-xs font-semibold text-muted-foreground">{initials(contact.nome)}</div>
+        <div className="crm-contact-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-xs font-semibold text-muted-foreground">{initials(contact.nome)}</div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span role="img" aria-label={clientColor.label} className={`h-2 w-2 shrink-0 rounded-full ${clientColor.color}`} title={clientColor.label} />
-            <p className="break-words text-sm font-semibold leading-tight">{contact.nome}</p>
+            <p className="crm-contact-name break-words text-sm font-semibold leading-tight">{contact.nome}</p>
           </div>
           <p className="mt-0.5 break-all text-[11px] text-muted-foreground">{contact.email || "E-mail não informado"}</p>
           <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground"><Phone className="h-3 w-3 shrink-0" aria-hidden="true" />{contact.telefone || "Telefone não informado"}</p>
         </div>
       </div>
-      <dl className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
+      <dl className="crm-contact-fields mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
         {tags.map(({ label, Icon, value, tone }) => (
           <div key={label} title={`${label}: ${value}`} className="grid grid-cols-[24px_minmax(0,1fr)] items-start gap-2">
             <dt className={`flex h-6 w-6 items-center justify-center rounded-md border ${tone}`}>

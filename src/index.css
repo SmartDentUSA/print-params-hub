@@ -2,6 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Smart Dent CRM: scoped brand palette; no changes to public pages. */
+.crm-premium {
+  --primary: 225 23% 27%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 225 23% 27%;
+  --crm-surface: 0 0% 100%;
+  --crm-canvas: 222 38% 95%;
+  --crm-line: 222 25% 87%;
+  --crm-ink: 225 23% 27%;
+  --crm-caption: 223 16% 44%;
+  --crm-client-none: 0 0% 100%;
+  --crm-client-recent: 142 71% 45%;
+  --crm-client-warm: 45 93% 47%;
+  --crm-client-old: 0 78% 56%;
+}
+.dark .crm-premium, .crm-premium.dark {
+  --primary: 225 43% 78%;
+  --primary-foreground: 225 23% 15%;
+  --ring: 225 43% 78%;
+  --crm-surface: 225 23% 13%;
+  --crm-canvas: 225 25% 10%;
+  --crm-line: 225 19% 23%;
+  --crm-ink: 222 38% 95%;
+  --crm-caption: 222 20% 70%;
+}
+
 /* Sistema tipográfico moderno (variáveis base) */
 @import './styles/typography-system.css';
 
