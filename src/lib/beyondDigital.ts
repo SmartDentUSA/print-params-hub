@@ -3,6 +3,7 @@
  * fotos e vídeos em blocos direto para a pasta do Drive do evento.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { bdAuthenticatedRequest } from "./beyondDigitalRequest";
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/beyond-digital`;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
@@ -77,19 +78,8 @@ export function bdShareUrl(eventShortName: string | null, source = "grupos", eve
   return `https://www.smartdent.com.br/beyond-digital?${q.toString()}`;
 }
 
-async function headers(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  return { apikey: ANON, Authorization: `Bearer ${data.session?.access_token ?? ANON}` };
-}
-
 export async function bdCall<T = any>(body: Record<string, unknown>): Promise<T> {
-  const res = await fetch(FN_URL, { method: "POST", headers: { ...(await headers()), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const json = await res.json().catch(() => null);
-  if (!res.ok || json?.ok === false) {
-    const err = json?.error;
-    throw new Error(typeof err === "string" ? err : "Não foi possível concluir agora. Tente novamente.");
-  }
-  return json as T;
+  return bdAuthenticatedRequest<T>(body, { url: FN_URL, anonKey: ANON, auth: supabase.auth, fetch: (input, init) => fetch(input, init) });
 }
 
 /** Envia um arquivo em blocos, com novas tentativas em falhas temporárias. */

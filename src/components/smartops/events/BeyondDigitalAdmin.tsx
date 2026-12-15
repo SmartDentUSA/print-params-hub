@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { QrCodeButton } from "@/components/smartops/QrCodeButton";
 import { shortenUrl } from "@/utils/shortLink";
 import { BD_CASE_WORKFLOW_STAGES, BD_MEDIA_PURPOSE_LABELS, bdCall, bdShareUrl, type BdMediaPurpose } from "@/lib/beyondDigital";
+import { BdAuthenticationError } from "@/lib/beyondDigitalRequest";
+import { AuthPage } from "@/components/AuthPage";
 
 type Media = { id: string; kind: "photo" | "video"; purpose: BdMediaPurpose; original_filename: string; generated_filename: string; size_bytes: number; drive_file_id: string | null; drive_web_view_link: string | null; status: string; curation: string; selected: boolean };
 type Participation = {
@@ -44,6 +46,20 @@ const STATUS: Record<string, string> = { recebida: "Recebida", em_analise: "Em a
 const MATCH: Record<string, string> = { telefone_e_email: "Cliente identificado (telefone e e-mail)", telefone: "Cadastro existente pelo telefone", email: "Cadastro existente pelo e-mail", novo: "Cadastro novo" };
 const TERM_STATUS: Record<string, string> = { rascunho: "Rascunho", aprovado: "Aprovado", substituido: "Substituído" };
 
+function CommunityLogin({ onSuccess }: { onSuccess?: () => void }) {
+  const qc = useQueryClient();
+  return <div>
+    <p role="alert" className="rounded-md border p-4 text-sm">Sua sessão expirou ou não foi reconhecida. Entre novamente para acessar a comunidade.</p>
+    <AuthPage onAuthSuccess={async () => {
+      onSuccess?.();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["beyond-digital-events"] }),
+        qc.invalidateQueries({ queryKey: ["beyond-digital-admin"] }),
+      ]);
+    }} />
+  </div>;
+}
+
 /** Área da comunidade dentro de Profissionais: diretório, landing page e curadoria. */
 export function BeyondDigitalWorkspace() {
   const [eventId, setEventId] = useState("");
@@ -58,6 +74,7 @@ export function BeyondDigitalWorkspace() {
   }, [eventId, events]);
 
   if (isLoading) return <div className="flex justify-center py-16"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
+  if (error instanceof BdAuthenticationError) return <CommunityLogin />;
   if (error) return <p className="rounded-md border p-4 text-sm text-muted-foreground">{(error as Error).message}</p>;
   if (!events.length) return <p className="rounded-md border p-6 text-sm text-muted-foreground">Nenhum evento tem a comunidade BEYOND DIGITAL configurada.</p>;
 
@@ -114,8 +131,10 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
   const [filter, setFilter] = useState("todas");
   const [busy, setBusy] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
 
   if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
+  if (needsLogin || error instanceof BdAuthenticationError) return <CommunityLogin onSuccess={() => setNeedsLogin(false)} />;
   if (error || !data) return <p className="text-sm text-muted-foreground">{(error as Error)?.message || "Não foi possível carregar."}</p>;
 
   const run = async (body: Record<string, unknown>, ok?: string) => {
@@ -125,7 +144,10 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
       qc.setQueryData(key, res.overview);
       if (ok) toast.success(ok);
       return true;
-    } catch (e) { toast.error((e as Error).message); return false; } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof BdAuthenticationError) setNeedsLogin(true);
+      toast.error((e as Error).message); return false;
+    } finally { setBusy(false); }
   };
 
   const latest = data.terms[0];

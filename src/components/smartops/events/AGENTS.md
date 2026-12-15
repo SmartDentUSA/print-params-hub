@@ -12,4 +12,5 @@
 - Participation links and the optional same-origin landing preview carry the selected event ID through `evento`, so the professional joins the event being managed without bypassing the public publication gate.
 - Participation photo and video pickers share one ordered file queue and the existing upload handler; render lists by MIME category while retaining queue indices so progress and removal target the correct file.
 - Participation requires WhatsApp code verification before any existing profile is returned; Instagram is required, and only the single phone-verified canonical lead may have area/specialty edited. The optional clinical-case section stores planning and one of the seven fixed workflow stages on the participation; before/after images use `beyond_digital_media.purpose` (`case_before`/`case_after`), share the same file limit, Drive folder, consent and curation, and are never published automatically.
+- BEYOND DIGITAL staff requests never substitute the public key for a missing session; renew once on 401 and offer the existing administrative login on failure, preserving server-side role checks and public phone-code errors.
 
