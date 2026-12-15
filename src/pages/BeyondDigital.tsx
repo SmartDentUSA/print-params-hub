@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, ImagePlus, Loader2, MapPin, ShieldCheck, Trash2, UserRound, Video } from "lucide-react";
+import { ArrowDown, CalendarDays, CheckCircle2, Droplets, ImagePlus, Layers, Loader2, MapPin, Monitor, Paintbrush, Printer, ScanLine, ShieldCheck, Sun, Trash2, UserRound, Video } from "lucide-react";
 import logo from "@/assets/smartdent-logo-light.png.asset.json";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { trackingFromSearch } from "@/lib/eventTracking";
@@ -10,6 +10,7 @@ import { BD_CASE_WORKFLOW_STAGES, BD_PHOTO_ACCEPT, BD_VIDEO_ACCEPT, bdCall, bdCh
 import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonomy";
 
 const NAVY = "#363E56", ORANGE = "#E56838", ICE = "#EDF0F7", SLATE = "#546085";
+const CASE_STAGE_ICONS = [ScanLine, Monitor, Layers, Printer, Droplets, Sun, Paintbrush];
 
 const fmtDay = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "long" }) : "");
 function eventPeriod(start: string | null, end: string | null) {
@@ -361,13 +362,30 @@ export default function BeyondDigital() {
                           placeholder="Descreva o planejamento e as etapas do tratamento realizado." />
                       </div>
                       {casePhotoField("after")}
-                      <div>
-                        <label htmlFor="bd-case-stage" className="mb-1 block text-sm font-medium">Etapa do fluxo digital</label>
-                        <select id="bd-case-stage" className={field} value={caseStage} onChange={(e) => setCaseStage(e.target.value)}>
-                          <option value="">Selecione na lista</option>
-                          {BD_CASE_WORKFLOW_STAGES.map((stage) => <option key={stage.value} value={stage.value}>{stage.number} — {stage.label}</option>)}
-                        </select>
-                      </div>
+                      <fieldset>
+                        <legend className="mb-1 text-sm font-medium">Etapas do fluxo</legend>
+                        <p className="mb-3 text-xs" style={{ color: SLATE }}>Selecione uma etapa utilizada no seu caso (opcional).</p>
+                        <ol className="rounded-xl border border-border bg-background p-2">
+                          {BD_CASE_WORKFLOW_STAGES.map((stage, index) => {
+                            const Icon = CASE_STAGE_ICONS[index];
+                            const selected = caseStage === stage.value;
+                            return (
+                              <li key={stage.value}>
+                                <label className="relative flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-muted" style={selected ? { background: ICE, color: NAVY } : {}}>
+                                  <input type="radio" name="bd-case-stage" value={stage.value} checked={selected} disabled={busy} onChange={() => setCaseStage(stage.value)} aria-label={`${stage.number} — ${stage.label}`} className="peer sr-only" />
+                                  <span className="pointer-events-none absolute inset-0 rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-ring" aria-hidden />
+                                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                                  <span className="text-xs tabular-nums" style={{ color: SLATE }}>{stage.number}</span>
+                                  <span className={`min-w-0 flex-1 ${selected ? "font-semibold" : ""}`}>{stage.label}</span>
+                                  {selected && <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />}
+                                </label>
+                                {index < BD_CASE_WORKFLOW_STAGES.length - 1 && <ArrowDown className="my-0.5 ml-3 h-3 w-3 text-muted-foreground" aria-hidden />}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        {caseStage && <button type="button" disabled={busy} onClick={() => setCaseStage("")} className="mt-2 rounded text-xs underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ color: SLATE }}>Limpar seleção da etapa</button>}
+                      </fieldset>
                     </section>
                     <div className="rounded-xl border border-[#c9d0e2] p-4">
                       <p className="text-sm font-semibold">Autorização de uso de imagem <span className="font-normal" style={{ color: SLATE }}>(versão {ctx.term!.version})</span></p>
