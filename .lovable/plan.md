@@ -1,85 +1,77 @@
-# Auditoria — BEYOND DIGITAL / CIOSP 2027
+# BEYOND DIGITAL — Implementação da Fase P0
 
-Somente leitura. Nada foi alterado no sistema. Base: documento BEYOND DIGITAL e o arquivo "Fluxo padrão de eventos". Evento conferido: 44º Congresso Internacional de Odontologia de São Paulo (27–30/01/2027).
+Base: sua autorização da Fase P0 e a auditoria já feita. Evento de lançamento: CIOSP 2027 (27–30/01/2027). Execução por etapas: ao fim de cada uma entrego as evidências e paro até você aprovar a seguinte.
 
-Nome da campanha: **BEYOND DIGITAL.** — Real People. Real Stories. Real Impact. (substitui "WE ARE DIGITAL" dos documentos enviados). O nome ainda não aparece em nenhum formulário, página ou texto do sistema.
+## Proteções válidas em todas as etapas
 
-## Resultado por item do documento
+- Página da TV das palestras: nenhum arquivo, dado ou comportamento alterado; teste de regressão a cada etapa.
+- Regra de Ouro e origem original do lead intactas; novas interações registradas à parte.
+- Nenhuma base nova de profissionais: a comunidade aponta para o cadastro central.
+- Nada duplicado ao repetir automações; eventos existentes recebem os recursos sem recriação.
+- Nenhuma mídia publicada automaticamente; jornada pública fechada até homologação e termo aprovado.
 
-| Item | O que já existe | O que falta |
-|---|---|---|
-| Evento | Ativo, tipo feira/congresso, 08h–19h, 4 dias, estande J161, capa PT/EN/ES, texto "sobre" em PT | Endereço público (slug) vazio; textos EN/ES vazios; sem campos de objetivo, orçamento e responsáveis; sem as 10 fases do ciclo de vida (hoje só ativo/inativo) |
-| Rito de criação | Ao criar o evento, os 3 formulários (leads, KOL Expansão, distribuição) nascem sozinhos; criação de pastas no Drive conforme os dias | Formulários sempre criados, sem escolher por tipo de evento; landing rascunho, links e QR por canal não são gerados; repetir o processo sem duplicar ainda não testado |
-| Formulários | 3 ativos e ligados ao evento: Cadastro de leads (11 campos), KOL Expansão (13), Distribuição (24); QR Code por formulário | 0 respostas e 0 landing pages ligadas; formulário BEYOND DIGITAL (participação) não existe |
-| Rastreabilidade | Formulários guardam origem e UTM (source, medium, campaign, term); campanhas podem ser ligadas ao evento; links curtos | Sem link/QR por canal para o evento; UTM Content é lido pela página, mas a gravação na entrada do lead precisa ser confirmada; formulário sem número de versão; QR sem identificador próprio |
-| CRM | Regra de Ouro, origem congelada, distribuição em funil próprio, KOL Expansão no funil KOL | Encaminhamento de "comunidade" e "educação" não existe; receita originada x influenciada por evento não é separada |
-| Palestrantes | Página de autoagendamento, convites, regras 45 min + 30 min, cadastro de profissionais com nome artístico | 0 convites, 0 horários, lista de palestrantes vazia; sem campo de pilar; nenhum evento CIOSP 2026 cadastrado para recuperar temas |
-| TV | Página da TV e agenda pública do evento existentes, lendo o próprio evento | Depende do slug; nada a construir — apenas teste de regressão |
-| Landing oficial | Agenda pública em /evento/… | Landing única com pilares, especialistas, comunidade e experiências não existe; agenda do visitante e PDF também não |
-| Comunidade | Sorteio público e formulários já registram autorização | Página "Faça parte", identificação segura, envio público de foto/vídeo, registro e revogação de autorização de imagem não existem; hoje o envio de mídia exige login da equipe |
-| Drive | Pasta do evento criada com 32 destinos; envio de mídia com legenda por IA (usado no IN26: 552 mídias; CIPRO: 99) | 0 mídias no CIOSP; sem pasta por participante, sem status aprovado/editado/publicado, sem curadoria |
-| Testeira LED / galeria | Nada | Tudo |
-| Indicadores | Métricas por formulário, campanhas por evento, tabelas de participantes e vendas de evento (144 vendas de IN26 e CIPRO) | Tabelas de participantes/vendas sem tela; sem custo do evento, CPL, CAC, ROI; sem painel único do evento |
-| IA e comparativos | Painéis de IA do evento (texto e imagem) | Resumos de perfil, objeções e comparação entre edições |
+## Etapas
 
-## Pontos de atenção
+### Etapa 1 — Padronização dos eventos
+- Slug automático, único e editável; o endereço antigo continua funcionando quando o slug muda.
+- Novos dados do evento: objetivos, orçamento, responsáveis, cronograma e fase do ciclo de vida (10 fases).
+- Recursos por evento, liga/desliga: formulários aplicáveis, comunidade BEYOND DIGITAL, brindes e benefícios.
+- Botão "Completar estrutura" que gera só o que falta (Drive, formulários, landing rascunho, links), sem duplicar.
+- Aplicar ao CIOSP 2027, que hoje está sem slug.
 
-- O lançamento nos grupos (15/12) depende de um link funcional que ainda não existe: sem slug, sem landing e sem formulário de participação.
-- Envio público de fotos e vídeos mexe com dados pessoais e imagem: precisa de autorização registrada e de limites de envio antes de abrir ao público.
-- Itens marcados "a confirmar" precisam de uma segunda leitura antes de virar tarefa.
+### Etapa 2 — Rastreabilidade
+- Links e QR Codes por canal e por formulário, cada um com identificador próprio e ligado ao evento.
+- Conferir e garantir a gravação de todos os UTMs, incluindo UTM Content, e da versão do formulário em cada resposta.
+- Registro da cadeia evento → campanha → canal → link/QR → landing → formulário → resposta → profissional → participação.
+- Receita originada x influenciada: definida nesta etapa como regra de cálculo (originada = primeira origem é o evento; influenciada = participou depois de já ter origem), exibida no painel só no P1.
 
-## Distinção de arquitetura (terceiro arquivo)
+### Etapa 3 — Comunidade BEYOND DIGITAL
+- Vínculo permanente de pertencimento ao movimento, preso ao cadastro central.
+- Participações por evento (várias por pessoa), com histórias, depoimentos e mídias.
+- Estrutura de brindes e benefícios por evento (modelos, cores, tamanhos, estoque, reservas, entregas, movimentações), só os dados; a tela de gestão fica no P1. Tamanho guardado na reserva.
+- Entrar na comunidade não cria oportunidade comercial.
 
-BEYOND DIGITAL é um movimento permanente; o CIOSP 2027 é só o lançamento. A comunidade precisa de cadastro próprio, independente do evento, com histórico de participações em vários eventos. Hoje não existe nada disso: nem cadastro da comunidade, nem autorização de imagem, nem controle de camisetas (tamanho, modelo, status, retirada, estoque).
+### Etapa 4 — Formulário público e identificação segura
+- Formulário "BEYOND DIGITAL" criado no gerenciador existente, com perguntas já existentes, ligado ao evento.
+- Identificação por celular e e-mail: a tela nunca mostra dados do cadastro encontrado; o vínculo é feito internamente. Sem correspondência segura, vira cadastro simplificado; caso duvidoso vai para revisão manual.
+- Entrada dessas respostas fora do funil de Vendas, registrando a participação e a interação na timeline.
 
-## Ordem de construção (a do seu arquivo, após aprovação de cada etapa)
+### Etapa 5 — Autorização de imagem e envio de arquivos
+- Termo versionado, separado do consentimento comercial; versão 1 marcada "em validação jurídica".
+- Registro de participante, finalidade, versão, data, horário, arquivos e revogação; revogar tira o material de qualquer uso público controlado.
+- Envio de fotos e vídeos com limites de tamanho, quantidade e formato, conferência do conteúdo real do arquivo, armazenamento privado e acesso só da equipe.
+- Pasta individual do participante no Drive do evento, criada uma única vez.
+- Confirmação de recebimento ao participante.
 
-P0
-1. Slug e endereço público do evento.
-2. Criação padronizada de eventos, repetível sem duplicar e com formulários conforme o tipo.
-3. Rastreabilidade de formulários, links e QR Codes por canal.
-4. Cadastro da comunidade BEYOND DIGITAL (inclui camisetas).
-5. Formulário público de participação, reutilizando perguntas existentes.
-6. Identificação segura de clientes existentes, sem duplicar nem sobrescrever origem.
-7. Autorização de imagem (com revogação) e envio para pasta individual no Drive.
-8. Landing inicial para divulgação.
+### Etapa 6 — Landing inicial
+- Página BEYOND DIGITAL. — Real People. Real Stories. Real Impact., com a identidade enviada, informações do CIOSP 2027, chamada para participar, formulário integrado e confirmação.
+- Feita na estrutura de landing pages existente; fica em rascunho até a homologação.
 
-P1
-9. Curadoria de fotos e vídeos. 10. Agendamento dos palestrantes. 11. Seis pilares. 12. Landing completa. 13. Galeria. 14. Testeira LED. 15. Painel operacional e comercial.
+### Etapa 7 — Homologação P0
+- Cenários: criar evento; repetir criação; cliente existente; novo participante; envio público; revogação; QR por canal; venda posterior; TV sem regressão.
 
-P2
-16. Agenda pessoal e PDF. 17. IA e comparativos.
+## Evidências entregues ao fim de cada etapa
 
-Protegido em todas as etapas: página da TV. Divulgação pública só depois de homologar formulário, identificação e envio seguro.
+Arquivos e telas alterados; tabelas, funções e regras de acesso criadas ou alteradas; testes executados e resultado; verificação de duplicidade, segurança, rastreabilidade e compatibilidade com eventos existentes; pendências e limitações. Nada é dado como homologado só por estar implementado.
 
-## Regras definidas por você (quarto arquivo)
+## Pendências suas (não bloqueiam as etapas 1 a 3)
 
-- Comunidade permanente, internacional e independente dos eventos, usando o cadastro central existente: nenhuma base nova de profissionais, só o vínculo de pertencimento e as participações por evento.
-- Participar da comunidade não depende de haver camiseta.
-- Tamanho da camiseta fica na participação/reserva, não na ficha comercial do lead.
-- Camisetas (proposta): tradicional marinho para participantes; polo marinho para KOLs e parceiros; polo laranja para equipe operacional; camisa social marinho para equipe institucional e comercial. Tamanhos PP a XXG. Fluxo: validação da participação, tamanho, reserva conforme estoque, retirada no estande J161, registro da entrega.
-- Autorização de imagem separada da autorização de comunicação comercial; registrar versão do termo, data, horário, finalidade, participante, arquivos e revogação.
-- Rito de criação: slug automático, único e editável; formulários conforme o tipo; landing rascunho; QR por canal e formulário; comunidade e brindes opcionais; painel automático.
-- Identificação pública sem expor dados cadastrais. Regra de Ouro intacta; nova participação nunca sobrescreve a origem.
+- Validação jurídica do termo de imagem (bloqueia a liberação pública).
+- Aprovação da pergunta "tamanho da camiseta" e das regras de distribuição (fica fora do formulário até lá).
+- Limites de envio: proponho 10 arquivos por participação, fotos até 15 MB (JPG, PNG, HEIC) e vídeos até 200 MB (MP4, MOV).
+- Programação do CIOSP 2026 (só para o P1).
 
-## Pendências suas antes de liberar ao público
+## Fora desta fase
 
-- Aprovar modelos e distribuição das camisetas e confirmar tamanhos com o fornecedor.
-- Validação jurídica do termo de imagem (o texto sugerido entra como versão 1, marcada como "em validação").
-- Autorização expressa para a pergunta "tamanho da camiseta" no formulário de participação, exceção à regra de não criar campos novos.
-- Programação do CIOSP 2026: não existe no sistema; preciso que seja enviada.
-
-## Primeira entrega proposta ao aprovar (14–18/12)
-
-Etapas 1 a 8 do P0, nesta ordem, cada uma conferida antes da seguinte. Camisetas, curadoria, palestrantes, galeria, LED e painel ficam para as datas do seu cronograma (07–22/01).
+P1: curadoria, palestrantes, seis pilares, landing completa, galeria, testeira LED, gestão de benefícios, painel. P2: agenda pessoal, PDF, IA e comparativos.
 
 ## Detalhes técnicos
 
-- Evento: `smartops_events` id `1987fd7b-…a133`; `slug` nulo; `speakers` vazio; `speaker_rules` 45/30; `drive_subfolders` com 32 chaves.
-- Formulários: `smartops_forms` com `event_id` (finalidades `feira_evento`, `kol_expansao`, `distribuicao`); 0 linhas em `smartops_form_landing_pages` e `lead_form_submissions`.
-- Gatilho de inserção em `smartops_events` (`trg_event_clone_distribuicao_form`) gera os três formulários, chamando `fn_clone_lead_form_for_event` e `fn_clone_kol_expansao_form_for_event` (regra em supabase/functions/AGENTS.md).
-- `smartops_events` não tem colunas de fase, orçamento, objetivo ou responsáveis.
-- `event-drive-media-upload` valida sessão do usuário (sem envio anônimo); `event_drive_media.status` é técnico, não de curadoria.
-- `event_participants` (0 linhas) e `event_sales` (144) só aparecem nos tipos gerados, sem tela.
-- TV (`/agenda-tv/:slug`) e agenda (`/evento/:slug`) leem `smartops_events` direto; não tocar.
-- Sem tabelas de consentimento de imagem, galeria ou orçamento de evento.
+- Estado confirmado: `smartops_events` sem slug no CIOSP e sem colunas de fase, orçamento, objetivos ou responsáveis; gatilho de inserção gera os 3 formulários; `event-drive-media-upload` exige sessão; `event_participants` vazia e sem tela; nenhuma tabela de comunidade, consentimento ou brindes. Gravação de `utm_content` na entrada do lead ainda não confirmada: é o primeiro passo da etapa 2.
+- Etapa 1: migração com colunas novas em `smartops_events`, tabela de aliases de slug (mesmo padrão dos aliases de distribuição) e função idempotente de provisionamento; `EventAgendaTV` e `EventPublicAgenda` não são editados, apenas resolvem o slug como hoje.
+- Etapa 2: tabela de links rastreáveis por evento/formulário/canal reutilizando o encurtador existente; coluna de versão em `smartops_forms` copiada para a resposta; ajuste em `smart-ops-ingest-lead` seguindo o AGENTS.md da função.
+- Etapa 3: tabelas `community_members` (lead_id único, canônico, `merged_into IS NULL`), `community_participations` (membro + evento, única), `event_benefits`, `event_benefit_stock`, `event_benefit_reservations`, `event_benefit_movements`; RLS só equipe; sem acesso anônimo.
+- Etapa 4: nova finalidade de formulário `comunidade`, roteada no ingest para um handler próprio (sem lia-assign, sem deal), como já ocorre com `distribuicao` e `kol_expansao`; função pública de identificação que devolve apenas um token de participação.
+- Etapa 5: tabelas `image_consent_terms` (versões) e `image_consents`; bucket privado; função pública de envio validando token, tipo real do arquivo e limites por participação; cópia para o Drive pela função de pastas existente; `event_drive_media` ganha vínculo com a participação.
+- Etapa 6: `smartops_form_landing_pages` ligada ao formulário da comunidade, com `resolveAssetUrl` para imagens no www.
+- Testes: unitários para slug, idempotência, roteamento sem deal, identificação sem vazamento e limites de envio; conferência no navegador das telas e regressão da TV.
