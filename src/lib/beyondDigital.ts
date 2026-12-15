@@ -15,13 +15,22 @@ export type BdContext = { open: boolean; preview: boolean; event: BdEvent; limit
 const PHOTO_EXT: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif" };
 const VIDEO_EXT: Record<string, string> = { mp4: "video/mp4", mov: "video/quicktime" };
 const ACCEPTED = new Set([...Object.values(PHOTO_EXT), "image/pjpeg", ...Object.values(VIDEO_EXT)]);
-export const BD_ACCEPT = ".jpg,.jpeg,.png,.heic,.heif,.mp4,.mov,image/jpeg,image/png,image/heic,image/heif,video/mp4,video/quicktime";
+export const BD_PHOTO_ACCEPT = ".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic,image/heif";
+export const BD_VIDEO_ACCEPT = ".mp4,.mov,video/mp4,video/quicktime";
+export const BD_ACCEPT = `${BD_PHOTO_ACCEPT},${BD_VIDEO_ACCEPT}`;
 
 /** Tipo do arquivo; alguns celulares não informam o tipo de fotos HEIC, então vale a extensão. */
 export function bdMimeType(file: { name: string; type: string }): string {
   if (ACCEPTED.has(file.type)) return file.type;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   return PHOTO_EXT[ext] ?? VIDEO_EXT[ext] ?? file.type;
+}
+
+/** Cada seletor aceita apenas sua categoria, sem alterar os limites compartilhados. */
+export function bdCheckMediaKind(file: { name: string; type: string }, kind: "photo" | "video"): string | null {
+  const mime = bdMimeType(file);
+  const allowed = kind === "photo" ? new Set([...Object.values(PHOTO_EXT), "image/pjpeg"]) : new Set(Object.values(VIDEO_EXT));
+  return allowed.has(mime) ? null : `${file.name}: ${kind === "photo" ? "escolha apenas fotos JPG, PNG ou HEIC neste campo" : "escolha apenas vídeos MP4 ou MOV neste campo"}.`;
 }
 
 /** Mesma regra do servidor: tipos aceitos e tamanho máximo por foto e por vídeo. */

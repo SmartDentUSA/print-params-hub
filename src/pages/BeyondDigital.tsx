@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, ImagePlus, Loader2, MapPin, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, CheckCircle2, ImagePlus, Loader2, MapPin, ShieldCheck, Trash2, UserRound, Video } from "lucide-react";
 import logo from "@/assets/smartdent-logo-light.png.asset.json";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { trackingFromSearch } from "@/lib/eventTracking";
-import { BD_ACCEPT, bdCall, bdCheckSelection, bdUploadFile, type BdContext } from "@/lib/beyondDigital";
+import { BD_PHOTO_ACCEPT, BD_VIDEO_ACCEPT, bdCall, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdUploadFile, type BdContext } from "@/lib/beyondDigital";
 
 const NAVY = "#363E56", ORANGE = "#E56838", ICE = "#EDF0F7", SLATE = "#546085";
 
@@ -44,7 +44,6 @@ export default function BeyondDigital() {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState<Sending[]>([]);
   const [done, setDone] = useState<{ failed: number } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title = "BEYOND DIGITAL. | Smart Dent";
@@ -55,14 +54,18 @@ export default function BeyondDigital() {
   const canJoin = !!ctx && (ctx.open || ctx.preview) && !!ctx.term;
   const period = useMemo(() => eventPeriod(ctx?.event.start_date ?? null, ctx?.event.end_date ?? null), [ctx]);
 
-  const addFiles = (list: FileList | null) => {
+  const addFiles = (list: FileList | null, kind: "photo" | "video") => {
     if (!list || !ctx) return;
-    const next = [...files, ...Array.from(list)];
+    const selected = Array.from(list);
+    for (const file of selected) {
+      const problem = bdCheckMediaKind(file, kind);
+      if (problem) { setMessage(problem); return; }
+    }
+    const next = [...files, ...selected];
     const problem = bdCheckSelection(next, ctx.limits);
     if (problem) { setMessage(problem); return; }
     setMessage(null);
     setFiles(next);
-    if (inputRef.current) inputRef.current.value = "";
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -203,29 +206,36 @@ export default function BeyondDigital() {
                         placeholder="Como a odontologia digital mudou a sua rotina, os seus resultados ou a vida dos seus pacientes?" />
                     </div>
                     <div>
-                      <span className="mb-1 block text-sm font-medium">Fotos e vídeos</span>
-                      <input ref={inputRef} id="bd-files" type="file" multiple accept={BD_ACCEPT} className="sr-only" onChange={(e) => addFiles(e.target.files)} />
-                      <label htmlFor="bd-files" className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#90A1D6] px-4 py-5 text-sm font-medium hover:bg-[#EDF0F7]">
-                        <ImagePlus className="h-4 w-4" aria-hidden /> Escolher arquivos
-                      </label>
-                      <p className="mt-1.5 text-xs" style={{ color: SLATE }}>
-                        Até {ctx.limits.max_files} arquivos. Fotos JPG, PNG ou HEIC de até {ctx.limits.photo_max_mb} MB; vídeos MP4 ou MOV de até {ctx.limits.video_max_mb} MB.
-                      </p>
-                      {files.length > 0 && (
-                        <ul className="mt-3 space-y-1.5">
-                          {files.map((f, i) => {
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {(["photo", "video"] as const).map((kind) => (
+                          <div key={kind} role="group" aria-label={kind === "photo" ? "Fotos" : "Vídeos"} className="min-w-0">
+                            <span className="mb-1 block text-sm font-medium">{kind === "photo" ? "Fotos" : "Vídeos"}</span>
+                            <input id={`bd-${kind}`} type="file" multiple disabled={busy} accept={kind === "photo" ? BD_PHOTO_ACCEPT : BD_VIDEO_ACCEPT} aria-label={kind === "photo" ? "Escolher fotos" : "Escolher vídeos"} className="sr-only"
+                              onChange={(e) => { addFiles(e.target.files, kind); e.target.value = ""; }} />
+                            <label htmlFor={`bd-${kind}`} className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background px-4 py-5 text-sm font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                              {kind === "photo" ? <ImagePlus className="h-4 w-4" aria-hidden /> : <Video className="h-4 w-4" aria-hidden />}
+                              {kind === "photo" ? "Escolher fotos" : "Escolher vídeos"}
+                            </label>
+                            <p className="mt-1.5 text-xs" style={{ color: SLATE }}>
+                              {kind === "photo" ? `JPG, PNG ou HEIC de até ${ctx.limits.photo_max_mb} MB por foto.` : `MP4 ou MOV de até ${ctx.limits.video_max_mb} MB por vídeo.`}
+                            </p>
+                            <ul className="mt-3 space-y-1.5">
+                          {files.map((f, i) => ({ f, i })).filter(({ f }) => bdMimeType(f).startsWith(kind === "photo" ? "image/" : "video/")).map(({ f, i }) => {
                             const s = sending[i];
                             return (
-                              <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md bg-[#EDF0F7] px-3 py-2 text-sm">
+                              <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm">
                                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
                                 {s?.error ? <span className="text-xs" style={{ color: ORANGE }}>{s.error}</span>
                                   : s ? <span className="text-xs tabular-nums" style={{ color: SLATE }}>{Math.round((s.sent / Math.max(s.total, 1)) * 100)}%</span>
-                                  : <button type="button" aria-label={`Remover ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" style={{ color: SLATE }} /></button>}
+                                  : <button type="button" disabled={busy} aria-label={`Remover ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" style={{ color: SLATE }} /></button>}
                               </li>
                             );
                           })}
-                        </ul>
-                      )}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-3 text-xs" style={{ color: SLATE }}>Até {ctx.limits.max_files} arquivos no total, somando fotos e vídeos.</p>
                     </div>
                     <div className="rounded-xl border border-[#c9d0e2] p-4">
                       <p className="text-sm font-semibold">Autorização de uso de imagem <span className="font-normal" style={{ color: SLATE }}>(versão {ctx.term!.version})</span></p>

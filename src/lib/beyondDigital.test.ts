@@ -1,9 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bdCheckFile, bdCheckSelection, bdMimeType, bdShareUrl } from './beyondDigital';
+import { bdCheckFile, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdShareUrl } from './beyondDigital';
 
 const L = { max_files: 10, photo_max_mb: 15, video_max_mb: 200 };
 const MB = 1024 * 1024;
+
+test('seletor de fotos aceita fotos e recusa vídeos', () => {
+  assert.equal(bdCheckMediaKind({ name: 'a.HEIC', type: '' }, 'photo'), null);
+  assert.match(bdCheckMediaKind({ name: 'a.mp4', type: 'video/mp4' }, 'photo')!, /apenas fotos/);
+});
+
+test('seletor de vídeos aceita vídeos e recusa fotos', () => {
+  assert.equal(bdCheckMediaKind({ name: 'a.mov', type: '' }, 'video'), null);
+  assert.match(bdCheckMediaKind({ name: 'a.png', type: 'image/png' }, 'video')!, /apenas vídeos/);
+});
 
 test('aceita fotos JPG/PNG/HEIC até 15 MB e vídeos MP4/MOV até 200 MB', () => {
   assert.equal(bdCheckFile({ name: 'a.jpg', type: 'image/jpeg', size: 15 * MB }, L), null);
