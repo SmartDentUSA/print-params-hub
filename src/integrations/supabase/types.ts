@@ -4972,6 +4972,790 @@ export type Database = {
         }
         Relationships: []
       }
+      clinical_case_authors: {
+        Row: {
+          case_id: string
+          created_at: string
+          lead_id: string
+          position: number
+          role: string
+        }
+        ComputedFields: never
+        Insert: {
+          case_id: string
+          created_at?: string
+          lead_id: string
+          position?: number
+          role?: string
+        }
+        Update: {
+          case_id?: string
+          created_at?: string
+          lead_id?: string
+          position?: number
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_case_authors_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_cases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_authors_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinical_case_followups: {
+        Row: {
+          aspects: NonNullable<Json>
+          case_id: string
+          condition: string | null
+          created_at: string
+          created_by_email: string | null
+          description: string | null
+          drive_folder_id: string | null
+          editorial_status: string
+          evaluated_on: string
+          events: string[]
+          events_description: string | null
+          id: string
+          limitations: string | null
+          next_followup_on: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          aspects?: NonNullable<Json>
+          case_id: string
+          condition?: string | null
+          created_at?: string
+          created_by_email?: string | null
+          description?: string | null
+          drive_folder_id?: string | null
+          editorial_status?: string
+          evaluated_on: string
+          events?: string[]
+          events_description?: string | null
+          id?: string
+          limitations?: string | null
+          next_followup_on?: string | null
+          updated_at?: string
+        }
+        Update: {
+          aspects?: NonNullable<Json>
+          case_id?: string
+          condition?: string | null
+          created_at?: string
+          created_by_email?: string | null
+          description?: string | null
+          drive_folder_id?: string | null
+          editorial_status?: string
+          evaluated_on?: string
+          events?: string[]
+          events_description?: string | null
+          id?: string
+          limitations?: string | null
+          next_followup_on?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_case_followups_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinical_case_history: {
+        Row: {
+          action: string
+          actor_email: string | null
+          case_id: string
+          created_at: string
+          detail: NonNullable<Json>
+          id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_email?: string | null
+          case_id: string
+          created_at?: string
+          detail?: NonNullable<Json>
+          id?: string
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          case_id?: string
+          created_at?: string
+          detail?: NonNullable<Json>
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_case_history_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinical_case_media: {
+        Row: {
+          alt_text: string | null
+          authorized: boolean
+          caption: string | null
+          case_id: string
+          created_at: string
+          description: string | null
+          drive_error: string | null
+          drive_file_id: string | null
+          drive_folder_id: string | null
+          drive_status: string
+          followup_id: string | null
+          height: number | null
+          id: string
+          is_primary: boolean
+          mime_type: string
+          optimized_filename: string | null
+          original_filename: string
+          position: number
+          public_url: string | null
+          section: string
+          size_bytes: number
+          status: string
+          step_id: string | null
+          storage_path: string
+          taken_on: string | null
+          updated_at: string
+          uploaded_by_email: string | null
+          view_type: string
+          width: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          alt_text?: string | null
+          authorized?: boolean
+          caption?: string | null
+          case_id: string
+          created_at?: string
+          description?: string | null
+          drive_error?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          drive_status?: string
+          followup_id?: string | null
+          height?: number | null
+          id?: string
+          is_primary?: boolean
+          mime_type: string
+          optimized_filename?: string | null
+          original_filename: string
+          position?: number
+          public_url?: string | null
+          section: string
+          size_bytes?: number
+          status?: string
+          step_id?: string | null
+          storage_path: string
+          taken_on?: string | null
+          updated_at?: string
+          uploaded_by_email?: string | null
+          view_type?: string
+          width?: number | null
+        }
+        Update: {
+          alt_text?: string | null
+          authorized?: boolean
+          caption?: string | null
+          case_id?: string
+          created_at?: string
+          description?: string | null
+          drive_error?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          drive_status?: string
+          followup_id?: string | null
+          height?: number | null
+          id?: string
+          is_primary?: boolean
+          mime_type?: string
+          optimized_filename?: string | null
+          original_filename?: string
+          position?: number
+          public_url?: string | null
+          section?: string
+          size_bytes?: number
+          status?: string
+          step_id?: string | null
+          storage_path?: string
+          taken_on?: string | null
+          updated_at?: string
+          uploaded_by_email?: string | null
+          view_type?: string
+          width?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_case_media_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_cases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_media_followup_id_fkey"
+            columns: ["followup_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_case_followups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_case_media_step_id_fkey"
+            columns: ["step_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_case_steps"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinical_case_steps: {
+        Row: {
+          case_id: string
+          created_at: string
+          description: string | null
+          drive_folder_id: string | null
+          executed_on: string | null
+          execution_time: string | null
+          id: string
+          notes: string | null
+          objective: string | null
+          position: number
+          procedure_done: string | null
+          products: NonNullable<Json>
+          responsible: string | null
+          technical_parameters: string | null
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          case_id: string
+          created_at?: string
+          description?: string | null
+          drive_folder_id?: string | null
+          executed_on?: string | null
+          execution_time?: string | null
+          id?: string
+          notes?: string | null
+          objective?: string | null
+          position?: number
+          procedure_done?: string | null
+          products?: NonNullable<Json>
+          responsible?: string | null
+          technical_parameters?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          case_id?: string
+          created_at?: string
+          description?: string | null
+          drive_folder_id?: string | null
+          executed_on?: string | null
+          execution_time?: string | null
+          id?: string
+          notes?: string | null
+          objective?: string | null
+          position?: number
+          procedure_done?: string | null
+          products?: NonNullable<Json>
+          responsible?: string | null
+          technical_parameters?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_case_steps_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinical_cases: {
+        Row: {
+          arch: string | null
+          authorizations: NonNullable<Json>
+          case_code: string
+          clinical_application: string | null
+          clinical_status: string
+          complementary_specialties: string[]
+          conclusion: NonNullable<Json>
+          cover: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          created_by_email: string | null
+          dates: NonNullable<Json>
+          drive: NonNullable<Json>
+          editorial_status: string
+          event_id: string | null
+          faqs: NonNullable<Json>
+          first_published_at: string | null
+          id: string
+          initial: NonNullable<Json>
+          is_test: boolean
+          knowledge_content_id: string | null
+          language: string
+          mode: string
+          origin: string
+          patient_age_range: string | null
+          planning: NonNullable<Json>
+          procedure_name: string | null
+          published_at: string | null
+          region: string | null
+          result: NonNullable<Json>
+          seo: NonNullable<Json>
+          sessions: number | null
+          slug: string | null
+          specialty: string | null
+          teeth: string | null
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          arch?: string | null
+          authorizations?: NonNullable<Json>
+          case_code?: string
+          clinical_application?: string | null
+          clinical_status?: string
+          complementary_specialties?: string[]
+          conclusion?: NonNullable<Json>
+          cover?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          dates?: NonNullable<Json>
+          drive?: NonNullable<Json>
+          editorial_status?: string
+          event_id?: string | null
+          faqs?: NonNullable<Json>
+          first_published_at?: string | null
+          id?: string
+          initial?: NonNullable<Json>
+          is_test?: boolean
+          knowledge_content_id?: string | null
+          language?: string
+          mode?: string
+          origin?: string
+          patient_age_range?: string | null
+          planning?: NonNullable<Json>
+          procedure_name?: string | null
+          published_at?: string | null
+          region?: string | null
+          result?: NonNullable<Json>
+          seo?: NonNullable<Json>
+          sessions?: number | null
+          slug?: string | null
+          specialty?: string | null
+          teeth?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          arch?: string | null
+          authorizations?: NonNullable<Json>
+          case_code?: string
+          clinical_application?: string | null
+          clinical_status?: string
+          complementary_specialties?: string[]
+          conclusion?: NonNullable<Json>
+          cover?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          dates?: NonNullable<Json>
+          drive?: NonNullable<Json>
+          editorial_status?: string
+          event_id?: string | null
+          faqs?: NonNullable<Json>
+          first_published_at?: string | null
+          id?: string
+          initial?: NonNullable<Json>
+          is_test?: boolean
+          knowledge_content_id?: string | null
+          language?: string
+          mode?: string
+          origin?: string
+          patient_age_range?: string | null
+          planning?: NonNullable<Json>
+          procedure_name?: string | null
+          published_at?: string | null
+          region?: string | null
+          result?: NonNullable<Json>
+          seo?: NonNullable<Json>
+          sessions?: number | null
+          slug?: string | null
+          specialty?: string | null
+          teeth?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      clinical_professional_folders: {
+        Row: {
+          beyond_folder_id: string | null
+          business_id: string | null
+          cases_folder_id: string | null
+          created_at: string
+          drive_folder_id: string
+          folder_name: string
+          lead_id: string
+          pending: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          beyond_folder_id?: string | null
+          business_id?: string | null
+          cases_folder_id?: string | null
+          created_at?: string
+          drive_folder_id: string
+          folder_name: string
+          lead_id: string
+          pending?: string | null
+          updated_at?: string
+        }
+        Update: {
+          beyond_folder_id?: string | null
+          business_id?: string | null
+          cases_folder_id?: string | null
+          created_at?: string
+          drive_folder_id?: string
+          folder_name?: string
+          lead_id?: string
+          pending?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_professional_folders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cognitive_dispatch_state: {
         Row: {
           dispatched_at: string
