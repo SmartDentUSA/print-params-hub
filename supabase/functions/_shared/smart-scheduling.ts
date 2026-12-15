@@ -249,7 +249,7 @@ export function isSupply(product: string | null | undefined): boolean {
 }
 /**
  * Rede de segurança: o agente prometeu encaminhar ou consultar a agenda, mas esqueceu a marca. O sistema cumpre a promessa.
- * Suporte pós-venda vira pessoa da equipe (sem negócio novo); com agendamento ligado, agenda/demonstração (e preço, fora de insumos)
+ * Suporte pós-venda vira chamado; resina/insumo sempre vira vendedor; com agendamento ligado, agenda/demonstração/preço
  * vira oferta de horários; o resto vira encaminhamento ao time. Pergunta ("quer que eu encaminhe?") não é promessa, e
  * "vou te passar o link" ou "vou consultar a compatibilidade" também não: passar/consultar/registrar só contam com destino de pessoa ou agenda.
  */
@@ -261,8 +261,10 @@ export function impliedAction(text: string, schedOn: boolean, supply = false): "
     || /\bespecialista\b[^.?!]{0,60}\b(dara sequencia|vai continuar|vai entrar em contato|vai falar|falara|entrara em contato|dara continuidade)\b/.test(t);
   if (!promise) return null;
   if (/\b(suporte|instal\w*|assistencia tecnica|defeito|garantia|validade|manutencao|conserto)\b/.test(t)) return "support";
+  // Resina/insumo nunca vira demonstração, nem quando o agente fala em "agenda": o produto do atendimento ou a própria resposta decidem.
+  if (supply || isSupply(t)) return "team";
   if (schedOn && /\b(agenda|agendar|agendamento|demonstracao|horarios?)\b/.test(t)) return "offer";
-  if (schedOn && !supply && /\b(preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
+  if (schedOn && /\b(preco|valor(es)?|proposta|condicoes|pagamento|orcamento)\b/.test(t)) return "offer";
   return "team";
 }
 /** O sistema já passou o contato adiante nas últimas mensagens? Evita repetir o aviso a cada nova promessa do agente. */

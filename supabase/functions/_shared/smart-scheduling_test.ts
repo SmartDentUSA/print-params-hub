@@ -104,6 +104,10 @@ Deno.test("promessa sem marca vira ação do sistema; pergunta não", () => {
   assertEquals(impliedAction("Vou consultar qual resina é compatível com a sua impressora.", true), null);
   assertEquals(impliedAction("Vamos consultar o manual juntos?", true), null);
   assertEquals(impliedAction("Vou encaminhar você ao especialista para confirmar o valor da resina.", true, true), "team");
+  // Brecha da resina: "agenda" numa compra de insumo não vira demonstração.
+  assertEquals(impliedAction("Vou consultar a agenda do especialista para te ajudar com a compra.", true, true), "team");
+  assertEquals(impliedAction("Vou consultar a agenda do especialista para falar da resina Bio Temp.", true), "team");
+  assertEquals(impliedAction("Vou encaminhar seu pedido de demonstração da SmartGum ao especialista.", true), "team");
   assertEquals(impliedAction("Vou solicitar ajuda de um especialista para você receber o instalador correto.", true), "support");
   assertEquals(isSupply("Resina 3D Smart Print Bio Vitality HT"), true);
   assertEquals(isSupply("Misturador de Resinas Smart Dent"), false);
