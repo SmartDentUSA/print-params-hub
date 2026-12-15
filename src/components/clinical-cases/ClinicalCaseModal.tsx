@@ -592,18 +592,35 @@ function Thumbs({ items }: { items: CcMedia[] }) {
   return <div className="mt-2 flex flex-wrap gap-2">{shown.map((m) => <a key={m.id} href={m.url!} target="_blank" rel="noreferrer"><img src={m.url!} alt={m.alt_text ?? ""} className="h-20 w-28 rounded-md border object-cover" loading="lazy" /></a>)}</div>;
 }
 
-/** Produtos do catálogo existente (busca) ou de terceiros (digitados); o mesmo produto pode aparecer em várias etapas. */
+type CatalogItem = CcProductRef & { group?: string };
+let catalogCache: Promise<CatalogItem[]> | null = null;
+
+/** Portfólio Smart Dent em lista para marcar (agrupado pela etapa do catálogo) ou produto de terceiros digitado; o mesmo produto pode aparecer em várias etapas. */
 function ProductsField({ value, onChange }: { value: CcProductRef[]; onChange: (v: CcProductRef[]) => void }) {
   const portalToken = useCcPortalToken();
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<CcProductRef[]>([]);
+  const [catalog, setCatalog] = useState<CatalogItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return; }
     let alive = true;
-    const t = setTimeout(() => { ccCall<{ products: CcProductRef[] }>({ action: "catalog_search", q }, portalToken).then((r) => alive && setResults(r.products)).catch(() => alive && setResults([])); }, 300);
-    return () => { alive = false; clearTimeout(t); };
-  }, [q, portalToken]);
-  const add = (p: CcProductRef) => { if (!value.some((v) => (p.id ? v.id === p.id : v.name.toLowerCase() === p.name.toLowerCase()))) onChange([...value, p]); setQ(""); setResults([]); };
+    catalogCache ??= ccCall<{ products: CatalogItem[] }>({ action: "catalog_search", q: "" }, portalToken).then((r) => r.products);
+    catalogCache.then((list) => alive && setCatalog(list)).catch(() => { catalogCache = null; if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [portalToken]);
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const term = norm(q.trim());
+  const groups = useMemo(() => {
+    const out = new Map<string, CatalogItem[]>();
+    for (const p of catalog ?? []) {
+      if (term && !norm(`${p.name} ${p.group ?? ""} ${p.category ?? ""}`).includes(term)) continue;
+      const g = p.group || "Outros";
+      out.set(g, [...(out.get(g) ?? []), p]);
+    }
+    return Array.from(out.entries());
+  }, [catalog, term]);
+  const has = (p: CcProductRef) => value.some((v) => (p.id ? v.id === p.id : !v.id && v.name.toLowerCase() === p.name.toLowerCase()));
+  const toggle = ({ group: _g, ...p }: CatalogItem) => onChange(has(p) ? value.filter((v) => v.id !== p.id) : [...value, p]);
+  const addExternal = () => { const name = q.trim(); if (name && !has({ name })) onChange([...value, { name, external: true }]); setQ(""); };
   return (
     <div className="space-y-2">
       <Label className="text-xs">Produtos e tecnologias</Label>
@@ -613,16 +630,25 @@ function ProductsField({ value, onChange }: { value: CcProductRef[]; onChange: (
           <button type="button" aria-label={`Remover ${p.name}`} onClick={() => onChange(value.filter((v) => v !== p))}><X className="h-3 w-3" /></button>
         </span>
       ))}</div>}
-      <div className="relative">
-        <Input aria-label="Buscar produto no catálogo" placeholder="Buscar no catálogo ou digitar um produto de terceiros" value={q} onChange={(e) => setQ(e.target.value)} />
-        {q.trim().length >= 2 && (
-          <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
-            {results.map((p) => <button key={p.id} type="button" className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => add(p)}>
-              {p.image_url && <img src={p.image_url} alt="" className="h-7 w-7 rounded object-cover" />}<span className="flex-1 truncate">{p.name}</span>{p.category && <span className="text-[11px] text-muted-foreground">{p.category}</span>}
-            </button>)}
-            <button type="button" className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => add({ name: q.trim(), external: true })}><Plus className="h-4 w-4" /> Adicionar “{q.trim()}” como produto externo</button>
+      <Input aria-label="Filtrar produtos do portfólio" placeholder="Filtrar o portfólio Smart Dent ou digitar um produto de terceiros" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="max-h-64 overflow-y-auto rounded-md border bg-background p-1" role="group" aria-label="Portfólio Smart Dent">
+        {!catalog && !failed && <p className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando o portfólio…</p>}
+        {failed && <p className="px-2 py-3 text-xs text-destructive">Não foi possível carregar o portfólio. Feche e abra o caso para tentar de novo.</p>}
+        {groups.map(([group, items]) => (
+          <div key={group}>
+            <p className="sticky top-0 bg-background px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group}</p>
+            {items.map((p) => (
+              <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+                <Checkbox checked={has(p)} onCheckedChange={() => toggle(p)} />
+                {p.image_url && <img src={p.image_url} alt="" className="h-7 w-7 rounded object-cover" loading="lazy" />}
+                <span className="flex-1 truncate">{p.name}</span>
+                {p.category && p.category !== group && <span className="hidden text-[11px] text-muted-foreground sm:inline">{p.category}</span>}
+              </label>
+            ))}
           </div>
-        )}
+        ))}
+        {catalog && !groups.length && <p className="px-2 py-3 text-xs text-muted-foreground">Nenhum produto do portfólio com esse nome.</p>}
+        {q.trim().length >= 2 && <button type="button" className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={addExternal}><Plus className="h-4 w-4" /> Adicionar “{q.trim()}” como produto de terceiros</button>}
       </div>
     </div>
   );

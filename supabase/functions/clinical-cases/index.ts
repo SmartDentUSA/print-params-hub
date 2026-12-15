@@ -120,7 +120,7 @@ const Schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("media_update"), media_id: uuid, patch: z.object({ caption: text(300), description: text(2000), alt_text: text(300), taken_on: partial, view_type: z.enum(Object.keys(CC_VIEW_TYPES) as [string, ...string[]]).optional(), is_primary: z.boolean().optional(), position: z.number().int().min(0).max(999).optional() }) }),
   z.object({ action: z.literal("media_remove"), media_id: uuid }),
   z.object({ action: z.literal("drive_retry"), case_id: uuid }),
-  z.object({ action: z.literal("catalog_search"), q: z.string().trim().min(2).max(120) }),
+  z.object({ action: z.literal("catalog_search"), q: z.string().trim().max(120).default("") }),
   z.object({ action: z.literal("seo_suggest"), id: uuid }),
   z.object({ action: z.literal("set_status"), id: uuid, status: z.enum(Object.keys(CC_EDITORIAL_STATUS) as [string, ...string[]]), note: text(1000) }),
   z.object({ action: z.literal("folders_sync"), cursor: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(15).default(10) }),
@@ -669,10 +669,12 @@ Deno.serve(async (req) => {
     }
     if (b.action === "catalog_search") {
       const term = b.q.replace(/[%,()]/g, " ");
-      const { data } = await db.from("system_a_catalog").select("id, name, category, product_category, product_subcategory, image_url, canonical_url, extra_data")
-        .eq("active", true).in("category", ["product", "resin", "Resinas", "consumables", "Serviços"])
-        .or(`name.ilike.%${term}%,product_category.ilike.%${term}%,product_subcategory.ilike.%${term}%`).order("name").limit(20);
-      return json({ ok: true, products: (data ?? []).map((p: any) => ({ id: p.id, name: p.name, brand: p.extra_data?.brand ?? p.extra_data?.marca ?? null, category: p.product_subcategory || p.product_category || null, image_url: p.image_url ?? null, url: p.canonical_url ?? null })) });
+      // Sem texto: devolve o portfólio inteiro, agrupado pela etapa do catálogo, para seleção em lista.
+      let query = db.from("system_a_catalog").select("id, name, category, product_category, product_subcategory, image_url, canonical_url, extra_data")
+        .eq("active", true).in("category", ["product", "resin", "Resinas", "consumables", "Serviços"]);
+      if (term.trim().length >= 2) query = query.or(`name.ilike.%${term}%,product_category.ilike.%${term}%,product_subcategory.ilike.%${term}%`);
+      const { data } = await query.order("product_category").order("name").limit(term.trim().length >= 2 ? 20 : 500);
+      return json({ ok: true, products: (data ?? []).map((p: any) => ({ id: p.id, name: p.name, brand: p.extra_data?.brand ?? p.extra_data?.marca ?? null, category: p.product_subcategory || p.product_category || null, group: p.product_category || "Outros", image_url: p.image_url ?? null, url: p.canonical_url ?? null })) });
     }
     if (b.action === "seo_suggest") {
       if (!(await canAccessCase(b.id, who))) return fail("Você não tem permissão para abrir este caso.", 403);
