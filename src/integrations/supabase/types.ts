@@ -28339,6 +28339,7 @@ export type Database = {
           partner_brands: NonNullable<Json>
           reference_image_url: string | null
           schema_json: Json | null
+          short_name: string | null
           slug: string | null
           speaker_rules: NonNullable<Json>
           speakers: NonNullable<Json>
@@ -28408,6 +28409,7 @@ export type Database = {
           partner_brands?: NonNullable<Json>
           reference_image_url?: string | null
           schema_json?: Json | null
+          short_name?: string | null
           slug?: string | null
           speaker_rules?: NonNullable<Json>
           speakers?: NonNullable<Json>
@@ -28476,6 +28478,7 @@ export type Database = {
           partner_brands?: NonNullable<Json>
           reference_image_url?: string | null
           schema_json?: Json | null
+          short_name?: string | null
           slug?: string | null
           speaker_rules?: NonNullable<Json>
           speakers?: NonNullable<Json>
@@ -42744,6 +42747,7 @@ export type Database = {
         Args: { p_form_data: Json; p_labels: string[] }
         Returns: string
       }
+      fn_event_form_label: { Args: { p_event_id: string }; Returns: string }
       fn_event_form_lead_counts: {
         Args: Record<PropertyKey, never>
         Returns: {
