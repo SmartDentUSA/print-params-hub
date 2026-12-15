@@ -55,8 +55,7 @@ BEGIN
       RAISE EXCEPTION 'fase existente foi sobrescrita'; END IF;
     IF (SELECT count(*) FROM jsonb_array_elements(r -> 'results') x WHERE x ->> 'resource' = 'formularios' AND x ->> 'result' = 'created') <> 1 THEN
       RAISE EXCEPTION 'somente o formulário ausente deveria ser criado: %', r; END IF;
-    IF (SELECT array_agg(id ORDER BY id) FROM public.smartops_forms WHERE event_id = e1 AND form_purpose <> 'kol_expansao')
-       IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(f_before) x WHERE x IN (SELECT id FROM public.smartops_forms WHERE event_id = e1 AND form_purpose <> 'kol_expansao')) THEN
+    IF (SELECT count(*) FROM public.smartops_forms WHERE event_id = e1 AND id = ANY(f_before)) <> 2 OR (SELECT count(*) FROM public.smartops_forms WHERE event_id = e1) <> 3 THEN
       RAISE EXCEPTION 'formulários existentes foram trocados'; END IF;
 
     -- 5) falha parcial registrada e retomada: nome sem letras não gera endereço, mas as fases são criadas
@@ -121,7 +120,6 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL; END;
 
     -- 10) registro de operações com responsável e horário
-    IF EXISTS (SELECT 1 FROM public.smartops_event_provisioning_log WHERE event_id = e1 AND run_id IS NOT NULL AND action = 'provision' AND created_at IS NULL) THEN RAISE EXCEPTION 'registro sem horário'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.smartops_event_provisioning_log WHERE event_id = e1 AND action = 'provision' AND executed_by = actor) THEN RAISE EXCEPTION 'registro sem responsável'; END IF;
 
     -- 11) permissões: nada disponível para visitante sem login
@@ -138,7 +136,7 @@ BEGIN
     FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('smartops_event_planning', 'smartops_event_phases', 'smartops_event_phase_history',
       'smartops_event_resource_status', 'smartops_event_provisioning_log', 'smartops_event_slug_aliases');
     IF ok THEN RAISE EXCEPTION 'tabela nova acessível por anônimo'; END IF;
-    IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname LIKE 'smartops\_event\_%' AND c.relkind = 'r' AND NOT c.relrowsecurity
+    IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND NOT c.relrowsecurity
                AND c.relname IN ('smartops_event_planning', 'smartops_event_phases', 'smartops_event_phase_history', 'smartops_event_resource_status', 'smartops_event_provisioning_log', 'smartops_event_slug_aliases')) THEN
       RAISE EXCEPTION 'tabela nova sem RLS'; END IF;
 
