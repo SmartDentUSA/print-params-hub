@@ -1,0 +1,3 @@
+# Clinical cases
+
+- Clinical cases (`clinical_*` tables, service-role only) are read and written exclusively through the staff-checked `clinical-cases` edge function; one modal (`src/components/clinical-cases`) serves Conteúdos, professional/KOL cards and BEYOND DIGITAL, authors are canonical leads (never a new professional table), and publishing upserts ONE `knowledge_contents` row in category D whose slug and first publication date never change on edits or follow-ups. Originals and authorization documents stay in the private `clinical-cases` bucket; only images of published cases are copied to `knowledge-images`. Pure rules live in `_shared/clinical-cases.ts` (re-exported by `src/lib/clinicalCases.ts`).
