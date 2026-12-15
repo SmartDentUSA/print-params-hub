@@ -194,7 +194,7 @@
 ## Segurança pós-auditoria (15/12/2026)
 - [x] P0.0 eventos: indicadores antigos e extras fechados a visitantes; visitantes leem só campos públicos dos eventos (sem Drive/anotações); indicadores do card só para equipe interna; foto de palestrante não acionável por visitantes. TV e agenda idênticas no antes/depois.
 - [x] Fora dos eventos (autorizado em 15/12/2026): leitura sem login de leads, vendas, reuniões, relatórios e cópias de segurança fechada; 135 rotinas internas fechadas a visitantes; cofre só para o sistema. 32 páginas públicas iguais no antes/depois. Sonda permanente: supabase/tests/anon-access-probe.sh.
-- [ ] Painel comercial abre sem login (receita e vendedores) — mantido aberto; aguarda decisão do usuário sobre exigir login.
+- [x] Painel comercial abre sem login — decisão do usuário em 15/12/2026: manter aberto.
 - [ ] Contas cadastradas sem função interna (~100) ainda leem visões e rotinas internas depois de entrar — não tratado; aguarda autorização.
 - [x] P0.1: indicador "Indicadores" do painel deixou de ser fixo; compatibilidade dos 15 eventos e IDs dos formulários conferidos; roteiro de homologação e checklist permanente em docs/beyond-digital.
 - [ ] P0.1: endereços antigos — hoje nenhum evento tem endereço antigo (0 registros); redirecionamento aguarda decisão por exigir tocar na rota da TV/agenda.
