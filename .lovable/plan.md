@@ -12,34 +12,39 @@ Base: sua autorização da Fase P0 e a auditoria já feita. Evento de lançament
 
 ## Etapas
 
-### Etapa 1 — Padronização dos eventos
-- Slug automático, único e editável; o endereço antigo continua funcionando quando o slug muda.
-- Novos dados do evento: objetivos, orçamento, responsáveis, cronograma e fase do ciclo de vida (10 fases).
-- Recursos por evento, liga/desliga: formulários aplicáveis, comunidade BEYOND DIGITAL, brindes e benefícios.
-- Botão "Completar estrutura" que gera só o que falta (Drive, formulários, landing rascunho, links), sem duplicar.
-- Aplicar ao CIOSP 2027, que hoje está sem slug.
+### Etapa 1 — Padronização universal dos eventos (autorizada; única a executar agora)
+Vale para qualquer evento, nacional ou internacional, com ou sem BEYOND DIGITAL. CIOSP 2027 é o primeiro a usar.
+- Slug automático, único e editável; endereços antigos continuam abrindo quando o slug muda.
+- Dados novos do evento: objetivos, orçamento, responsáveis e cronograma.
+- Ciclo de vida em dez fases (Criação, Planejamento, Infraestrutura, Programação, Divulgação, Pré-evento, Execução, Pós-evento, Conversão comercial, Inteligência e encerramento), cada uma com status, responsáveis, prazo, pendências e histórico de alterações. Encerrar o evento não interrompe o acompanhamento comercial.
+- Painel de infraestrutura do evento (só equipe) com a situação de cada recurso: cadastro, Drive, formulários, landing, links rastreáveis, QR Codes, campanhas, palestrantes, programação, TV, comunidade, brindes e indicadores. Estados: Não aplicável, Pendente, Configurado, Em validação, Homologado, Erro. "Homologado" só é marcado por pessoa, nunca automático.
+- Botão "Completar estrutura": gera só o que falta, sem duplicar nem sobrescrever o que já existe. Nesta etapa cobre slug, fases, Drive e formulários; landing, links e QR aparecem como Pendente até as etapas 2 e 6.
+- Aplicação ao CIOSP 2027 e conferência dos demais eventos existentes.
+- TV: nenhum arquivo, tela ou dado da TV alterado; teste de regressão antes e depois, incluindo os endereços atuais.
+
+Evidências desta etapa: arquivos modificados, migrações, funções e regras de acesso, capturas das telas administrativas, teste de repetição sem duplicar, compatibilidade com eventos existentes, regressão da TV, resultado no CIOSP 2027, pendências e limitações, e procedimento de reversão. Depois disso paro e aguardo sua aprovação para a Etapa 2.
 
 ### Etapa 2 — Rastreabilidade
 - Links e QR Codes por canal e por formulário, cada um com identificador próprio e ligado ao evento.
 - Conferir e garantir a gravação de todos os UTMs, incluindo UTM Content, e da versão do formulário em cada resposta.
 - Registro da cadeia evento → campanha → canal → link/QR → landing → formulário → resposta → profissional → participação.
-- Receita originada x influenciada: definida nesta etapa como regra de cálculo (originada = primeira origem é o evento; influenciada = participou depois de já ter origem), exibida no painel só no P1.
+- Atribuição separada, sem dupla contagem: origem original do lead, origem da oportunidade, eventos que influenciaram a oportunidade, receita originada e receita influenciada. Cliente existente pode gerar nova oportunidade originada pelo evento. Exibição no painel só no P1.
 
 ### Etapa 3 — Comunidade BEYOND DIGITAL
 - Vínculo permanente de pertencimento ao movimento, preso ao cadastro central.
-- Participações por evento (várias por pessoa), com histórias, depoimentos e mídias.
+- Registro consolidado por profissional e evento, aceitando várias respostas, interações, envios e atividades, sem sobrescrever os anteriores.
 - Estrutura de brindes e benefícios por evento (modelos, cores, tamanhos, estoque, reservas, entregas, movimentações), só os dados; a tela de gestão fica no P1. Tamanho guardado na reserva.
 - Entrar na comunidade não cria oportunidade comercial.
 
 ### Etapa 4 — Formulário público e identificação segura
 - Formulário "BEYOND DIGITAL" criado no gerenciador existente, com perguntas já existentes, ligado ao evento.
-- Identificação por celular e e-mail: a tela nunca mostra dados do cadastro encontrado; o vínculo é feito internamente. Sem correspondência segura, vira cadastro simplificado; caso duvidoso vai para revisão manual.
+- Identificação por celular e e-mail seguida de verificação de identidade (código enviado ao próprio contato cadastrado): conhecer os dados de alguém não basta para vincular mídia, autorização ou participação. A tela nunca mostra dados do cadastro. Sem verificação, vira cadastro simplificado ou revisão manual.
 - Entrada dessas respostas fora do funil de Vendas, registrando a participação e a interação na timeline.
 
 ### Etapa 5 — Autorização de imagem e envio de arquivos
 - Termo versionado, separado do consentimento comercial; versão 1 marcada "em validação jurídica".
 - Registro de participante, finalidade, versão, data, horário, arquivos e revogação; revogar tira o material de qualquer uso público controlado.
-- Envio de fotos e vídeos com limites de tamanho, quantidade e formato, conferência do conteúdo real do arquivo, armazenamento privado e acesso só da equipe.
+- Envio de fotos e vídeos com os limites aprovados (10 arquivos; fotos JPG/PNG/HEIC até 15 MB; vídeos MP4/MOV até 200 MB), ajustáveis pela administração sem mexer em código, conferência do conteúdo real do arquivo, armazenamento privado e acesso só da equipe.
 - Pasta individual do participante no Drive do evento, criada uma única vez.
 - Confirmação de recebimento ao participante.
 
@@ -58,7 +63,7 @@ Arquivos e telas alterados; tabelas, funções e regras de acesso criadas ou alt
 
 - Validação jurídica do termo de imagem (bloqueia a liberação pública).
 - Aprovação da pergunta "tamanho da camiseta" e das regras de distribuição (fica fora do formulário até lá).
-- Limites de envio: proponho 10 arquivos por participação, fotos até 15 MB (JPG, PNG, HEIC) e vídeos até 200 MB (MP4, MOV).
+- Antes da abertura pública: validar compatibilidade, processamento, segurança, armazenamento e custos do envio de arquivos.
 - Programação do CIOSP 2026 (só para o P1).
 
 ## Fora desta fase
@@ -68,7 +73,7 @@ P1: curadoria, palestrantes, seis pilares, landing completa, galeria, testeira L
 ## Detalhes técnicos
 
 - Estado confirmado: `smartops_events` sem slug no CIOSP e sem colunas de fase, orçamento, objetivos ou responsáveis; gatilho de inserção gera os 3 formulários; `event-drive-media-upload` exige sessão; `event_participants` vazia e sem tela; nenhuma tabela de comunidade, consentimento ou brindes. Gravação de `utm_content` na entrada do lead ainda não confirmada: é o primeiro passo da etapa 2.
-- Etapa 1: migração com colunas novas em `smartops_events`, tabela de aliases de slug (mesmo padrão dos aliases de distribuição) e função idempotente de provisionamento; `EventAgendaTV` e `EventPublicAgenda` não são editados, apenas resolvem o slug como hoje.
+- Etapa 1: migração com colunas `objectives`, `budget`, `owners`, `schedule`, `resource_settings` em `smartops_events`; tabelas `smartops_event_slug_aliases`, `smartops_event_phases` (10 linhas por evento, únicas por evento+fase), `smartops_event_phase_history` (preenchida por gatilho) e `smartops_event_resource_status` (única por evento+recurso; estado manual de validação/homologação separado do estado detectado); função `fn_event_complete_structure(event_id)` idempotente, só admin; slug gerado por gatilho apenas quando vazio; RLS e grants só para equipe, nada para anônimo. `EventAgendaTV.tsx` e `EventPublicAgenda.tsx` não são editados: antes de escrever, conferir como resolvem o slug e, se um alias exigir mudança neles, parar e consultar você. Reversão: migração inversa documentada (colunas e tabelas novas removíveis sem tocar dados existentes) e restauração do slug anterior do CIOSP (vazio).
 - Etapa 2: tabela de links rastreáveis por evento/formulário/canal reutilizando o encurtador existente; coluna de versão em `smartops_forms` copiada para a resposta; ajuste em `smart-ops-ingest-lead` seguindo o AGENTS.md da função.
 - Etapa 3: tabelas `community_members` (lead_id único, canônico, `merged_into IS NULL`), `community_participations` (membro + evento, única), `event_benefits`, `event_benefit_stock`, `event_benefit_reservations`, `event_benefit_movements`; RLS só equipe; sem acesso anônimo.
 - Etapa 4: nova finalidade de formulário `comunidade`, roteada no ingest para um handler próprio (sem lia-assign, sem deal), como já ocorre com `distribuicao` e `kol_expansao`; função pública de identificação que devolve apenas um token de participação.
