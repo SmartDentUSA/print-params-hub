@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink, FolderOpen, ImageIcon, Loader2, Plus, Search } from "lucide-react";
+import { ExternalLink, FolderOpen, ImageIcon, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,12 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
     && (!year || String(c.dates?.execucao ?? "").startsWith(year))), [cases, q, specialty, status, year]);
   const years = useMemo(() => Array.from(new Set(cases.map((c) => String(c.dates?.execucao ?? "").slice(0, 4)).filter(Boolean))).sort().reverse(), [cases]);
   const count = (pred: (c: CcListItem) => boolean) => cases.filter(pred).length;
+
+  const remove = async (c: CcListItem) => {
+    if (!window.confirm(`Excluir o rascunho "${c.title || "Caso sem título"}"? As imagens enviadas também serão apagadas e não é possível desfazer.`)) return;
+    try { await ccCall({ action: "delete_draft", id: c.id }, portalToken); toast({ title: "Rascunho excluído" }); await load(); }
+    catch (e: any) { toast({ title: "Não foi possível excluir", description: e.message, variant: "destructive" }); }
+  };
 
   const openFolder = async (which: "cases_folder_id" | "beyond_folder_id") => {
     if (!leadId) return;
@@ -107,6 +113,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setModal({ caseId: c.id })}>Editar</Button>
                     {c.mode !== "step" && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setModal({ caseId: c.id, startStep: "acompanhamento", openFollowup: true })}>+ Acompanhamento</Button>}
+                    {c.editorial_status === "rascunho" && <Button type="button" size="sm" variant="outline" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => void remove(c)}><Trash2 className="mr-1 h-3 w-3" /> Excluir</Button>}
                     {c.editorial_status === "publicado" && c.slug && <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={`/base-conhecimento/d/${c.slug}`} target="_blank" rel="noreferrer">Visualizar <ExternalLink className="h-3 w-3" /></a>}
                     {c.drive_url && <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={c.drive_url} target="_blank" rel="noreferrer">Drive <ExternalLink className="h-3 w-3" /></a>}
                   </div>
