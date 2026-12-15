@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { touchpointKey, trackingFromPayload } from "../_shared/event-tracking.ts";
 import { sendLeadToSellFlux, sendCampaignViaSellFlux } from "../_shared/sellflux-field-map.ts";
 import { mergeSmartLead } from "../_shared/lead-enrichment.ts";
 import { validateLeadIdentity, logRejectedLead, sanitizeDisplayName } from "../_shared/lead-identity-guard.ts";
@@ -2165,6 +2166,32 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ─── Rastreabilidade: versão respondida, link/QR, canal e UTMs deste envio ───
+    // Só registra; nunca bloqueia o cadastro nem altera a origem original do lead.
+    const tracking = trackingFromPayload(payload as Record<string, unknown>);
+    let trackingInfo: Record<string, any> = {};
+    if (!skipActivityInsert && (payload.form_id || formName || tracking.link_code)) {
+      try {
+        const { data: tp, error: tpError } = await supabase.rpc("fn_event_record_touchpoint_internal", {
+          p: {
+            lead_id: leadId, form_id: payload.form_id || null, form_name: formName || null,
+            event_id: payload.event_id || payload.distribuicao_event_id || null,
+            link_code: tracking.link_code, source,
+            utm_source: tracking.utm_source, utm_medium: tracking.utm_medium, utm_campaign: tracking.utm_campaign,
+            utm_content: tracking.utm_content, utm_term: tracking.utm_term,
+            submission_key: touchpointKey({
+              submissionId: payload.submission_id || payload.form_submission_id || payload.response_id || payload.meta_leadgen_id,
+              conversionKey, leadId, formName,
+            }),
+          },
+        });
+        if (tpError) console.warn("[ingest-lead] touchpoint error:", tpError.message);
+        else trackingInfo = (tp as Record<string, any>) || {};
+      } catch (e) {
+        console.warn("[ingest-lead] touchpoint crashed:", e);
+      }
+    }
+
     if (!skipActivityInsert) await supabase.from("lead_activity_log").insert({
       lead_id: leadId,
       event_type: timelineEventType,
@@ -2178,12 +2205,21 @@ Deno.serve(async (req) => {
         utm_source: payload.utm_source || null,
         utm_campaign: payload.utm_campaign || null,
         utm_medium: payload.utm_medium || null,
+        utm_content: tracking.utm_content,
+        utm_term: tracking.utm_term,
+        form_id: trackingInfo.form_id ?? null,
+        form_version: trackingInfo.form_version ?? null,
+        tracked_link_id: trackingInfo.link_id ?? null,
+        tracked_link_code: trackingInfo.link_code ?? null,
+        tracked_link_kind: trackingInfo.link_kind ?? null,
+        tracked_channel: trackingInfo.channel ?? null,
+        event_touchpoint_id: trackingInfo.touchpoint_id ?? null,
         is_existing: !!existingLead,
         fields_updated: fieldsUpdated.slice(0, 20),
         produto_interesse: produtoInteresse || null,
         pql_detected: detectedStage === "PQL_recompra",
         evento: eventNameForTimeline,
-        event_id: payload.event_id || null,
+        event_id: payload.event_id || trackingInfo.event_id || null,
         consultor: payload.proprietario_lead_crm || null,
         combos_interesse: Array.isArray(payload.event_interest_categories) ? payload.event_interest_categories : null,
         responses: normalizedFormResponses,

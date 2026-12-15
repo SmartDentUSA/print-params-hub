@@ -2,6 +2,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { pagePath, whatsappSimulatorPath } from "./paths.ts";
 import { normalizeClickOrigin } from "../_shared/click-origin.ts";
 import { resolveOfficialSdr } from "./sdr.ts";
+import { normalizeTrackedCode, trackedLinkPath } from "../_shared/event-tracking.ts";
+
+const BOT_RE = /facebookexternalhit|facebot|instagram|whatsapp|twitterbot|linkedinbot|slackbot|telegrambot|discordbot|googlebot|bingbot|skypeuripreview|applebot|pinterest|embedly|redditbot/i;
 
 const FALLBACK_HOME = "https://www.smartdent.com.br/";
 const APP_BASE = "https://www.smartdent.com.br";
@@ -58,6 +61,22 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (!link) {
+      // Link ou QR Code rastreável de evento (código próprio de 8 caracteres).
+      const tracked = normalizeTrackedCode(code);
+      if (tracked) {
+        const ua = req.headers.get("user-agent") || "";
+        const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "unknown";
+        const sessionHash = (await sha256Hex(`${ip}|${ua}|${new Date().toISOString().slice(0, 10)}`)).slice(0, 32);
+        // Robôs de prévia (WhatsApp, Instagram...) abrem o destino, mas não contam como clique.
+        const { data: hit, error: hitErr } = await supabase.rpc("fn_event_tracked_link_click_internal", {
+          p_code: tracked, p_session_hash: sessionHash, p_device: detectDevice(ua), p_browser: detectBrowser(ua),
+          p_referrer: req.headers.get("referer") || null, p_count: !BOT_RE.test(ua),
+        });
+        if (hitErr) console.error("[short-link-resolve] tracked link error", hitErr.message);
+        if (hit?.form_slug) {
+          return new Response(null, { status: 302, headers: { Location: `${APP_BASE}${trackedLinkPath(hit)}`, "Cache-Control": "no-store" } });
+        }
+      }
       return Response.redirect(FALLBACK_HOME, 302);
     }
 

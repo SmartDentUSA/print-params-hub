@@ -201,3 +201,12 @@
 - [ ] P0.1: provisionamento com duas sessões simultâneas reais e uso do painel por administrador logado — dependem de login de administrador (não disponível ao agente).
 - [ ] P0.1: campo Nome abreviado — publicação solicitada em 15/12/2026 03h24 UTC; falta conferir no site publicado.
 - [ ] Varredura de segurança aponta 331 achados críticos em rotinas do servidor acessíveis sem login (fora do escopo da P0.0) — aguarda autorização.
+
+## Fase P0.2 — rastreabilidade universal dos eventos (autorizada em 15/12/2026)
+- [x] Base criada: links e QR Codes com identificador próprio, cliques, versões dos formulários, histórico de interações e cálculo de receita originada × influenciada.
+- [ ] Regra da receita originada (decisão do usuário em 15/12/2026): sem prazo — o contato no evento origina o próximo negócio criado para o lead; depois que outro negócio é criado, os seguintes contam como influenciados.
+- [ ] Encurtador reconhece os novos códigos e registra o clique; formulário público e cadastro guardam todos os parâmetros (inclusive UTM Content), a versão respondida e o link.
+- [ ] Painel "Links e QR Codes" no evento (equipe interna), com canais, campanhas, versões e receita.
+- [ ] Testes (rastreio, UTM, versão, duplicidade, segurança), aplicação ao CIOSP 2027, regressão da TV, reversão e checklist.
+- [ ] Parecer sobre os dois riscos de acesso (contas sem função interna; rotinas do servidor sem login) — sem alterar nada sem aprovação.
+- Não iniciar a P0.3 (Comunidade) sem aprovação.

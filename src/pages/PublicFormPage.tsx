@@ -16,6 +16,7 @@ import { useCatalogCategoryTree, catKey } from "@/hooks/useCatalogCategoryTree";
 import { DistributorEventRegistration } from "@/components/smartops/DistributorEventRegistration";
 import { emptyDistributorForm } from "@/components/smartops/DistributorForm";
 import { distributorEventAnswers } from "@/lib/distributorEventForm";
+import { currentEventTracking } from "@/lib/eventTracking";
 import { distributorLanguage, distributorText } from "@/lib/distributorI18n";
 import { LocationField } from "@/components/forms/LocationField";
 import { formatLocation, isLocationAnswer, locationColumns } from "@/lib/locationAnswer";
@@ -803,6 +804,10 @@ export default function PublicFormPage() {
     for (const key of utmKeys) {
       const v = searchParams.get(key);
       if (v) payload[key] = v;
+    }
+    // Rastreabilidade: UTM Content e o link/QR Code de origem seguem com o cadastro.
+    for (const [key, v] of Object.entries(currentEventTracking())) {
+      if (v && !payload[key]) payload[key] = v;
     }
 
     // Interessados em ser KOL: produto de interesse sai da forma de participação.

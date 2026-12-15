@@ -8863,6 +8863,55 @@ export type Database = {
           },
         ]
       }
+      event_link_clicks: {
+        Row: {
+          browser: string | null
+          clicked_at: string
+          device: string | null
+          event_id: string
+          id: string
+          link_id: string
+          referrer: string | null
+          session_hash: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          browser?: string | null
+          clicked_at?: string
+          device?: string | null
+          event_id: string
+          id?: string
+          link_id: string
+          referrer?: string | null
+          session_hash?: string | null
+        }
+        Update: {
+          browser?: string | null
+          clicked_at?: string
+          device?: string | null
+          event_id?: string
+          id?: string
+          link_id?: string
+          referrer?: string | null
+          session_hash?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_link_clicks_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_link_clicks_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "event_tracked_links"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_participants: {
         Row: {
           captured_at: string | null
@@ -9266,6 +9315,377 @@ export type Database = {
           source_table?: string
         }
         Relationships: []
+      }
+      event_touchpoints: {
+        Row: {
+          activity_id: string | null
+          channel: string | null
+          created_at: string
+          event_id: string
+          form_id: string | null
+          form_name: string | null
+          form_version: number | null
+          form_version_id: string | null
+          id: string
+          lead_id: string
+          link_code: string | null
+          link_id: string | null
+          link_kind: string | null
+          occurred_at: string
+          source: string | null
+          submission_key: string
+          touch_type: string
+          utm_campaign: string | null
+          utm_content: string | null
+          utm_medium: string | null
+          utm_source: string | null
+          utm_term: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          activity_id?: string | null
+          channel?: string | null
+          created_at?: string
+          event_id: string
+          form_id?: string | null
+          form_name?: string | null
+          form_version?: number | null
+          form_version_id?: string | null
+          id?: string
+          lead_id: string
+          link_code?: string | null
+          link_id?: string | null
+          link_kind?: string | null
+          occurred_at: string
+          source?: string | null
+          submission_key: string
+          touch_type?: string
+          utm_campaign?: string | null
+          utm_content?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+          utm_term?: string | null
+        }
+        Update: {
+          activity_id?: string | null
+          channel?: string | null
+          created_at?: string
+          event_id?: string
+          form_id?: string | null
+          form_name?: string | null
+          form_version?: number | null
+          form_version_id?: string | null
+          id?: string
+          lead_id?: string
+          link_code?: string | null
+          link_id?: string | null
+          link_kind?: string | null
+          occurred_at?: string
+          source?: string | null
+          submission_key?: string
+          touch_type?: string
+          utm_campaign?: string | null
+          utm_content?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+          utm_term?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_touchpoints_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_forms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "v_form_health"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_form_version_id_fkey"
+            columns: ["form_version_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_form_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_touchpoints_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "event_tracked_links"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      event_tracked_links: {
+        Row: {
+          archived_at: string | null
+          campaign_id: string | null
+          campaign_label: string | null
+          channel: string
+          click_count: number
+          code: string
+          created_at: string
+          created_by: string | null
+          created_by_email: string | null
+          event_id: string
+          form_id: string
+          id: string
+          kind: string
+          label: string
+          last_clicked_at: string | null
+          target: string
+          updated_at: string
+          utm_campaign: string
+          utm_content: string
+          utm_medium: string
+          utm_source: string
+          utm_term: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string | null
+          campaign_id?: string | null
+          campaign_label?: string | null
+          channel: string
+          click_count?: number
+          code: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          event_id: string
+          form_id: string
+          id?: string
+          kind: string
+          label?: string
+          last_clicked_at?: string | null
+          target?: string
+          updated_at?: string
+          utm_campaign: string
+          utm_content: string
+          utm_medium: string
+          utm_source: string
+          utm_term?: string | null
+        }
+        Update: {
+          archived_at?: string | null
+          campaign_id?: string | null
+          campaign_label?: string | null
+          channel?: string
+          click_count?: number
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          event_id?: string
+          form_id?: string
+          id?: string
+          kind?: string
+          label?: string
+          last_clicked_at?: string | null
+          target?: string
+          updated_at?: string
+          utm_campaign?: string
+          utm_content?: string
+          utm_medium?: string
+          utm_source?: string
+          utm_term?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_tracked_links_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_tracked_links_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_tracked_links_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_forms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_tracked_links_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "v_form_health"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       export_jobs: {
         Row: {
@@ -28904,6 +29324,49 @@ export type Database = {
           },
         ]
       }
+      smartops_form_versions: {
+        Row: {
+          created_at: string
+          fingerprint: string
+          form_id: string
+          id: string
+          snapshot: NonNullable<Json>
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          fingerprint: string
+          form_id: string
+          id?: string
+          snapshot: NonNullable<Json>
+          version: number
+        }
+        Update: {
+          created_at?: string
+          fingerprint?: string
+          form_id?: string
+          id?: string
+          snapshot?: NonNullable<Json>
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_form_versions_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_forms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "smartops_form_versions_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "v_form_health"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       smartops_forms: {
         Row: {
           active: boolean
@@ -42700,6 +43163,27 @@ export type Database = {
         Args: { p_event_type: string; p_settings: Json }
         Returns: string[]
       }
+      fn_event_archive_tracked_link_internal: {
+        Args: { p_archived: boolean; p_link_id: string }
+        Returns: undefined
+      }
+      fn_event_attribution_core: {
+        Args: { p_event_id?: string; p_window_days?: number }
+        Returns: {
+          attribution: string
+          channel: string
+          closed_at: string
+          deal_created_at: string
+          deal_id: string
+          event_id: string
+          form_id: string
+          lead_id: string
+          link_id: string
+          touch_at: string
+          touch_id: string
+          value: number
+        }[]
+      }
       fn_event_campaign_metrics: {
         Args: { p_event_id?: string }
         Returns: {
@@ -42730,6 +43214,21 @@ export type Database = {
       }
       fn_event_complete_structure_internal: {
         Args: { p_actor: string; p_actor_email?: string; p_event_id: string }
+        Returns: Json
+      }
+      fn_event_create_tracked_links_internal: {
+        Args: {
+          p_actor: string
+          p_actor_email: string
+          p_campaign_id: string
+          p_campaign_label: string
+          p_channel: string
+          p_event_id: string
+          p_form_id: string
+          p_kinds: string[]
+          p_label: string
+          p_target: string
+        }
         Returns: Json
       }
       fn_event_crm_products: {
@@ -42845,6 +43344,7 @@ export type Database = {
           leads: number
         }[]
       }
+      fn_event_record_touchpoint_internal: { Args: { p: Json }; Returns: Json }
       fn_event_seller_crm_stats: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -42886,6 +43386,21 @@ export type Database = {
           valor_cupons: number
           valor_total: number
         }[]
+      }
+      fn_event_tracked_link_click_internal: {
+        Args: {
+          p_browser: string
+          p_code: string
+          p_count?: boolean
+          p_device: string
+          p_referrer: string
+          p_session_hash: string
+        }
+        Returns: Json
+      }
+      fn_event_tracking_overview_internal: {
+        Args: { p_event_id: string; p_window_days?: number }
+        Returns: Json
       }
       fn_event_unique_slug: {
         Args: { p_base: string; p_event_id: string }
@@ -42963,6 +43478,13 @@ export type Database = {
         Returns: {
           form_id: string
           revenue: number
+        }[]
+      }
+      fn_form_version_current: {
+        Args: { p_form_id: string }
+        Returns: {
+          version: number
+          version_id: string
         }[]
       }
       fn_funil_jornada_cliente: {
@@ -43939,6 +44461,7 @@ export type Database = {
           total_deals: number
         }[]
       }
+      fn_tracking_slug: { Args: { p: string }; Returns: string }
       fn_trigger_activities_backfill: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -43947,6 +44470,7 @@ export type Database = {
         Args: { p_lead_id: string; p_lock_ttl_minutes?: number }
         Returns: boolean
       }
+      fn_try_uuid: { Args: { p: string }; Returns: string }
       fn_upsert_omie_snapshot: {
         Args: {
           p_ano: number

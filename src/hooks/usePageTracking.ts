@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { currentEventTracking } from "@/lib/eventTracking";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -138,6 +139,8 @@ export async function linkLeadToPageSession(leadId: string | null | undefined) {
 }
 
 function getUtmParams(): Record<string, string | null> {
+  // Guarda na sessão o link/QR Code rastreável de evento, para seguir até o cadastro.
+  currentEventTracking();
   const sp = new URLSearchParams(window.location.search);
   return {
     utm_source: sp.get("utm_source"),

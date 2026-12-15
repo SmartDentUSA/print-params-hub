@@ -446,6 +446,8 @@ Deno.serve(async (req) => {
         utm_medium: str(body.utm_medium, 120) || "whatsapp_lia",
         utm_campaign: str(body.utm_campaign, 120) || ctx.campaign || undefined,
         ...(normalizeClickOrigin(body.utm_term) ? { utm_term: normalizeClickOrigin(body.utm_term) } : {}),
+        ...(str(body.utm_content, 200) ? { utm_content: str(body.utm_content, 200) } : {}),
+        ...(/^[a-z0-9]{8}$/.test(str(body.tracked_link_code, 8)) ? { tracked_link_code: str(body.tracked_link_code, 8) } : {}),
         form_responses: [
           { label: "Nome completo", value: nome },
           { label: "Seu e-mail", value: email },

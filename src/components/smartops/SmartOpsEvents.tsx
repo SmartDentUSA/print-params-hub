@@ -26,6 +26,7 @@ import EventInternalIndicators from "@/components/smartops/events/EventInternalI
 import { CriarPastaEventoDriveButton } from "@/components/smartops/CriarPastaEventoDriveButton";
 import { EventFieldCapturesButton } from "@/components/smartops/events/EventFieldCapturesButton";
 import { EventInfrastructureButton } from "@/components/smartops/events/EventInfrastructurePanel";
+import { EventTrackedLinksButton } from "@/components/smartops/events/EventTrackedLinksPanel";
 import { getPublicOrigin } from "@/utils/publicOrigin";
 import { normalizeSpeakerRules, type SpeakerRules } from "@/lib/eventSpeakerRules";
 import { DEFAULT_EVENT_TYPE, EVENT_TYPE_OPTIONS, eventTypeLabel, normalizeEventType } from "@/lib/eventTypes";
@@ -929,6 +930,7 @@ export function SmartOpsEvents() {
                             <Monitor className="w-4 h-4" />
                           </Button>
                           <EventInfrastructureButton eventId={r.id} eventName={r.name} />
+                          <EventTrackedLinksButton eventId={r.id} eventName={r.name} />
                           <EventFieldCapturesButton eventId={r.id} />
                           <CriarPastaEventoDriveButton eventId={r.id} folderUrl={r.drive_folder_url} />
                           <Button size="sm" variant="ghost" onClick={() => openEdit(r)}><Pencil className="w-4 h-4" /></Button>
