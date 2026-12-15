@@ -9,7 +9,8 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Copy, ExternalLink, FolderOpen, Loader2, Star, UserCircle, Users } from "lucide-react";
+import { Copy, ExternalLink, FolderOpen, Loader2, Star, Stethoscope, UserCircle, Users } from "lucide-react";
+import { ClinicalCasesDialog } from "@/components/clinical-cases/ClinicalCasesPanel";
 import { toast } from "sonner";
 import { QrCodeButton } from "@/components/smartops/QrCodeButton";
 import { shortenUrl } from "@/utils/shortLink";
@@ -119,6 +120,7 @@ export function BeyondDigitalAdminButton({ eventId, eventName }: { eventId: stri
 }
 
 function Body({ eventId, workspace = false }: { eventId: string; workspace?: boolean }) {
+  const [casesFor, setCasesFor] = useState<{ id: string; name: string } | null>(null);
   const qc = useQueryClient();
   const key = ["beyond-digital-admin", eventId];
   const { data, isLoading, error } = useQuery({
@@ -162,6 +164,7 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
 
   return (
     <Tabs defaultValue={workspace ? "profissionais" : "publicacao"}>
+      {casesFor && <ClinicalCasesDialog open onOpenChange={(o) => !o && setCasesFor(null)} leadId={casesFor.id} name={casesFor.name} origin="beyond_digital" />}
       <TabsList className="h-auto flex-wrap">
         {workspace && <TabsTrigger value="profissionais">Profissionais ({data.professionals?.length ?? 0})</TabsTrigger>}
         <TabsTrigger value="publicacao">{workspace ? "Landing page" : "Publicação e termo"}</TabsTrigger>
@@ -213,6 +216,9 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
                     {professional.approved_count > 0 && <Badge variant="secondary">{professional.approved_count} aprovada{professional.approved_count === 1 ? "" : "s"}</Badge>}
                     {professional.preview_count > 0 && <Badge variant="outline">Teste da equipe</Badge>}
                   </div>
+                  <Button type="button" size="sm" variant="outline" className="mt-3 w-full" onClick={() => setCasesFor({ id: professional.lead_id, name: professional.name })}>
+                    <Stethoscope className="mr-1.5 h-4 w-4" /> Casos clínicos
+                  </Button>
                   {professional.last_participation_at && (
                     <p className="mt-2 text-[11px] text-muted-foreground">
                       Última participação: {fmt(professional.last_participation_at)}

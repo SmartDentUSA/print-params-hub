@@ -18,6 +18,8 @@ import HeroAudioUpload from '@/components/smartops/HeroAudioUpload';
 import { PDFTranscription } from '@/components/PDFTranscription';
 import { Badge } from '@/components/ui/badge';
 import { VideoSelector } from '@/components/VideoSelector';
+import { ClinicalCaseModal } from "@/components/clinical-cases/ClinicalCaseModal";
+import { ClinicalCasesPanel } from "@/components/clinical-cases/ClinicalCasesPanel";
 import { useAuthors } from '@/hooks/useAuthors';
 import { generateAuthorSignatureHTML } from '@/utils/authorSignatureHTML';
 import { AUTHOR_SIGNATURE_TOKEN, renderAuthorSignaturePlaceholders } from '@/utils/authorSignatureToken';
@@ -211,6 +213,7 @@ Receba o texto bruto abaixo e:
   } = useKnowledge();
 
   const { fetchAuthors } = useAuthors();
+  const [clinicalCase, setClinicalCase] = useState<"new" | "list" | null>(null);
 
   // Helper function to add timeout to Supabase function calls
   const invokeWithTimeout = async (functionName: string, body: any, timeoutMs: number = 60000) => {
@@ -2073,6 +2076,32 @@ Receba o texto bruto abaixo e:
                     </p>
                   </div>
                 </div>
+
+                <div className="flex items-start gap-3 rounded-md border border-border p-3">
+                  <Switch
+                    id="is-clinical-case-toggle"
+                    checked={clinicalCase === "new"}
+                    onCheckedChange={(v) => setClinicalCase(v ? "new" : null)}
+                  />
+                  <div className="flex-1">
+                    <Label htmlFor="is-clinical-case-toggle" className="cursor-pointer">Caso clínico</Label>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Utilizar template padronizado de documentação clínica, com fotografias, etapas do tratamento, resultados e acompanhamento longitudinal. Categoria automática: <strong>D • Casos Clínicos</strong>.
+                    </p>
+                    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setClinicalCase("list")}>
+                      Ver todos os casos clínicos
+                    </Button>
+                  </div>
+                </div>
+                {clinicalCase === "new" && (
+                  <ClinicalCaseModal open onOpenChange={(o) => !o && setClinicalCase(null)} origin="conteudos" />
+                )}
+                <Dialog open={clinicalCase === "list"} onOpenChange={(o) => !o && setClinicalCase(null)}>
+                  <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+                    <DialogHeader><DialogTitle>Casos clínicos</DialogTitle></DialogHeader>
+                    {clinicalCase === "list" && <ClinicalCasesPanel origin="conteudos" />}
+                  </DialogContent>
+                </Dialog>
                 
                 {/* Botão Gerar Título + Resumo por IA */}
                 <div className="flex justify-center">

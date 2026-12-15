@@ -14,8 +14,8 @@ type RequestDependencies = {
   fetch: typeof fetch;
 };
 
-export async function bdAuthenticatedRequest<T>(body: Record<string, unknown>, deps: RequestDependencies): Promise<T> {
-  const staffAction = typeof body.action === "string" && body.action.startsWith("admin_");
+export async function bdAuthenticatedRequest<T>(body: Record<string, unknown>, deps: RequestDependencies, opts: { staffOnly?: boolean } = {}): Promise<T> {
+  const staffAction = opts.staffOnly === true || (typeof body.action === "string" && body.action.startsWith("admin_"));
   const { data } = await deps.auth.getSession();
   let token = data.session?.access_token;
   // Never send the public key as if it were a staff session.

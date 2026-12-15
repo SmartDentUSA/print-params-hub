@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
+import { ClinicalCasesPanel } from "@/components/clinical-cases/ClinicalCasesPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -439,6 +440,11 @@ export default function CoursesProfessionalProfile({ initialEmail, startEditing 
 
       {leadId && <ProfessionalCrmOverview key={leadId} leadId={leadId} disabled={disabled} />}
       {leadId && <ProfessionalSmartDentTrainings key={`t-${leadId}`} leadId={leadId} leadName={form.prof_display_name || form.nome || null} disabled={disabled} />}
+      {leadId && (
+        <div className="rounded-lg border bg-card p-4">
+          <ClinicalCasesPanel key={`cc-${leadId}`} leadId={leadId} origin="ficha_profissional" />
+        </div>
+      )}
 
       {/* Foto + Dados básicos */}
       <Card>

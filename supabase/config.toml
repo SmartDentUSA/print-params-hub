@@ -787,3 +787,6 @@ verify_jwt = false
 
 [functions.beyond-digital]
 verify_jwt = false
+
+[functions.clinical-cases]
+verify_jwt = false

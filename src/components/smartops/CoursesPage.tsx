@@ -5,7 +5,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ChevronDown, GraduationCap, Loader2, Pencil, Plus, UserCircle, Star, Eye, MessageCircle, Link2, BookOpen } from "lucide-react";
+import { ChevronDown, GraduationCap, Loader2, Pencil, Plus, UserCircle, Star, Eye, MessageCircle, Link2, BookOpen, Stethoscope } from "lucide-react";
+import { ClinicalCasesDialog } from "@/components/clinical-cases/ClinicalCasesPanel";
 import CoursesProfessionalProfile from "./CoursesProfessionalProfile";
 import ProfessionalCoursesModal from "./courses/ProfessionalCoursesModal";
 import ShareCoursePortalDialog from "./courses/ShareCoursePortalDialog";
@@ -147,6 +148,7 @@ export default function CoursesPage() {
   const [coursesFor, setCoursesFor] = useState<Professional | null>(null);
   const [coursesStartNew, setCoursesStartNew] = useState(false);
   const [shareFor, setShareFor] = useState<Professional | null>(null);
+  const [casesFor, setCasesFor] = useState<Professional | null>(null);
   const [summaries, setSummaries] = useState<Record<string, PurchaseSummary>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [courseLeads, setCourseLeads] = useState<Record<string, ProfessionalCourseLeads>>({});
@@ -607,6 +609,9 @@ export default function CoursesPage() {
                       <Button size="sm" variant="outline" onClick={() => setShareFor(p)}>
                         <Link2 className="w-3.5 h-3.5 mr-1.5" /> Compartilhar link
                       </Button>
+                      <Button size="sm" variant="outline" className="col-span-2" onClick={() => setCasesFor(p)}>
+                        <Stethoscope className="w-3.5 h-3.5 mr-1.5" /> Casos clínicos
+                      </Button>
                     </div>
                   </CardContent>
                 )}
@@ -638,6 +643,16 @@ export default function CoursesPage() {
           professional={{ id: coursesFor.id, nome: coursesFor.nome, email: coursesFor.email }}
           startNew={coursesStartNew}
           onChanged={() => void load()}
+        />
+      )}
+
+      {casesFor && (
+        <ClinicalCasesDialog
+          open
+          onOpenChange={(o) => !o && setCasesFor(null)}
+          leadId={casesFor.id}
+          name={casesFor.nome || "Profissional"}
+          origin={(casesFor.prof_kol_form_ids ?? []).length ? "ficha_kol" : "ficha_profissional"}
         />
       )}
 
