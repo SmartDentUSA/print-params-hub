@@ -21,6 +21,8 @@ import KolCommissionDefaultsDialog from "./courses/KolCommissionDefaultsDialog";
 import KolContestationsDialog from "./courses/KolContestationsDialog";
 import KolEventAgendaDialog from "./courses/KolEventAgendaDialog";
 import { sanitizeEquipmentLabel } from "@/utils/equipmentLabel";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BeyondDigitalWorkspace } from "./events/BeyondDigitalAdmin";
 
 function fmtBRL(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -294,8 +296,8 @@ export default function CoursesPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+    <Tabs defaultValue="profissionais" className="space-y-6">
+      <div className="space-y-4">
         <div className="flex items-center gap-3">
           <GraduationCap className="w-6 h-6 text-primary" />
           <div>
@@ -303,7 +305,14 @@ export default function CoursesPage() {
             <p className="text-sm text-muted-foreground">Profissionais parceiros e cursos</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <TabsList className="w-full sm:w-auto">
+          <TabsTrigger value="profissionais" className="flex-1 sm:flex-none">Profissionais e cursos</TabsTrigger>
+          <TabsTrigger value="beyond-digital" className="flex-1 sm:flex-none">BEYOND DIGITAL</TabsTrigger>
+        </TabsList>
+      </div>
+
+      <TabsContent value="profissionais" className="mt-0 space-y-6">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="outline" onClick={() => setDefaultsOpen(true)}>
             Configurações de comissionamento padrão
           </Button>
@@ -317,7 +326,6 @@ export default function CoursesPage() {
             <Plus className="w-4 h-4 mr-2" /> Adicionar profissional
           </Button>
         </div>
-      </div>
       <KolPhonePendingDialog open={phonePendingOpen} onOpenChange={setPhonePendingOpen} />
       <KolCommissionDefaultsDialog open={defaultsOpen} onOpenChange={setDefaultsOpen} />
       <KolContestationsDialog open={contestsOpen} onOpenChange={setContestsOpen} />
@@ -640,6 +648,11 @@ export default function CoursesPage() {
           professional={shareFor}
         />
       )}
-    </div>
+      </TabsContent>
+
+      <TabsContent value="beyond-digital" className="mt-0">
+        <BeyondDigitalWorkspace />
+      </TabsContent>
+    </Tabs>
   );
 }

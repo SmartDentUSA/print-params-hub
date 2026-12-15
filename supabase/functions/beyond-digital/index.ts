@@ -8,7 +8,7 @@ import {
   driveCancelResumable, driveEnsureFolder, driveGetWebViewLink, driveStartResumableUpload, driveUploadChunk, driveUploadFile, getDriveAccessToken,
 } from "../_shared/drive.ts";
 import {
-  AdminSchema, COMMUNITY_FOLDER, PublicSchema, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName,
+  AdminSchema, COMMUNITY_FOLDER, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName,
 } from "./logic.ts";
 
 const corsHeaders = {
@@ -225,10 +225,16 @@ async function adminOverview(eventId: string) {
   const { data: media } = ids.length ? await db.from("beyond_digital_media").select("id, participation_id, kind, original_filename, generated_filename, mime_type, size_bytes, drive_file_id, drive_web_view_link, status, curation, selected").in("participation_id", ids).order("created_at") : { data: [] as any[] };
   const termStatus = new Map(ctx.terms.map((t) => [t.id, t.status]));
   const real = (parts ?? []).filter((p) => !p.is_preview);
+  const { data: members } = await db.from("beyond_digital_members").select("lead_id, joined_at").order("joined_at", { ascending: false }).limit(5000);
+  const directoryIds = Array.from(new Set([...(members ?? []).map((m) => m.lead_id), ...(parts ?? []).map((p) => p.lead_id)]));
+  const { data: directoryLeads } = directoryIds.length
+    ? await db.from("lia_attendances").select("id, nome, prof_display_name, email, telefone_normalized, prof_photo_url, prof_cro, area_atuacao, especialidade, prof_updated_at").in("id", directoryIds).is("merged_into", null)
+    : { data: [] as any[] };
+  const professionals = buildProfessionalDirectory(members ?? [], directoryLeads ?? [], parts ?? []);
   return {
     event: publicEvent(ctx.event), has_drive: !!ctx.event.drive_folder_id,
     settings: { published: ctx.settings.published, homologated_at: ctx.settings.homologated_at, homologated_by_email: ctx.settings.homologated_by_email, ...limitsOf(ctx.settings), drive_folder_id: ctx.settings.drive_folder_id },
-    open: isOpen(ctx.settings, ctx.approved), terms: ctx.terms,
+    open: isOpen(ctx.settings, ctx.approved), terms: ctx.terms, professionals,
     stats: {
       participacoes: real.length, pessoas: new Set(real.map((p) => p.lead_id)).size, novos_cadastros: real.filter((p) => p.identity_match === "novo").length,
       aprovadas: real.filter((p) => p.status === "aprovada").length, revogadas: real.filter((p) => p.consent_revoked_at).length,
@@ -246,6 +252,15 @@ async function admin(req: Request, raw: any) {
   if (!parsed.success) return json({ ok: false, error: parsed.error.flatten().fieldErrors }, 400);
   const b = parsed.data; const now = new Date().toISOString();
   const adminOnly = () => (who.admin ? null : json({ ok: false, error: "Somente administradores publicam a página e aprovam o termo." }, 403));
+  if (b.action === "admin_events") {
+    const { data: settings } = await db.from("beyond_digital_settings").select("event_id").order("created_at");
+    const ids = (settings ?? []).map((setting) => setting.event_id);
+    const { data: events } = ids.length
+      ? await db.from("smartops_events").select("id, name, short_name").in("id", ids)
+      : { data: [] as any[] };
+    const ordered = ids.flatMap((id) => (events ?? []).filter((event) => event.id === id));
+    return json({ ok: true, events: ordered });
+  }
   const ctx = await loadContext(b.event_id);
   if (!ctx) return json({ ok: false, error: "Este evento não tem a comunidade BEYOND DIGITAL configurada." }, 404);
   const done = async () => json({ ok: true, overview: { ...(await adminOverview(b.event_id)), is_admin: who.admin } });

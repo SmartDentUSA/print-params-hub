@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Copy, ExternalLink, FolderOpen, Loader2, Star, Users } from "lucide-react";
+import { Copy, ExternalLink, FolderOpen, Loader2, Star, UserCircle, Users } from "lucide-react";
 import { toast } from "sonner";
 import { QrCodeButton } from "@/components/smartops/QrCodeButton";
 import { shortenUrl } from "@/utils/shortLink";
@@ -22,6 +22,12 @@ type Participation = {
   status: string; curation_note: string | null; drive_folder_url: string | null; is_preview: boolean; utm_source: string | null; created_at: string; media: Media[];
 };
 type Term = { id: string; version: number; body: string; status: string; approved_at: string | null; approved_by_email: string | null };
+type CommunityProfessional = {
+  lead_id: string; name: string; email: string | null; phone: string | null; photo_url: string | null;
+  cro: string | null; area_atuacao: string | null; especialidade: string | null; is_partner: boolean;
+  joined_at: string | null; participation_count: number; approved_count: number; preview_count: number;
+  last_participation_at: string | null; last_status: string | null;
+};
 type Overview = {
   is_admin: boolean; open: boolean; has_drive: boolean;
   event: { id: string; name: string; short_name: string | null };
@@ -29,12 +35,49 @@ type Overview = {
   terms: Term[];
   stats: { participacoes: number; pessoas: number; novos_cadastros: number; aprovadas: number; revogadas: number; midias: number; selecionadas: number };
   participations: Participation[];
+  professionals: CommunityProfessional[];
 };
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 const STATUS: Record<string, string> = { recebida: "Recebida", em_analise: "Em análise", aprovada: "Aprovada", recusada: "Recusada" };
 const MATCH: Record<string, string> = { telefone_e_email: "Cliente identificado (telefone e e-mail)", telefone: "Cadastro existente pelo telefone", email: "Cadastro existente pelo e-mail", novo: "Cadastro novo" };
 const TERM_STATUS: Record<string, string> = { rascunho: "Rascunho", aprovado: "Aprovado", substituido: "Substituído" };
+
+/** Área da comunidade dentro de Profissionais: diretório, landing page e curadoria. */
+export function BeyondDigitalWorkspace() {
+  const [eventId, setEventId] = useState("");
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["beyond-digital-events"],
+    queryFn: async () => (await bdCall<{ events: { id: string; name: string; short_name: string | null }[] }>({ action: "admin_events" })).events,
+    retry: false,
+  });
+  const events = data ?? [];
+  useEffect(() => {
+    if (!eventId && events[0]) setEventId(events[0].id);
+  }, [eventId, events]);
+
+  if (isLoading) return <div className="flex justify-center py-16"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
+  if (error) return <p className="rounded-md border p-4 text-sm text-muted-foreground">{(error as Error).message}</p>;
+  if (!events.length) return <p className="rounded-md border p-6 text-sm text-muted-foreground">Nenhum evento tem a comunidade BEYOND DIGITAL configurada.</p>;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-4">
+        <div>
+          <h3 className="text-lg font-semibold">Comunidade BEYOND DIGITAL</h3>
+          <p className="text-sm text-muted-foreground">Profissionais participantes, configuração da landing page e curadoria dos conteúdos.</p>
+        </div>
+        {events.length > 1 && (
+          <Select value={eventId} onValueChange={setEventId}>
+            <SelectTrigger className="w-full sm:w-64" aria-label="Evento da comunidade"><SelectValue /></SelectTrigger>
+            <SelectContent>{events.map((event) => <SelectItem key={event.id} value={event.id}>{event.short_name || event.name}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      </div>
+      {eventId && <Body key={eventId} eventId={eventId} workspace />}
+    </div>
+  );
+}
 
 /** Comunidade BEYOND DIGITAL de um evento: publicação, termo de imagem, link de divulgação e curadoria. */
 export function BeyondDigitalAdminButton({ eventId, eventName }: { eventId: string; eventName: string }) {
@@ -57,7 +100,7 @@ export function BeyondDigitalAdminButton({ eventId, eventName }: { eventId: stri
   );
 }
 
-function Body({ eventId }: { eventId: string }) {
+function Body({ eventId, workspace = false }: { eventId: string; workspace?: boolean }) {
   const qc = useQueryClient();
   const key = ["beyond-digital-admin", eventId];
   const { data, isLoading, error } = useQuery({
@@ -90,13 +133,73 @@ function Body({ eventId }: { eventId: string }) {
   const makeShort = async () => { const s = await shortenUrl(shareUrl); setShortUrl(s); if (s === shareUrl) toast.error("Não foi possível encurtar agora; use o link completo."); };
   const list = data.participations.filter((p) => filter === "todas" ? true : filter === "teste" ? p.is_preview : filter === "revogadas" ? !!p.consent_revoked_at : p.status === filter && !p.is_preview);
   const s = data.stats;
+  const partnerCount = data.professionals?.filter((p) => p.is_partner).length ?? 0;
 
   return (
-    <Tabs defaultValue="publicacao">
-      <TabsList>
-        <TabsTrigger value="publicacao">Publicação e termo</TabsTrigger>
+    <Tabs defaultValue={workspace ? "profissionais" : "publicacao"}>
+      <TabsList className="h-auto flex-wrap">
+        {workspace && <TabsTrigger value="profissionais">Profissionais ({data.professionals?.length ?? 0})</TabsTrigger>}
+        <TabsTrigger value="publicacao">{workspace ? "Landing page" : "Publicação e termo"}</TabsTrigger>
         <TabsTrigger value="curadoria">Curadoria ({s.participacoes})</TabsTrigger>
       </TabsList>
+
+      {workspace && (
+        <TabsContent value="profissionais" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-medium">Profissionais que fazem parte</h4>
+              <p className="text-xs text-muted-foreground">Uma pessoa por cadastro central, com o nome público usado nos cursos.</p>
+            </div>
+            <Badge variant="secondary">{partnerCount} {partnerCount === 1 ? "profissional parceiro" : "profissionais parceiros"}</Badge>
+          </div>
+          {!data.professionals?.length ? (
+            <div className="rounded-lg border border-dashed px-6 py-12 text-center">
+              <Users className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+              <p className="text-sm font-medium">Nenhum profissional na comunidade ainda</p>
+              <p className="mt-1 text-xs text-muted-foreground">Quando alguém concluir a participação na landing page, o cadastro aparecerá aqui automaticamente.</p>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {data.professionals.map((professional) => (
+                <article key={professional.lead_id} className="rounded-lg border bg-card p-4 shadow-sm">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-muted">
+                      {professional.photo_url
+                        ? <img src={professional.photo_url} alt={professional.name} className="h-full w-full object-cover" />
+                        : <UserCircle className="h-7 w-7 text-muted-foreground" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h5 className="truncate text-sm font-semibold" title={professional.name}>{professional.name}</h5>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {[professional.area_atuacao, professional.especialidade].filter(Boolean).join(" · ") || "Membro da comunidade"}
+                      </p>
+                    </div>
+                    <Badge variant={professional.is_partner ? "default" : "secondary"} className="shrink-0 text-[10px]">
+                      {professional.is_partner ? "Parceiro" : "Membro"}
+                    </Badge>
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+                    {professional.cro && <p>CRO: {professional.cro}</p>}
+                    {professional.email && <p className="truncate" title={professional.email}>{professional.email}</p>}
+                    {professional.phone && <p>{professional.phone}</p>}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+                    <Badge variant="outline">{professional.participation_count} {professional.participation_count === 1 ? "participação" : "participações"}</Badge>
+                    {professional.approved_count > 0 && <Badge variant="secondary">{professional.approved_count} aprovada{professional.approved_count === 1 ? "" : "s"}</Badge>}
+                    {professional.preview_count > 0 && <Badge variant="outline">Teste da equipe</Badge>}
+                  </div>
+                  {professional.last_participation_at && (
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      Última participação: {fmt(professional.last_participation_at)}
+                      {professional.last_status ? ` · ${STATUS[professional.last_status] || professional.last_status}` : ""}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      )}
 
       <TabsContent value="publicacao" className="space-y-4">
         <div className="rounded-md border p-3 space-y-2">

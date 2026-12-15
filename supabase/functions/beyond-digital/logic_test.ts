@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { AdminSchema, PublicSchema, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName } from "./logic.ts";
+import { AdminSchema, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName } from "./logic.ts";
 
 const L = { max_files: 10, photo_max_mb: 15, video_max_mb: 200 };
 const MB = 1024 * 1024;
@@ -58,7 +58,34 @@ Deno.test("pasta e arquivos no Drive têm nomes definidos pelo servidor", () => 
 
 Deno.test("limites administrativos ficam dentro de faixas seguras", () => {
   const E = "1987fd7b-7a9f-4e57-975f-b3330ae3a133";
+  assert(AdminSchema.safeParse({ action: "admin_events" }).success);
   assert(AdminSchema.safeParse({ action: "admin_limits", event_id: E, max_files: 10, photo_max_mb: 15, video_max_mb: 200 }).success);
   assert(!AdminSchema.safeParse({ action: "admin_limits", event_id: E, max_files: 0, photo_max_mb: 15, video_max_mb: 200 }).success);
   assert(!AdminSchema.safeParse({ action: "admin_limits", event_id: E, max_files: 10, photo_max_mb: 15, video_max_mb: 5000 }).success);
+});
+
+Deno.test("profissional aparece uma única vez e usa o nome público do cadastro", () => {
+  const directory = buildProfessionalDirectory(
+    [{ lead_id: "lead-1", joined_at: "2027-01-20T10:00:00Z" }],
+    [{ id: "lead-1", nome: "Nome Cadastral", prof_display_name: "Dra. Ana", email: "ana@x.com", telefone_normalized: "5511999990000", prof_photo_url: null, prof_cro: "12345", area_atuacao: "Dentística", especialidade: "Digital", prof_updated_at: "2027-01-01T10:00:00Z" }],
+    [
+      { id: "part-1", lead_id: "lead-1", participant_name: "Nome Cadastral", participant_phone: null, participant_email: null, status: "recebida", is_preview: false, created_at: "2027-01-20T10:00:00Z" },
+      { id: "part-2", lead_id: "lead-1", participant_name: "Nome Cadastral", participant_phone: null, participant_email: null, status: "aprovada", is_preview: false, created_at: "2027-01-21T10:00:00Z" },
+    ],
+  );
+  assertEquals(directory.length, 1);
+  assertEquals(directory[0].name, "Dra. Ana");
+  assertEquals(directory[0].participation_count, 2);
+  assertEquals(directory[0].approved_count, 1);
+  assertEquals(directory[0].last_status, "aprovada");
+  assertEquals(directory[0].is_partner, true);
+});
+
+Deno.test("teste da equipe não infla as participações reais do profissional", () => {
+  const directory = buildProfessionalDirectory([], [], [
+    { id: "part-teste", lead_id: "lead-teste", participant_name: "Teste", participant_phone: null, participant_email: null, status: "aprovada", is_preview: true, created_at: "2027-01-21T10:00:00Z" },
+  ]);
+  assertEquals(directory[0].participation_count, 0);
+  assertEquals(directory[0].approved_count, 0);
+  assertEquals(directory[0].preview_count, 1);
 });

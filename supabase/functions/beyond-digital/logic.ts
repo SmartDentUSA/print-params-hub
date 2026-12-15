@@ -51,6 +51,52 @@ export function mediaFilename(name: string, kind: "photo" | "video", seq: number
 
 export const COMMUNITY_FOLDER = "BEYOND DIGITAL - Comunidade";
 
+export type CommunityDirectoryLead = {
+  id: string; nome: string | null; prof_display_name: string | null; email: string | null;
+  telefone_normalized: string | null; prof_photo_url: string | null; prof_cro: string | null;
+  area_atuacao: string | null; especialidade: string | null; prof_updated_at: string | null;
+};
+export type CommunityDirectoryParticipation = {
+  id: string; lead_id: string; participant_name: string; participant_phone: string | null;
+  participant_email: string | null; status: string; is_preview: boolean; created_at: string;
+};
+
+/** Uma pessoa por cadastro canônico, inclusive quando participou mais de uma vez. */
+export function buildProfessionalDirectory(
+  members: { lead_id: string; joined_at: string }[],
+  leads: CommunityDirectoryLead[],
+  participations: CommunityDirectoryParticipation[],
+) {
+  const leadById = new Map(leads.map((lead) => [lead.id, lead]));
+  const memberById = new Map(members.map((member) => [member.lead_id, member]));
+  const ids = new Set([...members.map((member) => member.lead_id), ...participations.map((part) => part.lead_id)]);
+  return Array.from(ids).flatMap((leadId) => {
+    const lead = leadById.get(leadId);
+    const own = participations.filter((part) => part.lead_id === leadId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const latest = own[0];
+    if (!lead && !latest) return [];
+    const real = own.filter((part) => !part.is_preview);
+    return [{
+      lead_id: leadId,
+      name: lead?.prof_display_name || lead?.nome || latest?.participant_name || "Participante",
+      email: lead?.email || latest?.participant_email || null,
+      phone: lead?.telefone_normalized || latest?.participant_phone || null,
+      photo_url: lead?.prof_photo_url || null,
+      cro: lead?.prof_cro || null,
+      area_atuacao: lead?.area_atuacao || null,
+      especialidade: lead?.especialidade || null,
+      is_partner: !!lead?.prof_updated_at,
+      joined_at: memberById.get(leadId)?.joined_at || own[own.length - 1]?.created_at || null,
+      participation_count: real.length,
+      approved_count: real.filter((part) => part.status === "aprovada").length,
+      preview_count: own.length - real.length,
+      last_participation_at: latest?.created_at || null,
+      last_status: latest?.status || null,
+    }];
+  }).sort((a, b) => Number(b.is_partner) - Number(a.is_partner) || a.name.localeCompare(b.name, "pt-BR"));
+}
+
 const utm = z.string().trim().max(200).optional().nullable();
 
 export const PublicSchema = z.discriminatedUnion("action", [
@@ -75,6 +121,7 @@ export const PublicSchema = z.discriminatedUnion("action", [
 ]);
 
 export const AdminSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("admin_events") }),
   z.object({ action: z.literal("admin_overview"), event_id: z.string().uuid() }),
   z.object({ action: z.literal("admin_save_term"), event_id: z.string().uuid(), body: z.string().trim().min(50, "O termo está curto demais").max(8000) }),
   z.object({ action: z.literal("admin_approve_term"), event_id: z.string().uuid(), term_id: z.string().uuid() }),
