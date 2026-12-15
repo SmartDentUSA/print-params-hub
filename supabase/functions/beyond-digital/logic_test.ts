@@ -40,6 +40,20 @@ Deno.test("página só abre com publicação homologada e termo aprovado", () =>
   assert(isOpen({ published: true, homologated_at: "2027-01-01" }, { version: 1 }));
 });
 
+Deno.test("Instagram é opcional e aceita usuário com ou sem arroba", () => {
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", term_version: 1, consent: true };
+  for (const instagram of [undefined, "", "  "]) {
+    const parsed = PublicSchema.parse({ ...base, instagram });
+    assertEquals(parsed.action === "participate" && parsed.instagram, "");
+  }
+  for (const instagram of ["@Ana.Souza", "ana.souza"]) {
+    const parsed = PublicSchema.parse({ ...base, instagram });
+    assertEquals(parsed.action === "participate" && parsed.instagram, "@ana.souza");
+  }
+  assert(!PublicSchema.safeParse({ ...base, instagram: "usuario com espaços" }).success);
+  assert(!PublicSchema.safeParse({ ...base, instagram: "https://instagram.com/ana" }).success);
+});
+
 Deno.test("mídia só é selecionada com participação e mídia aprovadas e autorização válida", () => {
   const p = { status: "aprovada", consent_revoked_at: null, is_preview: false, term_status: "aprovado" };
   assertEquals(canSelectMedia(p, "aprovada"), null);

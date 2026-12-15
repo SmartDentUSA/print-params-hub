@@ -37,6 +37,7 @@ export default function BeyondDigital() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [instagram, setInstagram] = useState("");
   const [story, setStory] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
@@ -76,7 +77,7 @@ export default function BeyondDigital() {
     setBusy(true); setMessage(null);
     try {
       const res = await bdCall<{ participation_id: string; token: string }>({
-        action: "participate", event: ctx.event.id, name, phone, email, story, files_planned: files.length,
+        action: "participate", event: ctx.event.id, name, phone, email, instagram, story, files_planned: files.length,
         consent: true, term_version: ctx.term.version, ...trackingFromSearch(window.location.search), tracked_link_code: undefined,
       });
       let failed = 0;
@@ -199,6 +200,10 @@ export default function BeyondDigital() {
                         <label htmlFor="bd-email" className="mb-1 block text-sm font-medium">E-mail</label>
                         <input id="bd-email" type="email" className={field} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={200} />
                       </div>
+                    </div>
+                    <div>
+                      <label htmlFor="bd-instagram" className="mb-1 block text-sm font-medium">Instagram <span className="text-muted-foreground font-normal">(opcional)</span></label>
+                      <input id="bd-instagram" className={field} value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@seuusuario" maxLength={31} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                     </div>
                     <div>
                       <label htmlFor="bd-story" className="mb-1 block text-sm font-medium">Sua história</label>

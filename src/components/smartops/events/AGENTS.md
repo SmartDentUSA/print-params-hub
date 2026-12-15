@@ -11,4 +11,5 @@
 - Profissionais > BEYOND DIGITAL reuses `BeyondDigitalAdmin` as a workspace (community professionals, landing configuration and curation); the staff-only `admin_events`/`admin_overview` endpoint supplies one deduplicated directory entry per canonical lead, preferring `prof_display_name`, and no public action exposes that directory.
 - Participation links and the optional same-origin landing preview carry the selected event ID through `evento`, so the professional joins the event being managed without bypassing the public publication gate.
 - Participation photo and video pickers share one ordered file queue and the existing upload handler; render lists by MIME category while retaining queue indices so progress and removal target the correct file.
+- Participation Instagram is optional, validated server-side and recorded in the submission activity; only newly created leads receive it in the existing Instagram column, because silent identification must never overwrite an existing person's profile.
 

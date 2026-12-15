@@ -3,6 +3,7 @@
 // Ações públicas não exigem login, mas só funcionam com a página publicada e o termo de
 // imagem aprovado; ações admin_* exigem sessão da equipe interna.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
 import {
   driveCancelResumable, driveEnsureFolder, driveGetWebViewLink, driveStartResumableUpload, driveUploadChunk, driveUploadFile, getDriveAccessToken,
@@ -12,8 +13,8 @@ import {
 } from "./logic.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-upload-id, x-participation-id, x-upload-token, x-chunk-start",
+  ...sdkCorsHeaders,
+  "Access-Control-Allow-Headers": `${sdkCorsHeaders["Access-Control-Allow-Headers"]}, x-upload-id, x-participation-id, x-upload-token, x-chunk-start`,
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -116,6 +117,7 @@ async function participate(req: Request, body: any) {
     // Cadastro simplificado: sem formulário comercial, não gera negócio no CRM.
     const { data: created, error: createErr } = await db.from("lia_attendances").insert({
       nome: body.name, email: body.email, telefone_raw: body.phone, telefone_normalized: phone,
+      instagram: body.instagram || null,
       source: "beyond_digital", origem_primeiro_contato: `BEYOND DIGITAL - ${ctx.event.short_name || ctx.event.name}`,
     }).select("id").single();
     if (createErr || !created) return json({ ok: false, error: "Não foi possível concluir seu cadastro agora. Tente novamente." }, 500);
@@ -149,6 +151,7 @@ async function participate(req: Request, body: any) {
     event_data: {
       label: `Participação na comunidade BEYOND DIGITAL${preview ? " (teste)" : ""}`, evento: ctx.event.short_name || ctx.event.name, event_id: ctx.event.id,
       participation_id: p.id, com_historia: !!body.story, arquivos_previstos: body.files_planned, termo_versao: term.version, autorizacao_imagem: true,
+      instagram: body.instagram || null,
     },
   });
 

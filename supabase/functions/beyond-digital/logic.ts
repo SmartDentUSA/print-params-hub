@@ -107,6 +107,7 @@ export const PublicSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(3, "Informe seu nome completo").max(120),
     phone: z.string().trim().min(8, "Informe seu WhatsApp").max(30),
     email: z.string().trim().toLowerCase().email("Informe um e-mail válido").max(200),
+    instagram: z.string().trim().max(31).regex(/^@?[A-Za-z0-9._]{1,30}$|^$/, "Informe seu usuário do Instagram, como @seuusuario").optional().default("").transform((value) => value ? `@${value.replace(/^@/, "").toLowerCase()}` : ""),
     story: z.string().trim().max(4000).optional().default(""),
     files_planned: z.number().int().min(0).max(50).default(0),
     consent: z.literal(true, { errorMap: () => ({ message: "A autorização de imagem é necessária para participar" }) }),
