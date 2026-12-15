@@ -39,7 +39,7 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { RI_SYSTEM_CTX, revenueIntelActions } from "./revenue-intel-actions.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
-import { alreadyForwarded, impliedAction, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
+import { alreadyForwarded, impliedAction, isSupply, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
 import { loadProductGroup, loadSellerBusy, recentOffered, searchWindow, type SchedSeller } from "../_shared/sdr-scheduling-load.ts";
 import { loadAdaptiveContext } from "../_shared/sdr-adaptive-load.ts";
 import { AGENT_MODEL, AGENT_TIMEZONES, AGENT_TOOL_LABELS, FOLLOWUP_STATUSES, agentInstances, officialInstanceRows, agentSystemPrompt, toolsPrompt, defaultAgent, instanceConflicts, segmentReply, type AgentConfig, type InstanceRow, type OfficialInstanceRow } from "../_shared/crm-agents.ts";
@@ -1617,6 +1617,11 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
     let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(text) : { text, hit: null };
     // No teste nada é criado nem enviado: a marca do fluxo vira um aviso do que o sistema faria.
     let marked = parseTeamMarker(schedMark.text);
+    // Mesma regra do WhatsApp: resina/insumo nunca vira demonstração; a oferta vira encaminhamento ao vendedor.
+    if (schedMark.hit?.kind === "offer" && isSupply(schedMark.hit.product)) {
+      marked = { text: marked.text, hit: { kind: "team", group: null, product: schedMark.hit.product } };
+      schedMark = { text: schedMark.text, hit: null };
+    }
     // Mesma rede de segurança do WhatsApp: promessa sem marca vira ação do sistema.
     if (!schedMark.hit && !marked.hit && !alreadyForwarded(messages.filter((m) => m.role === "assistant").map((m) => m.content))) {
       const implied = impliedAction(schedMark.text, schedOn);
