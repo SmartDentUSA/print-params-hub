@@ -199,4 +199,5 @@
 - [x] P0.1: indicador "Indicadores" do painel deixou de ser fixo; compatibilidade dos 15 eventos e IDs dos formulários conferidos; roteiro de homologação e checklist permanente em docs/beyond-digital.
 - [ ] P0.1: endereços antigos — hoje nenhum evento tem endereço antigo (0 registros); redirecionamento aguarda decisão por exigir tocar na rota da TV/agenda.
 - [ ] P0.1: provisionamento com duas sessões simultâneas reais e uso do painel por administrador logado — dependem de login de administrador (não disponível ao agente).
-- [ ] P0.1: publicar o campo Nome abreviado.
+- [ ] P0.1: campo Nome abreviado — publicação solicitada em 15/12/2026 03h24 UTC; falta conferir no site publicado.
+- [ ] Varredura de segurança aponta 331 achados críticos em rotinas do servidor acessíveis sem login (fora do escopo da P0.0) — aguarda autorização.
