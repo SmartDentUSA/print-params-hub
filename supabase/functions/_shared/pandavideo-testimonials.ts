@@ -105,7 +105,7 @@ export async function uploadTestimonialVideo(input: PandaUploadInput): Promise<v
       "Content-Type": "application/offset+octet-stream",
       "Upload-Metadata": metadata,
     },
-    body: input.body,
+    body: input.body instanceof Uint8Array ? new Uint8Array(input.body).buffer : input.body,
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Upload Panda ${res.status}: ${text.slice(0, 400)}`);

@@ -165,7 +165,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
   };
 
   const videos = (section: "inicial" | "planejamento" | "etapa" | "resultado", stepId?: string, title?: string) => (
-    <VideoSection title={title} section={section} stepId={stepId} videos={form.videos ?? []} onChange={(next) => set({ videos: next })} />
+    <VideoSection ensureCase={async () => { dirty.current = false; return save(); }} title={title} section={section} stepId={stepId} videos={form.videos ?? []} onChange={(next) => set({ videos: next })} />
   );
   const beforeAfter = () => {
     const before = mediaOf("inicial", (m) => m.is_primary)[0];

@@ -71,3 +71,23 @@ export async function ccUpload(file: File, target: { case_id: string; section: s
   if (error) throw new Error("O envio da imagem falhou. Tente novamente.");
   return ccCall<{ media: CcMedia; drive_ok: boolean; drive_error: string | null }>({ action: "media_confirm", media_id: prep.media_id }, portalToken);
 }
+
+/** O arquivo vai ao Panda pelo serviço; a chave Panda nunca chega ao navegador. */
+export async function ccUploadVideo(file: File, target: { case_id: string; section: string; step_id?: string }, portalToken?: string | null) {
+  const body = new FormData();
+  body.set("file", file); body.set("case_id", target.case_id); body.set("section", target.section);
+  body.set("video_id", crypto.randomUUID());
+  if (target.step_id) body.set("step_id", target.step_id);
+  const headers: Record<string, string> = { apikey: ANON };
+  if (portalToken) body.set("portal_token", portalToken);
+  else {
+    let { data } = await supabase.auth.getSession();
+    if (!data.session) ({ data } = await supabase.auth.refreshSession());
+    if (!data.session) throw new Error("Entre novamente para enviar o vídeo.");
+    headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+  const res = await fetch(FN_URL, { method: "POST", headers, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || "Não foi possível enviar o vídeo. Tente novamente.");
+  return data.video as import("@/lib/clinicalCases").CcVideo;
+}

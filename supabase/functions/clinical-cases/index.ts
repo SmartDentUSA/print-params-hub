@@ -13,6 +13,8 @@ import {
   type CcEditorialStatus,
 } from "../_shared/clinical-cases.ts";
 import { buildArticleHtml } from "./article.ts";
+import { sendCaseVideo, validateVideoFile } from "./panda.ts";
+import { getPandaVideo } from "../_shared/pandavideo-testimonials.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -78,6 +80,11 @@ const stepSchema = z.object({
   id: uuid.optional(), title: z.string().trim().max(200).default(""), executed_on: partial, objective: text(), description: text(),
   procedure_done: text(), responsible: text(200), products: z.array(product).max(40).default([]), technical_parameters: text(), execution_time: text(120), notes: text(),
 });
+const videoSchema = z.object({
+  panda_id: uuid.optional(), panda_folder_id: uuid.optional(), panda_status: text(30), original_filename: text(240),
+  id: uuid, url: z.string().trim().max(600).refine((v) => v === "" || ccVideoEmbed(v) !== null, "Endereço de vídeo inválido: use um link https (YouTube, Vimeo, Panda ou Instagram)."),
+  title: text(200), description: text(1200), section: z.enum(CC_VIDEO_SECTIONS), step_id: uuid.nullable().optional(),
+});
 const casePatch = z.object({
   mode: z.enum(["rapido", "completo", "step"]).optional(), title: z.string().trim().max(200).optional(), specialty: text(120),
   complementary_specialties: z.array(z.string().max(120)).max(12).optional(), clinical_application: text(300), procedure_name: text(300),
@@ -91,10 +98,6 @@ const casePatch = z.object({
   faqs: z.array(z.object({ question: z.string().trim().min(1).max(300), answer: z.string().trim().min(1).max(2000) })).max(20).optional(),
   videos: z.array(videoSchema).max(60).optional(),
 });
-const videoSchema = z.object({
-  id: uuid, url: z.string().trim().max(600).refine((v) => ccVideoEmbed(v) !== null, "Endereço de vídeo inválido: use um link https (YouTube, Vimeo, Panda ou Instagram)."),
-  title: text(200), description: text(1200), section: z.enum(CC_VIDEO_SECTIONS), step_id: uuid.nullable().optional(),
-});
 const authorSchema = z.object({ lead_id: uuid, role: z.enum(Object.keys(CC_AUTHOR_ROLES) as [string, ...string[]]) });
 const section = z.enum(["inicial", "planejamento", "etapa", "resultado", "acompanhamento", "capa", "derivado", "autorizacao"]);
 
@@ -104,6 +107,7 @@ const Schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("professional_folders"), lead_id: uuid }),
   z.object({ action: z.literal("list"), lead_id: uuid.optional(), q: z.string().trim().max(120).optional() }),
   z.object({ action: z.literal("get"), id: uuid }),
+  z.object({ action: z.literal("video_refresh"), id: uuid, video_id: uuid }),
   z.object({ action: z.literal("save"), id: uuid.optional(), origin: z.enum(["conteudos", "ficha_profissional", "ficha_kol", "beyond_digital"]).optional(), patch: casePatch, authors: z.array(authorSchema).max(12).optional(), steps: z.array(stepSchema).max(40).optional() }),
   z.object({ action: z.literal("delete_draft"), id: uuid }),
   z.object({
@@ -384,6 +388,14 @@ async function saveCase(b: any, who: Who) {
   }
   const upd: Record<string, any> = { updated_at: now() };
   for (const k of ["mode", "title", "specialty", "complementary_specialties", "clinical_application", "procedure_name", "region", "teeth", "arch", "patient_age_range", "sessions", "clinical_status", "event_id", "language", "faqs", "videos"]) if (p[k] !== undefined) upd[k] = p[k];
+  if (p.videos) {
+    upd.videos = p.videos.map((v: any) => {
+      const saved = (cur.videos ?? []).find((x: any) => x.id === v.id && x.panda_id);
+      if (v.panda_id && !saved) throw new Error("Vídeo Panda sem envio confirmado neste caso.");
+      if (!saved && !v.url) throw new Error("Informe o endereço do vídeo.");
+      return saved ? { ...v, panda_id: saved.panda_id, panda_folder_id: saved.panda_folder_id, panda_status: saved.panda_status, original_filename: saved.original_filename, url: saved.url } : v;
+    });
+  }
   // Seções: mescla com o que existe, para o salvamento automático de uma etapa não apagar outra.
   for (const k of ["dates", "initial", "planning", "result", "conclusion", "authorizations"]) if (p[k] !== undefined) upd[k] = { ...(cur[k] ?? {}), ...p[k] };
   if (p.seo !== undefined) {
@@ -431,6 +443,7 @@ async function publish(id: string, who: Who, first: boolean): Promise<string | n
   const { c } = full;
   const blockers = ccPublishBlockers({ ...c, authors: full.authors, media: full.media, steps: full.steps });
   if (blockers.length) return blockers.join(" ");
+  if ((c.videos ?? []).some((v: any) => v.panda_id && !v.url)) return "Atualize os vídeos: o Panda ainda está preparando o player.";
   const slug = c.slug || await uniqueSlug(c.title, id);
   // Só imagens concluídas vão ao público; documentos de autorização nunca.
   const publishable = full.media.filter((m) => m.status === "completed" && m.section !== "autorizacao" && IMAGE_MIMES.slice(0, 3).includes(m.mime_type)
@@ -554,7 +567,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return fail("Método não permitido", 405);
   try {
     let raw: unknown;
-    try { raw = await req.json(); } catch { return fail("Corpo inválido"); }
+    const multipart = req.headers.get("Content-Type")?.startsWith("multipart/form-data");
+    let upload: FormData | null = null;
+    try { if (multipart) { upload = await req.formData(); raw = { portal_token: upload.get("portal_token") }; } else raw = await req.json(); } catch { return fail("Corpo inválido"); }
     let who: Who | "anon" | "forbidden" = await staffOf(req);
     if (who === "anon" && raw && typeof raw === "object" && "portal_token" in raw) {
       const portal = await portalOf((raw as Record<string, unknown>).portal_token);
@@ -562,6 +577,33 @@ Deno.serve(async (req) => {
     }
     if (who === "anon") return fail("Autenticação obrigatória", 401);
     if (who === "forbidden") return fail("Somente a equipe interna acessa os casos clínicos.", 403);
+    if (upload) {
+      const target = z.object({ case_id: uuid, section: z.enum(CC_VIDEO_SECTIONS), step_id: uuid.nullable(), video_id: uuid }).safeParse({ case_id: upload.get("case_id"), section: upload.get("section"), step_id: upload.get("step_id"), video_id: upload.get("video_id") });
+      if (!target.success) return fail("Confira o caso e a etapa do vídeo.");
+      const t = target.data;
+      if (!(await canAccessCase(t.case_id, who))) return fail("Sem permissão para enviar neste caso.", 403);
+      const full = await loadCase(t.case_id);
+      if (!full) return fail("Caso não encontrado.", 404);
+      if (who.portalLeadId && ["publicado", "arquivado"].includes(full.c.editorial_status)) return fail("Este caso só pode ser alterado pela equipe.", 403);
+      if (t.section === "etapa" && !full.steps.some((s) => s.id === t.step_id)) return fail("Salve a etapa antes de enviar o vídeo.");
+      const author = full.authors.find((a) => a.role === "autor_principal");
+      if (!author) return fail("Identifique o autor principal antes de enviar o vídeo.");
+      const file = upload.get("file");
+      if (!(file instanceof File)) return fail("Selecione o arquivo de vídeo.");
+      const invalid = validateVideoFile(file.size, file.type);
+      if (invalid) return fail(invalid);
+      const existing = (full.c.videos ?? []).find((v: any) => v.id === t.video_id);
+      if (existing) return json({ ok: true, video: existing });
+      if ((full.c.videos ?? []).length >= 60) return fail("Limite de 60 vídeos por caso.");
+      const title = `${author.name} - ${full.c.title || full.c.case_code} - ${t.section === "etapa" ? full.steps.find((s) => s.id === t.step_id)?.title : t.section}`.slice(0, 200);
+      const result = await sendCaseVideo(file, author, title, crypto.randomUUID());
+      const video = { ...result, id: t.video_id, section: t.section, step_id: t.step_id, title, description: "" };
+      const { data: latest } = await db.from("clinical_cases").select("videos").eq("id", t.case_id).single();
+      const { error } = await db.from("clinical_cases").update({ videos: [...(latest?.videos ?? []), video], updated_at: now() }).eq("id", t.case_id);
+      if (error) throw new Error("Vídeo recebido pelo Panda, mas o vínculo não foi salvo. Informe a equipe.");
+      await history(t.case_id, who, "video_panda_enviado", { video_id: video.id, folder_id: result.panda_folder_id });
+      return json({ ok: true, video });
+    }
     const parsed = Schema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -570,6 +612,18 @@ Deno.serve(async (req) => {
     const b = parsed.data as any;
     const isPortal = !!who.portalLeadId;
 
+    if (b.action === "video_refresh") {
+      if (!(await canAccessCase(b.id, who))) return fail("Sem permissão para este caso.", 403);
+      const full = await loadCase(b.id);
+      const video = (full?.c.videos ?? []).find((v: any) => v.id === b.video_id);
+      if (!video?.panda_id) return fail("Vídeo não encontrado.", 404);
+      if (who.portalLeadId && ["publicado", "arquivado"].includes(full!.c.editorial_status)) return fail("Este caso só pode ser alterado pela equipe.", 403);
+      const state = await getPandaVideo(video.panda_id);
+      if (state?.folder_id && state.folder_id !== video.panda_folder_id) return fail("Pasta do vídeo divergente.", 409);
+      const next = { ...video, url: state?.video_player || video.url, panda_status: state?.video_player ? "ready" : ["ERROR", "FAILED"].includes(String(state?.status).toUpperCase()) ? "error" : "processing" };
+      await db.from("clinical_cases").update({ videos: full!.c.videos.map((v: any) => v.id === next.id ? next : v) }).eq("id", b.id);
+      return json({ ok: true, video: next });
+    }
     if (b.action === "professionals_search") {
       if (isPortal) return fail("Ação exclusiva da equipe interna.", 403);
       return json({ ok: true, professionals: await searchProfessionals(b.q, b.group) });

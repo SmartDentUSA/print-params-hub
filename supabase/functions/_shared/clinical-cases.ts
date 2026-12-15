@@ -59,7 +59,7 @@ export type CcSection = keyof typeof CC_SECTIONS;
 
 export const CC_VIDEO_SECTIONS = ["inicial", "planejamento", "etapa", "resultado"] as const;
 export type CcVideoSection = typeof CC_VIDEO_SECTIONS[number];
-export interface CcVideo { id: string; url: string; title?: string | null; description?: string | null; section: CcVideoSection; step_id?: string | null }
+export interface CcVideo { panda_id?: string; panda_folder_id?: string; panda_status?: string | null; original_filename?: string | null; id: string; url: string; title?: string | null; description?: string | null; section: CcVideoSection; step_id?: string | null }
 export interface CcVideoEmbed { provider: "YouTube" | "Vimeo" | "Panda Video" | "Instagram" | "Vídeo"; embed_url: string | null }
 
 /** Reconhece o endereço do vídeo. Devolve null quando não é um endereço https válido; `embed_url` null = só link (sem player). */
