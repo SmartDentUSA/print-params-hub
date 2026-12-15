@@ -253,8 +253,7 @@ export default function BeyondDigital() {
                           <label htmlFor={item.id} className="mb-1 block text-sm font-medium">{item.label}</label>
                           <select id={item.id} className={field} value={item.value} onChange={(e) => item.change(e.target.value)}>
                             <option value="">Selecione...</option>
-                            {item.value && !item.options.some((o) => o.value === item.value) && <option value={item.value}>{item.value}</option>}
-                            {item.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            {item.options.map((o) => <option key={o.value} value={o.value}>{o.value}</option>)}
                           </select>
                         </div>
                       ))}
