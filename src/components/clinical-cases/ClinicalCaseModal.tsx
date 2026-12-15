@@ -14,7 +14,7 @@ import {
   CC_RESULT_STATUS, CC_SPECIALTIES, CC_STEPS, CC_WORKFLOW_SUGGESTIONS, ccElapsed, ccFormatDate, ccQuickMissing, ccReferenceDate,
   type CcProductRef, type CcStepKey,
 } from "@/lib/clinicalCases";
-import { ccCall, type CcAuthor, type CcBundle, type CcFollowup, type CcMedia, type CcProfessional, type CcStep } from "./api";
+import { ccCall, useCcPortalToken, type CcAuthor, type CcBundle, type CcFollowup, type CcMedia, type CcProfessional, type CcStep } from "./api";
 import { PartialDateInput } from "./PartialDateInput";
 import { ProfessionalPicker } from "./ProfessionalPicker";
 import { ImageSection } from "./ImageSection";
@@ -47,6 +47,7 @@ function fromCase(c: Record<string, any>): Form {
 
 export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, origin = "conteudos", startStep, openFollowup, onChanged }: ClinicalCaseModalProps) {
   const { toast } = useToast();
+  const portalToken = useCcPortalToken();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [bundle, setBundle] = useState<CcBundle | null>(null);
@@ -74,12 +75,12 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
     (async () => {
       try {
         if (caseId) {
-          const b = await ccCall<CcBundle>({ action: "get", id: caseId });
+          const b = await ccCall<CcBundle>({ action: "get", id: caseId }, portalToken);
           if (!alive) return;
           setBundle(b); setForm(fromCase(b.case)); setAuthors(b.authors); setSteps(b.steps); setMedia(b.media);
           if (openFollowup) setFollowupFor("new");
         } else if (authorLeadId) {
-          const r = await ccCall<{ professional: CcProfessional }>({ action: "professional_get", lead_id: authorLeadId });
+          const r = await ccCall<{ professional: CcProfessional }>({ action: "professional_get", lead_id: authorLeadId }, portalToken);
           if (!alive) return;
           setAuthors([{ ...r.professional, role: "autor_principal" }]); dirty.current = true;
         }
@@ -87,7 +88,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [open, caseId, authorLeadId, startStep, openFollowup]);
+  }, [open, caseId, authorLeadId, startStep, openFollowup, portalToken]);
 
   /* Salvamento: uma gravação por vez, sempre com o estado mais recente */
   const save = useCallback((): Promise<string> => {
@@ -100,14 +101,14 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
           action: "save", id: idRef.current ?? undefined, origin,
           patch: { ...patch, faqs: (faqs as any[]).filter((q) => q.question?.trim() && q.answer?.trim()) },
           authors: s.authors.map((a) => ({ lead_id: a.lead_id, role: a.role })), steps: s.steps,
-        });
+        }, portalToken);
         idRef.current = b.case.id; setBundle(b); setSaveState("saved"); onChanged?.();
         return b.case.id as string;
       } catch (e) { setSaveState("error"); throw e; }
     });
     queue.current = job.catch(() => undefined);
     return job;
-  }, [origin, onChanged]);
+  }, [origin, onChanged, portalToken]);
 
   const ensureCase = useCallback(async () => idRef.current ?? (await save()), [save]);
 
@@ -140,7 +141,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
     setStatusBusy(true);
     try {
       dirty.current = false; const id = await save();
-      const b = await ccCall<CcBundle>({ action: "set_status", id, status });
+      const b = await ccCall<CcBundle>({ action: "set_status", id, status }, portalToken);
       setBundle(b); onChanged?.();
       toast({ title: `Situação: ${CC_EDITORIAL_STATUS[status as keyof typeof CC_EDITORIAL_STATUS]}`, description: status === "publicado" ? "O caso está na Base de Conhecimento, em Casos Clínicos." : undefined });
     } catch (e: any) { toast({ title: "Não foi possível mudar a situação", description: e.message, variant: "destructive" }); }
@@ -150,7 +151,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
   const suggestSeo = async () => {
     try {
       dirty.current = false; const id = await save();
-      const r = await ccCall<{ seo: Form; faqs: { question: string; answer: string }[] }>({ action: "seo_suggest", id });
+      const r = await ccCall<{ seo: Form; faqs: { question: string; answer: string }[] }>({ action: "seo_suggest", id }, portalToken);
       const firstPublished = !!bundle?.case.first_published_at;
       set({ seo: { ...r.seo, slug: firstPublished ? form.seo?.slug : r.seo.slug }, faqs: form.faqs?.length ? form.faqs : r.faqs });
       toast({ title: "Sugestões preenchidas", description: "Montadas só com o que foi informado no caso. Revise antes de enviar." });
@@ -192,18 +193,24 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
                 onChange={(e) => touchAuthors(authors.map((x) => x.lead_id === a.lead_id ? { ...x, role: e.target.value } : e.target.value === "autor_principal" && x.role === "autor_principal" ? { ...x, role: "coautor" } : x))}>
                 {Object.entries(CC_AUTHOR_ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-              <span className="flex gap-0.5">
-                <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover autor para cima" disabled={i === 0} onClick={() => { const n = [...authors]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; touchAuthors(n); }}><ArrowUp className="h-4 w-4" /></Button>
-                <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover autor para baixo" disabled={i === authors.length - 1} onClick={() => { const n = [...authors]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; touchAuthors(n); }}><ArrowDown className="h-4 w-4" /></Button>
-                <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={`Remover ${a.name}`} onClick={() => touchAuthors(authors.filter((x) => x.lead_id !== a.lead_id))}><X className="h-4 w-4" /></Button>
-              </span>
+              {!portalToken && (
+                <span className="flex gap-0.5">
+                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover autor para cima" disabled={i === 0} onClick={() => { const n = [...authors]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; touchAuthors(n); }}><ArrowUp className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover autor para baixo" disabled={i === authors.length - 1} onClick={() => { const n = [...authors]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; touchAuthors(n); }}><ArrowDown className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={`Remover ${a.name}`} onClick={() => touchAuthors(authors.filter((x) => x.lead_id !== a.lead_id))}><X className="h-4 w-4" /></Button>
+                </span>
+              )}
             </div>
           ))}
         </div>
-        <div className="space-y-2">
-          <h4 className="text-sm font-semibold">{authors.length ? "Adicionar coautor" : "Selecionar o autor"}</h4>
-          <ProfessionalPicker excludeIds={authors.map((a) => a.lead_id)} onPick={(p) => touchAuthors([...authors, { ...p, role: authors.some((a) => a.role === "autor_principal") ? "coautor" : "autor_principal" }])} />
-        </div>
+        {portalToken ? (
+          <p className="text-xs text-muted-foreground">Você está identificado automaticamente como autor principal deste caso. Para incluir coautores, informe a equipe durante a revisão.</p>
+        ) : (
+          <div className="space-y-2">
+            <h4 className="text-sm font-semibold">{authors.length ? "Adicionar coautor" : "Selecionar o autor"}</h4>
+            <ProfessionalPicker excludeIds={authors.map((a) => a.lead_id)} onPick={(p) => touchAuthors([...authors, { ...p, role: authors.some((a) => a.role === "autor_principal") ? "coautor" : "autor_principal" }])} />
+          </div>
+        )}
       </div>
     ),
 
@@ -547,7 +554,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
                   <span className="text-[11px] font-semibold opacity-70">{s.n}</span><span className="whitespace-nowrap">{s.label}</span>
                 </button>
               ))}
-              {bundle?.drive_url && <a href={bundle.drive_url} target="_blank" rel="noreferrer" className="mt-auto hidden items-center gap-2 rounded-md px-3 py-2 text-xs text-muted-foreground hover:bg-muted md:flex"><FolderOpen className="h-4 w-4" /> Pasta do caso no Drive</a>}
+              {!portalToken && bundle?.drive_url && <a href={bundle.drive_url} target="_blank" rel="noreferrer" className="mt-auto hidden items-center gap-2 rounded-md px-3 py-2 text-xs text-muted-foreground hover:bg-muted md:flex"><FolderOpen className="h-4 w-4" /> Pasta do caso no Drive</a>}
             </nav>
             <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
               {loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>
@@ -587,14 +594,15 @@ function Thumbs({ items }: { items: CcMedia[] }) {
 
 /** Produtos do catálogo existente (busca) ou de terceiros (digitados); o mesmo produto pode aparecer em várias etapas. */
 function ProductsField({ value, onChange }: { value: CcProductRef[]; onChange: (v: CcProductRef[]) => void }) {
+  const portalToken = useCcPortalToken();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<CcProductRef[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) { setResults([]); return; }
     let alive = true;
-    const t = setTimeout(() => { ccCall<{ products: CcProductRef[] }>({ action: "catalog_search", q }).then((r) => alive && setResults(r.products)).catch(() => alive && setResults([])); }, 300);
+    const t = setTimeout(() => { ccCall<{ products: CcProductRef[] }>({ action: "catalog_search", q }, portalToken).then((r) => alive && setResults(r.products)).catch(() => alive && setResults([])); }, 300);
     return () => { alive = false; clearTimeout(t); };
-  }, [q]);
+  }, [q, portalToken]);
   const add = (p: CcProductRef) => { if (!value.some((v) => (p.id ? v.id === p.id : v.name.toLowerCase() === p.name.toLowerCase()))) onChange([...value, p]); setQ(""); setResults([]); };
   return (
     <div className="space-y-2">

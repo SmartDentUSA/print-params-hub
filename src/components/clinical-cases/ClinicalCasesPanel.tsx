@@ -7,16 +7,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/hooks/use-toast";
 import { BdAuthenticationError } from "@/lib/beyondDigitalRequest";
 import { CC_CLINICAL_STATUS, CC_EDITORIAL_STATUS, CC_SPECIALTIES, ccFormatDate, type CcStepKey } from "@/lib/clinicalCases";
-import { ccCall, type CcListItem } from "./api";
+import { CcPortalContext, ccCall, type CcListItem } from "./api";
 import { ClinicalCaseModal, type ClinicalCaseModalProps } from "./ClinicalCaseModal";
 
 interface Props {
   /** Com profissional: casos em que ele é autor ou coautor, e novos casos já nascem com ele como autor principal. */
   leadId?: string | null; origin?: ClinicalCaseModalProps["origin"]; compact?: boolean;
+  /** Quando aberto pelo Portal Profissional Parceiro, autentica com o token do profissional. */
+  portalToken?: string | null;
 }
 const REVIEW = ["submetido", "em_revisao", "aguardando_ajustes", "aguardando_autor", "aprovado"];
 
-export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact }: Props) {
+export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, portalToken }: Props) {
   const { toast } = useToast();
   const [cases, setCases] = useState<CcListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -26,10 +28,10 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact }: Pr
   const [folderBusy, setFolderBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { const r = await ccCall<{ cases: CcListItem[] }>({ action: "list", lead_id: leadId ?? undefined }); setCases(r.cases); setError(null); }
+    try { const r = await ccCall<{ cases: CcListItem[] }>({ action: "list", lead_id: leadId ?? undefined }, portalToken); setCases(r.cases); setError(null); }
     catch (e: any) { setError(e instanceof BdAuthenticationError ? "Sua sessão expirou. Entre novamente para ver os casos clínicos." : e.message); }
     finally { setLoading(false); }
-  }, [leadId]);
+  }, [leadId, portalToken]);
   useEffect(() => { setLoading(true); void load(); }, [load]);
 
   const shown = useMemo(() => cases.filter((c) =>
@@ -51,6 +53,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact }: Pr
   };
 
   return (
+    <CcPortalContext.Provider value={portalToken ?? null}>
     <section className="space-y-4" aria-label="Casos clínicos">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -59,7 +62,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact }: Pr
         </div>
         <Button type="button" onClick={() => setModal({})}><Plus className="mr-1.5 h-4 w-4" /> Novo caso clínico</Button>
       </div>
-      {leadId && (
+      {leadId && !portalToken && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" disabled={folderBusy} onClick={() => void openFolder("cases_folder_id")}><FolderOpen className="mr-1.5 h-4 w-4" /> Abrir pasta Casos clínicos no Drive</Button>
           <Button type="button" size="sm" variant="outline" disabled={folderBusy} onClick={() => void openFolder("beyond_folder_id")}><FolderOpen className="mr-1.5 h-4 w-4" /> Abrir pasta Imagens BEYOND DIGITAL</Button>
@@ -114,6 +117,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact }: Pr
           origin={origin} startStep={modal.startStep} openFollowup={modal.openFollowup} onChanged={() => void load()} />
       )}
     </section>
+    </CcPortalContext.Provider>
   );
 }
 

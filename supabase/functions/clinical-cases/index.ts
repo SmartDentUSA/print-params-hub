@@ -26,7 +26,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ ok: false, error, ...extra }, status);
 const now = () => new Date().toISOString();
 
-type Who = { id: string; email: string | null; admin: boolean };
+type Who = { id: string; email: string | null; admin: boolean; portalLeadId: string | null };
 async function staffOf(req: Request): Promise<Who | "anon" | "forbidden"> {
   const header = req.headers.get("Authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -36,7 +36,34 @@ async function staffOf(req: Request): Promise<Who | "anon" | "forbidden"> {
   const { data: staff } = await db.rpc("fn_is_internal_staff", { _user_id: data.user.id });
   if (staff !== true) return "forbidden";
   const { data: roles } = await db.from("user_roles").select("role").eq("user_id", data.user.id).eq("role", "admin").limit(1);
-  return { id: data.user.id, email: data.user.email ?? null, admin: (roles ?? []).length > 0 };
+  return { id: data.user.id, email: data.user.email ?? null, admin: (roles ?? []).length > 0, portalLeadId: null };
+}
+
+/** Resolve sessão ou link do Portal Profissional Parceiro (mesmas tabelas do professional-course-portal). */
+async function portalOf(rawToken: unknown): Promise<Who | null> {
+  if (typeof rawToken !== "string") return null;
+  const token = rawToken.trim();
+  if (token.length < 12 || token.length > 128) return null;
+  let leadId: string | null = null;
+  const { data: link } = await db.from("professional_portal_tokens").select("lead_id, expires_at, revoked_at").eq("token", token).maybeSingle();
+  if (link && !link.revoked_at && (!link.expires_at || new Date(link.expires_at).getTime() >= Date.now())) {
+    leadId = link.lead_id;
+  } else if (token.length === 64) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const hash = Array.from(new Uint8Array(buf)).map((x) => x.toString(16).padStart(2, "0")).join("");
+    const { data: sess } = await db.from("kol_access_sessions").select("lead_id, expires_at, revoked_at, verified_at").eq("token_hash", hash).maybeSingle();
+    if (sess && !sess.revoked_at && sess.verified_at && (!sess.expires_at || new Date(sess.expires_at).getTime() >= Date.now())) leadId = sess.lead_id;
+  }
+  if (!leadId) return null;
+  const { data: lead } = await db.from("lia_attendances").select("id, email").eq("id", leadId).is("merged_into", null).maybeSingle();
+  if (!lead) return null;
+  return { id: lead.id, email: lead.email ?? "portal-profissional", admin: false, portalLeadId: lead.id };
+}
+
+async function canAccessCase(caseId: string, who: Who): Promise<boolean> {
+  if (!who.portalLeadId) return true;
+  const { data } = await db.from("clinical_case_authors").select("case_id").eq("case_id", caseId).eq("lead_id", who.portalLeadId).limit(1).maybeSingle();
+  return !!data;
 }
 
 /* ───────────── Validação ───────────── */
@@ -261,18 +288,20 @@ async function present(id: string, who: Who) {
   if (!full) return null;
   const { c } = full;
   const documented = ccDocumentedFollowup(c.dates, full.followups);
+  const isPortal = !!who.portalLeadId;
+  const portalNext = ["rascunho", "aguardando_ajustes", "aguardando_autor"].includes(c.editorial_status) ? ["submetido"] : [];
   return {
-    case: c, authors: full.authors, steps: full.steps, followups: full.followups, media: await withUrls(full.media), history: full.history,
+    case: c, authors: full.authors, steps: full.steps, followups: full.followups, media: await withUrls(full.media), history: isPortal ? [] : full.history,
     blockers: ccPublishBlockers({ ...c, authors: full.authors, media: full.media }),
-    next_statuses: ccNextStatuses(c.editorial_status as CcEditorialStatus, who.admin),
+    next_statuses: isPortal ? portalNext : ccNextStatuses(c.editorial_status as CcEditorialStatus, who.admin),
     documented_followup: documented, products: ccConsolidateProducts(full.steps),
-    drive_url: c.drive?.case_folder_id ? `https://drive.google.com/drive/folders/${c.drive.case_folder_id}` : null,
+    drive_url: isPortal ? null : (c.drive?.case_folder_id ? `https://drive.google.com/drive/folders/${c.drive.case_folder_id}` : null),
     public_url: c.editorial_status === "publicado" && c.slug ? `https://www.smartdent.com.br/base-conhecimento/d/${c.slug}` : null,
     is_admin: who.admin,
   };
 }
 
-async function listCases(leadId?: string, q?: string) {
+async function listCases(leadId?: string, q?: string, hideDrive = false) {
   let ids: string[] | null = null;
   if (leadId) {
     const { data } = await db.from("clinical_case_authors").select("case_id").eq("lead_id", leadId);
@@ -308,7 +337,7 @@ async function listCases(leadId?: string, q?: string) {
       image_count: (media ?? []).filter((m: any) => m.case_id === c.id).length, followup_count: fu.length,
       last_evaluation: doc.last, documented_followup: doc.label,
       products: ccConsolidateProducts((steps ?? []).filter((s: any) => s.case_id === c.id)).map((p) => p.name).slice(0, 6),
-      drive_url: c.drive?.case_folder_id ? `https://drive.google.com/drive/folders/${c.drive.case_folder_id}` : null,
+      drive_url: hideDrive ? null : (c.drive?.case_folder_id ? `https://drive.google.com/drive/folders/${c.drive.case_folder_id}` : null),
     };
   });
 }
@@ -332,13 +361,21 @@ async function uniqueSlug(base: string, caseId: string): Promise<string> {
 async function saveCase(b: any, who: Who) {
   let id = b.id as string | undefined;
   const p = b.patch as Record<string, any>;
+  if (who.portalLeadId && id && !(await canAccessCase(id, who))) return fail("Você não tem permissão para editar este caso.", 403);
   if (!id) {
-    const { data, error } = await db.from("clinical_cases").insert({ origin: b.origin ?? "conteudos", mode: p.mode ?? "completo", title: p.title ?? "", created_by: who.id, created_by_email: who.email }).select("id").single();
+    const origin = who.portalLeadId ? "ficha_profissional" : (b.origin ?? "conteudos");
+    const { data, error } = await db.from("clinical_cases").insert({ origin, mode: p.mode ?? "completo", title: p.title ?? "", created_by: who.id, created_by_email: who.email }).select("id").single();
     if (error) throw new Error(error.message);
-    id = data.id; await history(id!, who, "criado", { origem: b.origin ?? "conteudos" });
+    id = data.id; await history(id!, who, "criado", { origem: origin });
+    if (who.portalLeadId) {
+      await db.from("clinical_case_authors").upsert([{ case_id: id, lead_id: who.portalLeadId, role: "autor_principal", position: 0 }], { onConflict: "case_id,lead_id" });
+    }
   }
   const { data: cur } = await db.from("clinical_cases").select("*").eq("id", id).maybeSingle();
   if (!cur) return fail("Caso não encontrado.", 404);
+  if (who.portalLeadId && ["publicado", "arquivado"].includes(cur.editorial_status)) {
+    return fail("Caso já publicado só pode ser alterado pela equipe; você pode registrar um novo acompanhamento.", 403);
+  }
   const upd: Record<string, any> = { updated_at: now() };
   for (const k of ["mode", "title", "specialty", "complementary_specialties", "clinical_application", "procedure_name", "region", "teeth", "arch", "patient_age_range", "sessions", "clinical_status", "event_id", "language", "faqs"]) if (p[k] !== undefined) upd[k] = p[k];
   // Seções: mescla com o que existe, para o salvamento automático de uma etapa não apagar outra.
@@ -353,7 +390,7 @@ async function saveCase(b: any, who: Who) {
   const { error } = await db.from("clinical_cases").update(upd).eq("id", id);
   if (error) throw new Error(error.message);
 
-  if (b.authors) {
+  if (b.authors && !who.portalLeadId) {
     const profs = await professionalsByIds(b.authors.map((a: any) => a.lead_id));
     const list = (b.authors as any[]).filter((a) => profs.has(a.lead_id));
     if (list.filter((a) => a.role === "autor_principal").length > 1) return fail("O caso tem um único autor principal; os demais entram como coautores.");
@@ -431,8 +468,12 @@ async function publish(id: string, who: Who, first: boolean): Promise<string | n
 }
 
 async function setStatus(b: any, who: Who) {
+  if (who.portalLeadId && !(await canAccessCase(b.id, who))) return fail("Você não tem permissão para alterar este caso.", 403);
   const { data: c } = await db.from("clinical_cases").select("id, editorial_status, knowledge_content_id").eq("id", b.id).maybeSingle();
   if (!c) return fail("Caso não encontrado.", 404);
+  if (who.portalLeadId && (b.status !== "submetido" || !["rascunho", "aguardando_ajustes", "aguardando_autor"].includes(c.editorial_status))) {
+    return fail("Pelo portal, você pode enviar o caso para revisão da equipe.", 403);
+  }
   if (!ccCanTransition(c.editorial_status, b.status, who.admin)) return fail(who.admin ? "Essa mudança de situação não é permitida a partir da situação atual." : "Somente administradores aprovam, publicam ou despublicam casos clínicos.", 403);
   if (b.status === "publicado") {
     const err = await publish(b.id, who, true);
@@ -505,36 +546,48 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return fail("Método não permitido", 405);
   try {
-    const who = await staffOf(req);
-    if (who === "anon") return fail("Autenticação obrigatória", 401);
-    if (who === "forbidden") return fail("Somente a equipe interna acessa os casos clínicos.", 403);
     let raw: unknown;
     try { raw = await req.json(); } catch { return fail("Corpo inválido"); }
+    let who: Who | "anon" | "forbidden" = await staffOf(req);
+    if (who === "anon" && raw && typeof raw === "object" && "portal_token" in raw) {
+      const portal = await portalOf((raw as Record<string, unknown>).portal_token);
+      if (portal) who = portal;
+    }
+    if (who === "anon") return fail("Autenticação obrigatória", 401);
+    if (who === "forbidden") return fail("Somente a equipe interna acessa os casos clínicos.", 403);
     const parsed = Schema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       return fail(issue?.message || "Confira os dados informados.", 400, { fields: parsed.error.flatten().fieldErrors });
     }
     const b = parsed.data as any;
+    const isPortal = !!who.portalLeadId;
 
-    if (b.action === "professionals_search") return json({ ok: true, professionals: await searchProfessionals(b.q, b.group) });
+    if (b.action === "professionals_search") {
+      if (isPortal) return fail("Ação exclusiva da equipe interna.", 403);
+      return json({ ok: true, professionals: await searchProfessionals(b.q, b.group) });
+    }
     if (b.action === "professional_get") {
+      if (isPortal && b.lead_id !== who.portalLeadId) return fail("Acesso restrito ao seu próprio cadastro.", 403);
       const prof = (await professionalsByIds([b.lead_id])).get(b.lead_id);
       if (!prof) return fail("Profissional não encontrado.", 404);
-      const { data: folders } = await db.from("clinical_professional_folders").select("*").eq("lead_id", b.lead_id).maybeSingle();
+      const { data: folders } = isPortal ? { data: null } : await db.from("clinical_professional_folders").select("*").eq("lead_id", b.lead_id).maybeSingle();
       return json({ ok: true, professional: prof, folders: folders ?? null });
     }
     if (b.action === "professional_folders") {
+      if (isPortal) return fail("Ação exclusiva da equipe interna.", 403);
       try { return json({ ok: true, folders: await ensureProfessionalFolders(b.lead_id) }); }
       catch (e) { return fail(e instanceof Error ? e.message : "Não foi possível preparar as pastas no Drive.", 502); }
     }
-    if (b.action === "list") return json({ ok: true, cases: await listCases(b.lead_id, b.q) });
+    if (b.action === "list") return json({ ok: true, cases: await listCases(isPortal ? who.portalLeadId! : b.lead_id, b.q, isPortal) });
     if (b.action === "get") {
+      if (!(await canAccessCase(b.id, who))) return fail("Você não tem permissão para abrir este caso.", 403);
       const data = await present(b.id, who);
       return data ? json({ ok: true, ...data }) : fail("Caso não encontrado.", 404);
     }
     if (b.action === "save") return await saveCase(b, who);
     if (b.action === "delete_draft") {
+      if (!(await canAccessCase(b.id, who))) return fail("Você não tem permissão para excluir este caso.", 403);
       const { data: c } = await db.from("clinical_cases").select("editorial_status, first_published_at").eq("id", b.id).maybeSingle();
       if (!c) return fail("Caso não encontrado.", 404);
       if (c.editorial_status !== "rascunho" || c.first_published_at) return fail("Só rascunhos nunca publicados podem ser excluídos; os demais podem ser arquivados.");
@@ -545,6 +598,7 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
     if (b.action === "followup_save") {
+      if (!(await canAccessCase(b.case_id, who))) return fail("Você não tem permissão para registrar acompanhamento neste caso.", 403);
       const { data: c } = await db.from("clinical_cases").select("id, editorial_status, dates").eq("id", b.case_id).maybeSingle();
       if (!c) return fail("Caso não encontrado.", 404);
       const row = { case_id: b.case_id, evaluated_on: b.evaluated_on, condition: b.condition ?? null, description: b.description ?? null, aspects: b.aspects ?? {}, events: b.events ?? [], events_description: b.events_description ?? null, limitations: b.limitations ?? null, next_followup_on: b.next_followup_on || null, updated_at: now(), ...(b.submit ? { editorial_status: "submetido" } : {}) };
@@ -556,6 +610,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, followup_id: fid, ...(await present(b.case_id, who)) });
     }
     if (b.action === "followup_status") {
+      if (isPortal) return fail("Somente a equipe altera a situação do acompanhamento.", 403);
       const { data: f } = await db.from("clinical_case_followups").select("id, case_id, editorial_status, evaluated_on").eq("id", b.id).maybeSingle();
       if (!f) return fail("Acompanhamento não encontrado.", 404);
       if (b.status === "publicado" && !who.admin) return fail("Somente administradores aprovam acompanhamentos.", 403);
@@ -569,28 +624,42 @@ Deno.serve(async (req) => {
     if (b.action === "followup_delete") {
       const { data: f } = await db.from("clinical_case_followups").select("id, case_id, editorial_status").eq("id", b.id).maybeSingle();
       if (!f) return fail("Acompanhamento não encontrado.", 404);
+      if (!(await canAccessCase(f.case_id, who))) return fail("Você não tem permissão para excluir este acompanhamento.", 403);
       if (f.editorial_status === "publicado") return fail("Acompanhamento já publicado não é excluído; volte-o para rascunho antes.");
       await db.from("clinical_case_media").update({ status: "removed", updated_at: now() }).eq("followup_id", b.id);
       await db.from("clinical_case_followups").delete().eq("id", b.id);
       return json({ ok: true, ...(await present(f.case_id, who)) });
     }
-    if (b.action === "media_prepare") return await mediaPrepare(b, who);
-    if (b.action === "media_confirm") return await mediaConfirm(b);
+    if (b.action === "media_prepare") {
+      if (!(await canAccessCase(b.case_id, who))) return fail("Você não tem permissão para enviar arquivos neste caso.", 403);
+      return await mediaPrepare(b, who);
+    }
+    if (b.action === "media_confirm") {
+      const { data: m } = await db.from("clinical_case_media").select("case_id").eq("id", b.media_id).maybeSingle();
+      if (!m) return fail("Arquivo não encontrado.", 404);
+      if (!(await canAccessCase(m.case_id, who))) return fail("Você não tem permissão para alterar este arquivo.", 403);
+      return await mediaConfirm(b);
+    }
     if (b.action === "media_update") {
       const { data: m } = await db.from("clinical_case_media").select("id, case_id, section").eq("id", b.media_id).maybeSingle();
       if (!m) return fail("Arquivo não encontrado.", 404);
+      if (!(await canAccessCase(m.case_id, who))) return fail("Você não tem permissão para alterar este arquivo.", 403);
       if (b.patch.is_primary) await db.from("clinical_case_media").update({ is_primary: false }).eq("case_id", m.case_id).eq("section", m.section).eq("is_primary", true);
       const { data, error } = await db.from("clinical_case_media").update({ ...b.patch, updated_at: now() }).eq("id", b.media_id).select("*").single();
       if (error) throw new Error(error.message);
       return json({ ok: true, media: (await withUrls([data]))[0] });
     }
     if (b.action === "media_remove") {
+      const { data: curM } = await db.from("clinical_case_media").select("case_id").eq("id", b.media_id).maybeSingle();
+      if (!curM) return fail("Arquivo não encontrado.", 404);
+      if (!(await canAccessCase(curM.case_id, who))) return fail("Você não tem permissão para remover este arquivo.", 403);
       // O original permanece guardado; a imagem só deixa de fazer parte do caso e da publicação.
       const { data: m } = await db.from("clinical_case_media").update({ status: "removed", is_primary: false, updated_at: now() }).eq("id", b.media_id).select("case_id, original_filename").maybeSingle();
       if (m) await history(m.case_id, who, "imagem_removida", { arquivo: m.original_filename });
       return json({ ok: true });
     }
     if (b.action === "drive_retry") {
+      if (isPortal) return fail("Ação exclusiva da equipe interna.", 403);
       const { data: c } = await db.from("clinical_cases").select("*").eq("id", b.case_id).maybeSingle();
       if (!c) return fail("Caso não encontrado.", 404);
       const { data: pending } = await db.from("clinical_case_media").select("*").eq("case_id", b.case_id).eq("status", "completed").eq("drive_status", "pendente").limit(25);
@@ -606,6 +675,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, products: (data ?? []).map((p: any) => ({ id: p.id, name: p.name, brand: p.extra_data?.brand ?? p.extra_data?.marca ?? null, category: p.product_subcategory || p.product_category || null, image_url: p.image_url ?? null, url: p.canonical_url ?? null })) });
     }
     if (b.action === "seo_suggest") {
+      if (!(await canAccessCase(b.id, who))) return fail("Você não tem permissão para abrir este caso.", 403);
       const full = await loadCase(b.id);
       if (!full) return fail("Caso não encontrado.", 404);
       const { c } = full;
@@ -624,7 +694,7 @@ Deno.serve(async (req) => {
     }
     if (b.action === "set_status") return await setStatus(b, who);
     if (b.action === "folders_sync") {
-      if (!who.admin) return fail("Somente administradores organizam as pastas de todos os profissionais.", 403);
+      if (isPortal || !who.admin) return fail("Somente administradores organizam as pastas de todos os profissionais.", 403);
       const { data: members } = await db.from("beyond_digital_members").select("lead_id").limit(5000);
       const { data: profs } = await db.from("lia_attendances").select("id").is("merged_into", null).not("prof_updated_at", "is", null).eq("is_test", false).limit(5000);
       const { data: canon } = await db.from("lia_attendances").select("id").in("id", (members ?? []).map((m: any) => m.lead_id).slice(0, 900)).is("merged_into", null).eq("is_test", false);

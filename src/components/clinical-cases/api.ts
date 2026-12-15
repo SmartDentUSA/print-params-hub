@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { bdAuthenticatedRequest } from "@/lib/beyondDigitalRequest";
 import type { CcProductRef } from "@/lib/clinicalCases";
@@ -5,8 +6,22 @@ import type { CcProductRef } from "@/lib/clinicalCases";
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/clinical-cases`;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
 
-/** Toda ação dos casos clínicos exige sessão da equipe; a chave pública nunca é enviada no lugar dela. */
-export function ccCall<T = any>(body: Record<string, unknown>): Promise<T> {
+/** Quando aberto pelo Portal Profissional Parceiro, fornece o token validado do profissional. */
+export const CcPortalContext = createContext<string | null>(null);
+export const useCcPortalToken = () => useContext(CcPortalContext);
+
+/** Exige sessão da equipe ou token validado do Portal Profissional Parceiro. */
+export async function ccCall<T = any>(body: Record<string, unknown>, portalToken?: string | null): Promise<T> {
+  if (portalToken) {
+    const res = await fetch(FN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: ANON },
+      body: JSON.stringify({ ...body, portal_token: portalToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false) throw new Error(data?.error || `Erro ${res.status}`);
+    return data as T;
+  }
   return bdAuthenticatedRequest<T>(body, { url: FN_URL, anonKey: ANON, auth: supabase.auth, fetch: (i, init) => fetch(i, init) }, { staffOnly: true });
 }
 
@@ -49,10 +64,10 @@ async function imageSize(file: File): Promise<{ width?: number; height?: number 
 }
 
 /** Envia o original ao armazenamento restrito e confirma; a cópia para o Drive acontece no servidor. */
-export async function ccUpload(file: File, target: { case_id: string; section: string; step_id?: string; followup_id?: string; view_type?: string; is_primary?: boolean }) {
+export async function ccUpload(file: File, target: { case_id: string; section: string; step_id?: string; followup_id?: string; view_type?: string; is_primary?: boolean }, portalToken?: string | null) {
   const mime = file.type || (/\.heic$/i.test(file.name) ? "image/heic" : /\.heif$/i.test(file.name) ? "image/heif" : "application/octet-stream");
-  const prep = await ccCall<{ media_id: string; bucket: string; path: string; token: string }>({ action: "media_prepare", ...target, filename: file.name, mime_type: mime, size_bytes: file.size, ...(await imageSize(file)) });
+  const prep = await ccCall<{ media_id: string; bucket: string; path: string; token: string }>({ action: "media_prepare", ...target, filename: file.name, mime_type: mime, size_bytes: file.size, ...(await imageSize(file)) }, portalToken);
   const { error } = await supabase.storage.from(prep.bucket).uploadToSignedUrl(prep.path, prep.token, file, { contentType: mime });
   if (error) throw new Error("O envio da imagem falhou. Tente novamente.");
-  return ccCall<{ media: CcMedia; drive_ok: boolean; drive_error: string | null }>({ action: "media_confirm", media_id: prep.media_id });
+  return ccCall<{ media: CcMedia; drive_ok: boolean; drive_error: string | null }>({ action: "media_confirm", media_id: prep.media_id }, portalToken);
 }

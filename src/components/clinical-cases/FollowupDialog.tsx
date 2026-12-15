@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { CC_ASPECTS, CC_ASPECT_STATES, CC_FOLLOWUP_CONDITIONS, CC_FOLLOWUP_EVENTS, ccElapsed, ccFormatDate, ccReferenceDate } from "@/lib/clinicalCases";
 import { PartialDateInput } from "./PartialDateInput";
 import { ImageSection } from "./ImageSection";
-import { ccCall, type CcBundle, type CcFollowup, type CcMedia } from "./api";
+import { ccCall, useCcPortalToken, type CcBundle, type CcFollowup, type CcMedia } from "./api";
 
 interface Props {
   open: boolean; onOpenChange: (o: boolean) => void; bundle: CcBundle; followup?: CcFollowup | null;
@@ -18,6 +18,7 @@ interface Props {
 /** Novo acompanhamento do mesmo caso: nada nasce avaliado e o tempo decorrido vem das datas reais. */
 export function FollowupDialog({ open, onOpenChange, bundle, followup, media, setMedia, onSaved }: Props) {
   const { toast } = useToast();
+  const portalToken = useCcPortalToken();
   const c = bundle.case;
   const [id, setId] = useState<string | undefined>(followup?.id);
   const idRef = useRef(id); idRef.current = id;
@@ -36,7 +37,7 @@ export function FollowupDialog({ open, onOpenChange, bundle, followup, media, se
     const r = await ccCall<CcBundle & { followup_id: string }>({
       action: "followup_save", case_id: c.id, id: idRef.current, evaluated_on: f.evaluated_on, condition: f.condition || null, description: f.description,
       aspects: f.aspects, events: f.events, events_description: f.events_description, limitations: f.limitations, next_followup_on: f.next_followup_on || null, submit,
-    });
+    }, portalToken);
     setId(r.followup_id); idRef.current = r.followup_id; onSaved(r);
     return r.followup_id;
   };

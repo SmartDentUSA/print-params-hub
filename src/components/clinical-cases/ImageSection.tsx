@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { CC_VIEW_TYPES } from "@/lib/clinicalCases";
-import { ccCall, ccUpload, type CcMedia } from "./api";
+import { ccCall, ccUpload, useCcPortalToken, type CcMedia } from "./api";
 
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif";
 
@@ -21,6 +21,7 @@ interface Props {
 /** Componente único de envio: arrastar, selecionar vários, câmera do celular, legenda, descrição, data e imagem principal. */
 export function ImageSection({ title, hint, section, stepId, followupId, media, allMedia, setAllMedia, ensureCase, primaryLabel, accept = ACCEPT }: Props) {
   const { toast } = useToast();
+  const portalToken = useCcPortalToken();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string[]>([]);
   const [over, setOver] = useState(false);
@@ -35,7 +36,7 @@ export function ImageSection({ title, hint, section, stepId, followupId, media, 
     for (const [i, file] of files.entries()) {
       setBusy((b) => [...b, file.name]);
       try {
-        const r = await ccUpload(file, { case_id: caseId, section, step_id: stepId, followup_id: followupId, is_primary: !!primaryLabel && !hasPrimary && i === 0, view_type: !!primaryLabel && !hasPrimary && i === 0 ? "principal" : "outra" });
+        const r = await ccUpload(file, { case_id: caseId, section, step_id: stepId, followup_id: followupId, is_primary: !!primaryLabel && !hasPrimary && i === 0, view_type: !!primaryLabel && !hasPrimary && i === 0 ? "principal" : "outra" }, portalToken);
         const next = r.media.is_primary ? latest.current.map((m) => (m.section === section ? { ...m, is_primary: false } : m)) : latest.current;
         setAllMedia([...next, r.media]);
         if (!r.drive_ok) toast({ title: "Imagem guardada", description: "A cópia para o Drive ficou pendente e pode ser refeita depois. O arquivo não foi perdido." });
@@ -49,12 +50,12 @@ export function ImageSection({ title, hint, section, stepId, followupId, media, 
     const apply = (list: CcMedia[]) => list.map((x) => (x.id === m.id ? { ...x, ...p } : p.is_primary && x.section === m.section ? { ...x, is_primary: false } : x));
     setAllMedia(apply(latest.current));
     if (local) return;
-    try { await ccCall({ action: "media_update", media_id: m.id, patch: p }); }
+    try { await ccCall({ action: "media_update", media_id: m.id, patch: p }, portalToken); }
     catch (e: any) { toast({ title: "Não foi possível salvar a imagem", description: e.message, variant: "destructive" }); }
   };
   const remove = async (m: CcMedia) => {
     if (!window.confirm("Remover esta imagem do caso? O arquivo original continua guardado.")) return;
-    try { await ccCall({ action: "media_remove", media_id: m.id }); setAllMedia(latest.current.filter((x) => x.id !== m.id)); }
+    try { await ccCall({ action: "media_remove", media_id: m.id }, portalToken); setAllMedia(latest.current.filter((x) => x.id !== m.id)); }
     catch (e: any) { toast({ title: "Não foi possível remover", description: e.message, variant: "destructive" }); }
   };
 
