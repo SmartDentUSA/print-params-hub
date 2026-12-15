@@ -28008,6 +28008,280 @@ export type Database = {
           },
         ]
       }
+      smartops_event_phase_history: {
+        Row: {
+          change_type: string
+          changed_at: string
+          changed_by: string | null
+          changed_by_email: string | null
+          event_id: string
+          id: string
+          new_values: Json | null
+          old_values: Json | null
+          phase_id: string
+          phase_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          change_type: string
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_email?: string | null
+          event_id: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          phase_id: string
+          phase_key: string
+        }
+        Update: {
+          change_type?: string
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_email?: string | null
+          event_id?: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          phase_id?: string
+          phase_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_phase_history_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "smartops_event_phase_history_phase_id_fkey"
+            columns: ["phase_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_event_phases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      smartops_event_phases: {
+        Row: {
+          created_at: string
+          due_date: string | null
+          event_id: string
+          id: string
+          notes: string | null
+          owners: NonNullable<Json>
+          pending_items: NonNullable<Json>
+          phase_key: string
+          position: number
+          status: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          due_date?: string | null
+          event_id: string
+          id?: string
+          notes?: string | null
+          owners?: NonNullable<Json>
+          pending_items?: NonNullable<Json>
+          phase_key: string
+          position: number
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          due_date?: string | null
+          event_id?: string
+          id?: string
+          notes?: string | null
+          owners?: NonNullable<Json>
+          pending_items?: NonNullable<Json>
+          phase_key?: string
+          position?: number
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_phases_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      smartops_event_planning: {
+        Row: {
+          budget_amount: number | null
+          budget_currency: string | null
+          created_at: string
+          event_id: string
+          objectives: string | null
+          owners: NonNullable<Json>
+          resource_settings: NonNullable<Json>
+          schedule: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          budget_amount?: number | null
+          budget_currency?: string | null
+          created_at?: string
+          event_id: string
+          objectives?: string | null
+          owners?: NonNullable<Json>
+          resource_settings?: NonNullable<Json>
+          schedule?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          budget_amount?: number | null
+          budget_currency?: string | null
+          created_at?: string
+          event_id?: string
+          objectives?: string | null
+          owners?: NonNullable<Json>
+          resource_settings?: NonNullable<Json>
+          schedule?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_planning_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      smartops_event_provisioning_log: {
+        Row: {
+          action: string
+          created_at: string
+          detail: string | null
+          error: string | null
+          event_id: string
+          executed_by: string | null
+          executed_by_email: string | null
+          id: string
+          resource_key: string
+          result: string
+          run_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          created_at?: string
+          detail?: string | null
+          error?: string | null
+          event_id: string
+          executed_by?: string | null
+          executed_by_email?: string | null
+          id?: string
+          resource_key: string
+          result: string
+          run_id?: string | null
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          detail?: string | null
+          error?: string | null
+          event_id?: string
+          executed_by?: string | null
+          executed_by_email?: string | null
+          id?: string
+          resource_key?: string
+          result?: string
+          run_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_provisioning_log_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      smartops_event_resource_status: {
+        Row: {
+          event_id: string
+          manual_state: string | null
+          note: string | null
+          resource_key: string
+          set_at: string
+          set_by: string | null
+          set_by_email: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          event_id: string
+          manual_state?: string | null
+          note?: string | null
+          resource_key: string
+          set_at?: string
+          set_by?: string | null
+          set_by_email?: string | null
+        }
+        Update: {
+          event_id?: string
+          manual_state?: string | null
+          note?: string | null
+          resource_key?: string
+          set_at?: string
+          set_by?: string | null
+          set_by_email?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_resource_status_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      smartops_event_slug_aliases: {
+        Row: {
+          created_at: string
+          event_id: string
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id: string
+          slug: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "smartops_event_slug_aliases_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       smartops_events: {
         Row: {
           about_event_en: string | null
@@ -42419,6 +42693,10 @@ export type Database = {
         Args: { p_cat: string; p_name: string }
         Returns: string
       }
+      fn_event_applicable_form_purposes: {
+        Args: { p_event_type: string; p_settings: Json }
+        Returns: string[]
+      }
       fn_event_campaign_metrics: {
         Args: { p_event_id?: string }
         Returns: {
@@ -42447,6 +42725,10 @@ export type Database = {
           leads: number
         }[]
       }
+      fn_event_complete_structure_internal: {
+        Args: { p_actor: string; p_actor_email?: string; p_event_id: string }
+        Returns: Json
+      }
       fn_event_crm_products: {
         Args: { p_event_id?: string }
         Returns: {
@@ -42474,6 +42756,10 @@ export type Database = {
       fn_event_form_slug: {
         Args: { p_event_id: string; p_suffix: string }
         Returns: string
+      }
+      fn_event_infrastructure_internal: {
+        Args: { p_event_id: string }
+        Returns: Json
       }
       fn_event_landing_views: {
         Args: { p_event_id?: string }
@@ -42540,6 +42826,18 @@ export type Database = {
           event_id: string
         }[]
       }
+      fn_event_set_resource_state_internal: {
+        Args: {
+          p_actor: string
+          p_actor_email: string
+          p_event_id: string
+          p_note: string
+          p_resource: string
+          p_state: string
+        }
+        Returns: undefined
+      }
+      fn_event_slugify: { Args: { p: string }; Returns: string }
       fn_event_store_breakdown: {
         Args: { p_event_id?: string }
         Returns: {
@@ -42562,6 +42860,10 @@ export type Database = {
           valor_cupons: number
           valor_total: number
         }[]
+      }
+      fn_event_unique_slug: {
+        Args: { p_base: string; p_event_id: string }
+        Returns: string
       }
       fn_expand_deal_proposals_to_items: {
         Args: { p_deal_id: string }

@@ -778,3 +778,6 @@ verify_jwt = false
 
 [functions.ads-control]
 verify_jwt = false
+
+[functions.event-infrastructure]
+verify_jwt = false
