@@ -96,6 +96,11 @@ async function resolveToken(token: string) {
   return data;
 }
 
+const KOL_ONLY_ACTIONS = new Set([
+  "save_course", "submit_course", "delete_course", "own_course_stats", "partnership_stats", "price_tables",
+  "contract_data", "save_contract_data", "contract", "request_adjust", "sign_contract", "performance",
+]);
+
 // Login por celular: sessão verificada do kol-portal-auth (kol_access_sessions)
 async function resolveSessionToken(sessionToken: string) {
   if (!sessionToken || sessionToken.length !== 64) return null;
@@ -108,7 +113,7 @@ async function resolveSessionToken(sessionToken: string) {
     .maybeSingle();
   if (!data || data.revoked_at || !data.verified_at) return null;
   if (data.expires_at && new Date(data.expires_at).getTime() < Date.now()) return null;
-  return { id: data.id, lead_id: data.lead_id };
+  return { id: data.id, lead_id: data.lead_id, phone_session: true };
 }
 
 // Timeline KOL obrigatória (fn_kol_log). Rascunho: uma linha por curso e dia; envio: uma por envio.
@@ -137,6 +142,19 @@ Deno.serve(async (req) => {
     const session = (await resolveToken(token)) ?? (await resolveSessionToken(token));
     if (!session) return json({ error: "invalid_token" }, 401);
     const leadId = session.lead_id as string;
+
+    // Página da Comunidade BEYOND DIGITAL: quem entra pelo celular e não é KOL não acessa
+    // contrato, comissão, performance, tabela de preços nem o cadastro de cursos próprios.
+    if ((session as { phone_session?: boolean }).phone_session) {
+      const { data: l } = await admin.from("lia_attendances").select("is_kol").eq("id", leadId).maybeSingle();
+      if (!l?.is_kol && KOL_ONLY_ACTIONS.has(action)) return json({ error: "forbidden" }, 403);
+    }
+    // O endereço /beyond/<nome> só abre para o próprio profissional daquele endereço.
+    const beyondSlug = String(body?.beyond_slug ?? "");
+    if (beyondSlug) {
+      const { data: m } = await admin.from("beyond_digital_members").select("page_slug").eq("lead_id", leadId).maybeSingle();
+      if (!m?.page_slug || m.page_slug !== beyondSlug.toLowerCase()) return json({ error: "invalid_token" }, 401);
+    }
 
     if (action === "bootstrap") {
       const [{ data: prof }, { data: courses }] = await Promise.all([

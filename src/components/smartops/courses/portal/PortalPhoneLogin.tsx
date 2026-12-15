@@ -11,10 +11,14 @@ const SMARTDENT_LOGO_URL =
 
 interface Props {
   onSession: (sessionToken: string) => void;
+  /** Página da Comunidade BEYOND DIGITAL: o endereço identifica o profissional. */
+  beyondSlug?: string;
+  storageKey?: string;
+  title?: string;
 }
 
 /** Login do Portal do Profissional Parceiro: celular cadastrado → código de 6 dígitos via WhatsApp. */
-export default function PortalPhoneLogin({ onSession }: Props) {
+export default function PortalPhoneLogin({ onSession, beyondSlug, storageKey = "kol_portal_session", title = "Portal do Profissional Parceiro" }: Props) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"phone" | "code">("phone");
@@ -40,7 +44,7 @@ export default function PortalPhoneLogin({ onSession }: Props) {
     }
     setLoading(true);
     try {
-      await post({ action: "request_otp", phone });
+      await post({ action: "request_otp", phone, beyond_slug: beyondSlug });
       setStep("code");
     } catch (e: any) {
       setError(e.message);
@@ -57,9 +61,9 @@ export default function PortalPhoneLogin({ onSession }: Props) {
     }
     setLoading(true);
     try {
-      const data = await post({ action: "verify_otp", phone, code });
+      const data = await post({ action: "verify_otp", phone, code, beyond_slug: beyondSlug });
       if (!data?.session_token) throw new Error("Sessão não criada. Tente novamente.");
-      sessionStorage.setItem("kol_portal_session", data.session_token);
+      sessionStorage.setItem(storageKey, data.session_token);
       onSession(data.session_token);
     } catch (e: any) {
       setError(e.message);
@@ -73,10 +77,10 @@ export default function PortalPhoneLogin({ onSession }: Props) {
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <img src={SMARTDENT_LOGO_URL} alt="Smart Dent" className="h-10 mb-2" />
-          <CardTitle className="text-lg">Portal do Profissional Parceiro</CardTitle>
+          <CardTitle className="text-lg">{title}</CardTitle>
           <p className="text-sm text-muted-foreground">
             {step === "phone"
-              ? "Entre com o celular cadastrado na parceria."
+              ? (beyondSlug ? "Entre com o celular cadastrado na comunidade." : "Entre com o celular cadastrado na parceria.")
               : "Enviamos um código de 6 dígitos no seu WhatsApp."}
           </p>
         </CardHeader>

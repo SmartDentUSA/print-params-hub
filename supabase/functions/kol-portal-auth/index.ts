@@ -65,6 +65,27 @@ async function findKol(phone: string) {
   return data && data.length === 1 ? { ...data[0], key } : null;
 }
 
+// Página do profissional na Comunidade BEYOND DIGITAL: o endereço identifica o cadastro e o
+// celular informado precisa ser um dos celulares desse mesmo cadastro (DDD + 8 últimos dígitos).
+const phoneKey = (v: unknown) => {
+  const d = String(v ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : "";
+};
+async function findBeyond(slug: string, phone: string) {
+  const typed = phoneKey(phone);
+  if (!/^[a-z0-9_]{1,60}$/.test(slug) || !typed) return null;
+  const { data: m } = await admin.from("beyond_digital_members").select("lead_id").eq("page_slug", slug).maybeSingle();
+  if (!m) return null;
+  const { data: l } = await admin.from("lia_attendances")
+    .select("id, nome, prof_wa_ddi, prof_wa_number, wa_phone, telefone_normalized")
+    .eq("id", m.lead_id).is("merged_into", null).maybeSingle();
+  if (!l) return null;
+  const own = [l.prof_wa_number ? `${l.prof_wa_ddi || "55"}${l.prof_wa_number}` : "", l.wa_phone, l.telefone_normalized]
+    .map((p) => String(p ?? "").replace(/\D/g, "")).filter(Boolean);
+  const match = own.find((p) => phoneKey(p) === typed);
+  return match ? { ...l, key: phone.replace(/\D/g, "").slice(-10), send_to: match } : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -72,32 +93,38 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action ?? "");
     const ipHash = await sha(`kolportal:${ipOf(req)}`);
+    const beyondSlug = String(body?.beyond_slug ?? "").toLowerCase();
+    const find = (phone: string): Promise<any> => (beyondSlug ? findBeyond(beyondSlug, phone) : findKol(phone));
 
     if (action === "request_otp") {
       const phone = String(body?.phone ?? "");
       if (phone.replace(/\D/g, "").length < 10 || phone.length > 30) return json({ error: "Informe o celular com DDD." }, 400);
-      const kol = await findKol(phone);
+      const kol = await find(phone);
       const blocked = await isBlocked(kol?.id ?? null, ipHash);
       if (blocked) return json({ error: "Acesso bloqueado por 1 hora. Fale com a equipe.", blocked_until: blocked }, 429);
       // Resposta genérica: não revela se o celular é de um KOL
-      const generic = { ok: true, message: "Se o celular for de um KOL cadastrado, o link do portal chega pelo WhatsApp." };
+      const generic = { ok: true, message: beyondSlug ? "Se o celular for o cadastrado nesta página, o código chega pelo WhatsApp." : "Se o celular for de um KOL cadastrado, o link do portal chega pelo WhatsApp." };
       if (!kol) { await registerFail(null, ipHash, "celular_desconhecido"); return json(generic); }
 
       // Gera código de 6 dígitos (OTP) e envia por WhatsApp junto com o link do portal
       const nowIso = new Date().toISOString();
-      const { data: tok } = await admin.from("professional_portal_tokens").select("token")
-        .eq("lead_id", kol.id).is("revoked_at", null).gt("expires_at", nowIso)
-        .order("expires_at", { ascending: false }).limit(1).maybeSingle();
-      let portalToken = tok?.token as string | undefined;
-      if (!portalToken) {
-        portalToken = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, "0")).join("");
-        const { error: tErr } = await admin.from("professional_portal_tokens").insert({
-          token: portalToken, lead_id: kol.id, created_by: "kol_portal_auth",
-          expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
-        });
-        if (tErr) throw tErr;
+      const base = Deno.env.get("PUBLIC_SITE_URL") || "https://www.smartdent.com.br";
+      let portalToken: string | undefined;
+      if (!beyondSlug) {
+        const { data: tok } = await admin.from("professional_portal_tokens").select("token")
+          .eq("lead_id", kol.id).is("revoked_at", null).gt("expires_at", nowIso)
+          .order("expires_at", { ascending: false }).limit(1).maybeSingle();
+        portalToken = tok?.token as string | undefined;
+        if (!portalToken) {
+          portalToken = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, "0")).join("");
+          const { error: tErr } = await admin.from("professional_portal_tokens").insert({
+            token: portalToken, lead_id: kol.id, created_by: "kol_portal_auth",
+            expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
+          });
+          if (tErr) throw tErr;
+        }
       }
-      const portalUrl = `${Deno.env.get("PUBLIC_SITE_URL") || "https://www.smartdent.com.br"}/portal-cursos/${portalToken}`;
+      const portalUrl = beyondSlug ? `${base}/beyond/${beyondSlug}` : `${base}/portal-cursos/${portalToken}`;
       const code = String(Math.floor(100000 + Math.random() * 900000));
       // Sessões anteriores não verificadas são revogadas para valer só o código novo
       await admin.from("kol_access_sessions").update({ revoked_at: nowIso })
@@ -110,6 +137,7 @@ Deno.serve(async (req) => {
       if (sErr || !sessRow) throw sErr ?? new Error("session_insert_failed");
       const sess = { id: sessRow.id };
       let to = (kol.prof_wa_number ? `${kol.prof_wa_ddi || "55"}${kol.prof_wa_number}` : "") || kol.wa_phone || kol.telefone_normalized || "";
+      if (kol.send_to) to = kol.send_to;
       to = String(to).replace(/\D/g, "");
       if (to.length === 10 || to.length === 11) to = "55" + to;
       const instance = Deno.env.get("CS_EVOLUTION_INSTANCE") || "cs_principal";
@@ -117,7 +145,7 @@ Deno.serve(async (req) => {
       const first = String(kol.nome || "").trim().split(" ")[0];
       const d = String(kol.key || phone).replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
       const celFmt = d.length === 11 ? `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}` : d;
-      const message = `Olá${first ? `, ${first}` : ""}! Seu código de acesso ao Portal do Profissional Parceiro Smart Dent é: *${code}*\n\nEle vale por 10 minutos. Acesse em:\n${portalUrl}\n\nCelular cadastrado: *${celFmt}*.\nSe tiver qualquer dúvida, é só responder esta mensagem.`;
+      const message = `Olá${first ? `, ${first}` : ""}! Seu código de acesso ${beyondSlug ? "à sua página na Comunidade BEYOND DIGITAL" : "ao Portal do Profissional Parceiro Smart Dent"} é: *${code}*\n\nEle vale por 10 minutos. Acesse em:\n${portalUrl}\n\nCelular cadastrado: *${celFmt}*.\nSe tiver qualquer dúvida, é só responder esta mensagem.`;
       const { data: sent, error: sendErr } = cs
         ? await admin.functions.invoke("smart-ops-wa-send", {
           body: { to, message, lead_id: kol.id, team_member_id: cs.id, source: "kol_portal_otp" },
@@ -136,7 +164,7 @@ Deno.serve(async (req) => {
     if (action === "verify_otp") {
       const phone = String(body?.phone ?? "");
       const code = String(body?.code ?? "").replace(/\D/g, "");
-      const kol = await findKol(phone);
+      const kol = await find(phone);
       const blocked = await isBlocked(kol?.id ?? null, ipHash);
       if (blocked) return json({ error: "Acesso bloqueado por 1 hora. Fale com a equipe.", blocked_until: blocked }, 429);
       if (!kol || code.length !== 6) { await registerFail(kol?.id ?? null, ipHash, "codigo_invalido"); return json({ error: "Código inválido." }, 401); }

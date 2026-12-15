@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { QrCodeButton } from "@/components/smartops/QrCodeButton";
 import { shortenUrl } from "@/utils/shortLink";
 import { BD_CASE_WORKFLOW_STAGES, BD_MEDIA_PURPOSE_LABELS, bdCall, bdShareUrl, type BdMediaPurpose } from "@/lib/beyondDigital";
+import { beyondPageUrl } from "@/lib/beyondPage";
 import { BdAuthenticationError } from "@/lib/beyondDigitalRequest";
 import { AuthPage } from "@/components/AuthPage";
 
@@ -30,7 +31,7 @@ type CommunityProfessional = {
   lead_id: string; name: string; email: string | null; phone: string | null; photo_url: string | null;
   cro: string | null; area_atuacao: string | null; especialidade: string | null; is_partner: boolean;
   joined_at: string | null; participation_count: number; approved_count: number; preview_count: number;
-  last_participation_at: string | null; last_status: string | null;
+  last_participation_at: string | null; last_status: string | null; page_slug: string | null;
 };
 type Overview = {
   is_admin: boolean; open: boolean; has_drive: boolean;
@@ -211,6 +212,12 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
                     {professional.email && <p className="truncate" title={professional.email}>{professional.email}</p>}
                     {professional.phone && <p>{professional.phone}</p>}
                   </div>
+                  {professional.page_slug && (
+                    <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5">
+                      <span className="min-w-0 flex-1 truncate text-xs" title={beyondPageUrl(professional.page_slug)}>www.smartdent.com.br/beyond/{professional.page_slug}</span>
+                      <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => copy(beyondPageUrl(professional.page_slug!))}><Copy className="h-3 w-3" />Copiar página</Button>
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
                     <Badge variant="outline">{professional.participation_count} {professional.participation_count === 1 ? "participação" : "participações"}</Badge>
                     {professional.approved_count > 0 && <Badge variant="secondary">{professional.approved_count} aprovada{professional.approved_count === 1 ? "" : "s"}</Badge>}

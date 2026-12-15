@@ -1880,17 +1880,20 @@ export type Database = {
           first_event_id: string | null
           joined_at: string
           lead_id: string
+          page_slug: string | null
         }
         ComputedFields: never
         Insert: {
           first_event_id?: string | null
           joined_at?: string
           lead_id: string
+          page_slug?: string | null
         }
         Update: {
           first_event_id?: string | null
           joined_at?: string
           lead_id?: string
+          page_slug?: string | null
         }
         Relationships: [
           {

@@ -1,0 +1,2 @@
+ALTER TABLE public.beyond_digital_members ADD COLUMN IF NOT EXISTS page_slug text;
+CREATE UNIQUE INDEX IF NOT EXISTS beyond_digital_members_page_slug_key ON public.beyond_digital_members (page_slug) WHERE page_slug IS NOT NULL;

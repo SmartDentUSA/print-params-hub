@@ -37,6 +37,7 @@ import PortalMaterials from "@/components/smartops/courses/portal/PortalMaterial
 import { QrCode, Receipt, Stethoscope } from "lucide-react";
 import { ClinicalCasesPanel } from "@/components/clinical-cases/ClinicalCasesPanel";
 import PortalSpecialistCard, { type PortalSpecialist } from "@/components/smartops/courses/portal/PortalSpecialistCard";
+import { BEYOND_HIDDEN_SECTIONS } from "@/lib/beyondPage";
 import { useClientPresence } from "@/hooks/useClientPresence";
 import { PushOptInBanner } from "@/components/PushOptInBanner";
 import {
@@ -69,11 +70,17 @@ const SECTIONS: { key: SectionKey; label: string; icon: typeof BarChart3 }[] = [
   { key: "materiais", label: "Materiais de divulgação", icon: QrCode },
 ];
 
-export default function ProfessionalCoursePortal() {
-  const { token: routeToken = "" } = useParams();
-  const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem("kol_portal_session") ?? "");
+export default function ProfessionalCoursePortal({ variant }: { variant?: "beyond" } = {}) {
+  const { token: routeToken = "", slug: routeSlug = "" } = useParams();
+  // Página da Comunidade BEYOND DIGITAL (/beyond/<nome>): mesmo portal, sem as abas da parceria KOL.
+  const beyond = variant === "beyond";
+  const beyondSlug = beyond ? routeSlug.toLowerCase() : "";
+  const storageKey = beyond ? `beyond_portal_session:${beyondSlug}` : "kol_portal_session";
+  const portalName = beyond ? "Comunidade BEYOND DIGITAL" : "Portal Profissional Parceiro";
+  const sections = beyond ? SECTIONS.filter((s) => !(BEYOND_HIDDEN_SECTIONS as readonly string[]).includes(s.key)) : SECTIONS;
+  const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem(storageKey) ?? "");
   // Link com token (legado) OU sessão de celular verificada — a edge aceita ambos no campo token
-  const token = routeToken || sessionToken;
+  const token = beyond ? sessionToken : routeToken || sessionToken;
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [invalid, setInvalid] = useState(false);
@@ -90,13 +97,13 @@ export default function ProfessionalCoursePortal() {
       const res = await fetch(FN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, token, ...extra }),
+        body: JSON.stringify({ action, token, ...(beyond ? { beyond_slug: beyondSlug } : {}), ...extra }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error ?? `Erro ${res.status}`);
       return json;
     },
-    [token],
+    [token, beyond, beyondSlug],
   );
 
   const load = useCallback(async () => {
@@ -108,12 +115,16 @@ export default function ProfessionalCoursePortal() {
       setSpecialist(data.specialist ?? null);
       setCourses((data.courses ?? []) as ProfessionalCourse[]);
     } catch (e: any) {
-      if (String(e.message).includes("invalid_token")) setInvalid(true);
+      if (String(e.message).includes("invalid_token")) {
+        // Na página da comunidade, sessão vencida ou de outro profissional volta para o acesso por celular.
+        if (beyond) { sessionStorage.removeItem(storageKey); setSessionToken(""); }
+        else setInvalid(true);
+      }
       else toast({ title: "Erro ao carregar", description: e.message, variant: "destructive" });
     } finally {
       setLoading(false);
     }
-  }, [call, toast]);
+  }, [call, toast, token, beyond, storageKey]);
 
   useEffect(() => {
     void load();
@@ -166,7 +177,9 @@ export default function ProfessionalCoursePortal() {
 
 
   if (!token) {
-    return <PortalPhoneLogin onSession={(s) => setSessionToken(s)} />;
+    return beyond
+      ? <PortalPhoneLogin onSession={(s) => setSessionToken(s)} beyondSlug={beyondSlug} storageKey={storageKey} title="Comunidade BEYOND DIGITAL" />
+      : <PortalPhoneLogin onSession={(s) => setSessionToken(s)} />;
   }
 
   if (loading) {
@@ -199,7 +212,7 @@ export default function ProfessionalCoursePortal() {
 
   const nav = (mobile = false) => (
     <nav className={mobile ? "flex gap-1.5 overflow-x-auto p-2" : "flex-1 space-y-1 px-3 py-4"}>
-      {SECTIONS.map(({ key, label, icon: Icon }) => {
+      {sections.map(({ key, label, icon: Icon }) => {
         const active = section === key;
         return (
           <button
@@ -237,7 +250,7 @@ export default function ProfessionalCoursePortal() {
         <div className="px-5 py-5 border-b bg-gradient-to-r from-primary/10 via-primary/5 to-transparent">
           <img src={SMARTDENT_LOGO_URL} alt="Smart Dent" className="h-9 w-auto object-contain" />
           <p className="mt-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-            Portal Profissional Parceiro
+            {portalName}
           </p>
         </div>
         <div className="flex items-center gap-3 px-5 py-4 border-b">
@@ -254,7 +267,7 @@ export default function ProfessionalCoursePortal() {
           )}
           <div className="min-w-0">
             <div className="text-sm font-semibold truncate">{profile.nome ?? profile.email}</div>
-            <Badge variant="secondary" className="mt-1 text-[10px] font-medium">Parceiro KOL</Badge>
+            <Badge variant="secondary" className="mt-1 text-[10px] font-medium">{beyond ? "Membro da comunidade" : "Parceiro KOL"}</Badge>
           </div>
         </div>
         <PortalSpecialistCard specialist={specialist} groupLink={(profile as any).kol_whatsapp_group_link} />
@@ -286,7 +299,7 @@ export default function ProfessionalCoursePortal() {
             )}
             <div className="min-w-0">
               <div className="text-sm font-semibold truncate">{profile.nome ?? profile.email}</div>
-              <div className="text-xs text-muted-foreground">Portal Profissional Parceiro</div>
+              <div className="text-xs text-muted-foreground">{portalName}</div>
             </div>
           </div>
           {menuOpen && <div className="border-t">{nav(true)}</div>}
@@ -298,7 +311,7 @@ export default function ProfessionalCoursePortal() {
 
             {/* Cabeçalho da seção ativa */}
             {(() => {
-              const active = SECTIONS.find((s) => s.key === section);
+              const active = sections.find((s) => s.key === section);
               if (!active || draft) return null;
               const ActiveIcon = active.icon;
               return (
@@ -311,7 +324,7 @@ export default function ProfessionalCoursePortal() {
                     <div className="min-w-0">
                       <h1 className="text-xl font-semibold tracking-tight truncate">{active.label}</h1>
                       <p className="text-sm text-muted-foreground truncate">
-                        {profile.nome ?? profile.email} · Portal Profissional Parceiro
+                        {profile.nome ?? profile.email} · {portalName}
                       </p>
                     </div>
                   </div>

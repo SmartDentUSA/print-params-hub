@@ -11,6 +11,7 @@ import {
 import {
   AdminSchema, CASE_WORKFLOW_STAGE_LABELS, COMMUNITY_FOLDER, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, checkMediaPurpose, isOpen, matchIdentity, mediaFilename, participantFolderName,
 } from "./logic.ts";
+import { beyondPageSlugBase, beyondPageSlugCandidate } from "../_shared/beyond-page.ts";
 
 const corsHeaders = {
   ...sdkCorsHeaders,
@@ -179,6 +180,7 @@ async function participate(req: Request, body: any) {
 
   // Registro no cadastro central: pertencimento, participação no evento e linha do tempo.
   await db.from("beyond_digital_members").upsert({ lead_id: leadId, first_event_id: ctx.event.id }, { onConflict: "lead_id", ignoreDuplicates: true });
+  await ensurePageSlugs([leadId]).catch((e) => console.error("[beyond-digital] page slug", e));
   if (!preview) {
     const key = `lead:${leadId}`;
     const { data: ep } = await db.from("event_participants").select("id, fontes").eq("event_id", ctx.event.id).eq("dedupe_key", key).maybeSingle();
@@ -270,6 +272,34 @@ async function uploadChunk(req: Request) {
   }
 }
 
+/** Garante o endereço /beyond/<nome> de cada membro; grava uma única vez e nunca troca o que já existe. */
+async function ensurePageSlugs(leadIds: string[]) {
+  const out = new Map<string, string>();
+  if (!leadIds.length) return out;
+  const { data: rows } = await db.from("beyond_digital_members").select("lead_id, page_slug").in("lead_id", leadIds);
+  const missing = (rows ?? []).filter((r) => !r.page_slug).map((r) => r.lead_id as string);
+  for (const r of rows ?? []) if (r.page_slug) out.set(r.lead_id, r.page_slug);
+  if (!missing.length) return out;
+  const { data: leads } = await db.from("lia_attendances").select("id, nome, prof_display_name").in("id", missing);
+  for (const id of missing) {
+    const lead = (leads ?? []).find((l) => l.id === id);
+    const base = beyondPageSlugBase(lead?.prof_display_name || lead?.nome);
+    for (let n = 1; n <= 200; n++) {
+      const slug = beyondPageSlugCandidate(base, n);
+      const { data, error } = await db.from("beyond_digital_members").update({ page_slug: slug }).eq("lead_id", id).is("page_slug", null).select("page_slug");
+      if (error?.code === "23505") continue;
+      if (error) { console.error("[beyond-digital] page slug", error.message); break; }
+      if (data?.length) out.set(id, slug);
+      else {
+        const { data: cur } = await db.from("beyond_digital_members").select("page_slug").eq("lead_id", id).maybeSingle();
+        if (cur?.page_slug) out.set(id, cur.page_slug);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 async function adminOverview(eventId: string) {
   const ctx = await loadContext(eventId);
   if (!ctx) return null;
@@ -283,7 +313,9 @@ async function adminOverview(eventId: string) {
   const { data: directoryLeads } = directoryIds.length
     ? await db.from("lia_attendances").select("id, nome, prof_display_name, email, telefone_normalized, prof_photo_url, prof_cro, area_atuacao, especialidade, prof_updated_at").in("id", directoryIds).is("merged_into", null)
     : { data: [] as any[] };
-  const professionals = buildProfessionalDirectory(members ?? [], directoryLeads ?? [], parts ?? []);
+  const slugs = await ensurePageSlugs((members ?? []).map((m) => m.lead_id));
+  const professionals = buildProfessionalDirectory(members ?? [], directoryLeads ?? [], parts ?? [])
+    .map((p) => ({ ...p, page_slug: slugs.get(p.lead_id) ?? null }));
   return {
     event: publicEvent(ctx.event), has_drive: !!ctx.event.drive_folder_id,
     settings: { published: ctx.settings.published, homologated_at: ctx.settings.homologated_at, homologated_by_email: ctx.settings.homologated_by_email, ...limitsOf(ctx.settings), drive_folder_id: ctx.settings.drive_folder_id },
