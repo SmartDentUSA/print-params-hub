@@ -52,11 +52,26 @@ P2
 
 Protegido em todas as etapas: página da TV. Divulgação pública só depois de homologar formulário, identificação e envio seguro.
 
-## Decisões que preciso de você antes da etapa 4
+## Regras definidas por você (quarto arquivo)
 
-- Regra de elegibilidade da camiseta e modelos/tamanhos disponíveis.
-- Texto da autorização de imagem.
-- Tamanho da camiseta é uma pergunta nova de formulário: a regra atual proíbe criar campos novos, então preciso da sua autorização expressa para essa exceção.
+- Comunidade permanente, internacional e independente dos eventos, usando o cadastro central existente: nenhuma base nova de profissionais, só o vínculo de pertencimento e as participações por evento.
+- Participar da comunidade não depende de haver camiseta.
+- Tamanho da camiseta fica na participação/reserva, não na ficha comercial do lead.
+- Camisetas (proposta): tradicional marinho para participantes; polo marinho para KOLs e parceiros; polo laranja para equipe operacional; camisa social marinho para equipe institucional e comercial. Tamanhos PP a XXG. Fluxo: validação da participação, tamanho, reserva conforme estoque, retirada no estande J161, registro da entrega.
+- Autorização de imagem separada da autorização de comunicação comercial; registrar versão do termo, data, horário, finalidade, participante, arquivos e revogação.
+- Rito de criação: slug automático, único e editável; formulários conforme o tipo; landing rascunho; QR por canal e formulário; comunidade e brindes opcionais; painel automático.
+- Identificação pública sem expor dados cadastrais. Regra de Ouro intacta; nova participação nunca sobrescreve a origem.
+
+## Pendências suas antes de liberar ao público
+
+- Aprovar modelos e distribuição das camisetas e confirmar tamanhos com o fornecedor.
+- Validação jurídica do termo de imagem (o texto sugerido entra como versão 1, marcada como "em validação").
+- Autorização expressa para a pergunta "tamanho da camiseta" no formulário de participação, exceção à regra de não criar campos novos.
+- Programação do CIOSP 2026: não existe no sistema; preciso que seja enviada.
+
+## Primeira entrega proposta ao aprovar (14–18/12)
+
+Etapas 1 a 8 do P0, nesta ordem, cada uma conferida antes da seguinte. Camisetas, curadoria, palestrantes, galeria, LED e painel ficam para as datas do seu cronograma (07–22/01).
 
 ## Detalhes técnicos
 
