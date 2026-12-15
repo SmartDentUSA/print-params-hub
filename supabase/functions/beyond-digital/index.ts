@@ -88,6 +88,37 @@ async function ensureFolder(ctx: NonNullable<Awaited<ReturnType<typeof loadConte
   return folder;
 }
 
+// No profile is returned until a code delivered to this phone has been confirmed.
+async function phoneVerification(req: Request, body: any) {
+  const ctx = await loadContext(body.event);
+  if (!ctx || (!isOpen(ctx.settings, ctx.approved) && !(await staffOf(req))?.staff)) return json({ ok: false, error: "As participações ainda não estão abertas." }, 403);
+  const phone = normalizeBrazilianPhone(body.phone);
+  if (!phone) return json({ ok: false, error: "Confira seu WhatsApp com DDD." }, 400);
+  if (body.action === "request_code") {
+    const id = crypto.randomUUID();
+    const random = crypto.getRandomValues(new Uint32Array(1))[0];
+    const code = String(100000 + random % 900000);
+    const { error } = await db.from("beyond_digital_phone_sessions").insert({ id, event_id: ctx.event.id, phone, code_hash: await hmac(`${id}:${code}`), expires_at: new Date(Date.now() + 600000).toISOString() });
+    if (error) throw error;
+    const { data: sender } = await db.from("team_members").select("id").eq("evolution_instance_name", Deno.env.get("CS_EVOLUTION_INSTANCE") || "cs_principal").maybeSingle();
+    if (!sender) return json({ ok: false, error: "Não foi possível enviar o código agora." }, 503);
+    const { data: sent, error: sendError } = await db.functions.invoke("smart-ops-wa-send", { body: { to: phone, team_member_id: sender.id, source: "beyond_digital_verification", message: `Seu código para participar do BEYOND DIGITAL é: *${code}*. Válido por 10 minutos. Não compartilhe este código.` } });
+    if (sendError || !sent || sent.success === false || sent.error) return json({ ok: false, error: "Não foi possível enviar o código. Tente novamente." }, 503);
+    return json({ ok: true, session_id: id });
+  }
+  const { data: rows, error } = await db.rpc("bd_claim_phone_attempt", { p_id: body.session_id });
+  if (error) throw error;
+  const session = rows?.[0];
+  if (!session || session.phone !== phone || session.event_id !== ctx.event.id || session.code_hash !== await hmac(`${session.id}:${body.code}`)) return json({ ok: false, error: "Código inválido ou expirado." }, 401);
+  const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  const { data: claimed, error: claimError } = await db.from("beyond_digital_phone_sessions").update({ verified_at: new Date().toISOString(), token_hash: await hmac(token), expires_at: new Date(Date.now() + 7200000).toISOString() }).eq("id", session.id).is("verified_at", null).select("id").maybeSingle();
+  if (claimError || !claimed) return json({ ok: false, error: "Solicite um novo código." }, 401);
+  const { data: leads, error: leadError } = await db.from("lia_attendances").select("nome,email,instagram,area_atuacao,especialidade").eq("telefone_normalized", phone).is("merged_into", null).limit(2);
+  if (leadError) throw leadError;
+  const profile = leads?.length === 1 ? leads[0] : null;
+  return json({ ok: true, identity_token: token, profile });
+}
+
 async function participate(req: Request, body: any) {
   const ctx = await loadContext(body.event);
   if (!ctx) return json({ ok: false, error: "Página não encontrada." }, 404);
@@ -103,6 +134,9 @@ async function participate(req: Request, body: any) {
   const phone = normalizeBrazilianPhone(body.phone);
   if (!phone) return json({ ok: false, error: "Confira o número de WhatsApp com DDD." }, 400);
 
+  const { data: verified } = await db.from("beyond_digital_phone_sessions").select("id, phone, token_hash").eq("id", body.identity_session_id).eq("event_id", ctx.event.id).not("verified_at", "is", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (!verified || verified.phone !== phone || verified.token_hash !== await hmac(body.identity_token)) return json({ ok: false, error: "Confirme seu WhatsApp antes de participar." }, 401);
+
   // Identificação silenciosa: o visitante recebe sempre a mesma resposta, exista cadastro ou não.
   const { data: byPhone } = await db.from("lia_attendances").select("id, email").eq("telefone_normalized", phone).is("merged_into", null).order("created_at").limit(10);
   const { data: emailId } = await db.rpc("find_lead_id_by_email_ci", { p_email: body.email, p_exclude_id: null });
@@ -117,11 +151,17 @@ async function participate(req: Request, body: any) {
     // Cadastro simplificado: sem formulário comercial, não gera negócio no CRM.
     const { data: created, error: createErr } = await db.from("lia_attendances").insert({
       nome: body.name, email: body.email, telefone_raw: body.phone, telefone_normalized: phone,
-      instagram: body.instagram || null,
+      instagram: body.instagram || null, area_atuacao: body.area_atuacao || null, especialidade: body.especialidade || null,
       source: "beyond_digital", origem_primeiro_contato: `BEYOND DIGITAL - ${ctx.event.short_name || ctx.event.name}`,
     }).select("id").single();
     if (createErr || !created) return json({ ok: false, error: "Não foi possível concluir seu cadastro agora. Tente novamente." }, 500);
     leadId = created.id;
+  }
+
+  // Only the single phone-verified profile may be edited; email matches are not proof of ownership.
+  if (byPhone?.length === 1 && byPhone[0].id === leadId) {
+    const { error: editError } = await db.from("lia_attendances").update({ area_atuacao: body.area_atuacao || null, especialidade: body.especialidade || null }).eq("id", leadId).is("merged_into", null);
+    if (editError) throw editError;
   }
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
@@ -151,7 +191,7 @@ async function participate(req: Request, body: any) {
     event_data: {
       label: `Participação na comunidade BEYOND DIGITAL${preview ? " (teste)" : ""}`, evento: ctx.event.short_name || ctx.event.name, event_id: ctx.event.id,
       participation_id: p.id, com_historia: !!body.story, arquivos_previstos: body.files_planned, termo_versao: term.version, autorizacao_imagem: true,
-      instagram: body.instagram || null,
+      instagram: body.instagram || null, area_atuacao: body.area_atuacao || null, especialidade: body.especialidade || null,
     },
   });
 
@@ -348,6 +388,7 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: first || "Confira os dados informados.", fields }, 400);
     }
     const body = parsed.data;
+    if (body.action === "request_code" || body.action === "verify_code") return await phoneVerification(req, body);
     if (body.action === "participate") return await participate(req, body);
     if (body.action === "upload_prepare") return await uploadPrepare(body);
 

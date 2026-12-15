@@ -24,7 +24,7 @@ Deno.test("identificação liga ao cadastro existente sem depender do que o visi
 });
 
 Deno.test("participação exige autorização de imagem marcada e dados válidos", () => {
-  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "Ana@X.com", instagram: "@ana.souza", term_version: 1 };
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "Ana@X.com", instagram: "@ana.souza", identity_token: "a".repeat(64), identity_session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133", term_version: 1 };
   assert(!PublicSchema.safeParse(base).success);
   assert(!PublicSchema.safeParse({ ...base, consent: false }).success);
   const ok = PublicSchema.parse({ ...base, consent: true });
@@ -41,7 +41,7 @@ Deno.test("página só abre com publicação homologada e termo aprovado", () =>
 });
 
 Deno.test("Instagram é obrigatório e aceita usuário com ou sem arroba", () => {
-  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", term_version: 1, consent: true };
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", identity_token: "a".repeat(64), identity_session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133", term_version: 1, consent: true };
   for (const instagram of [undefined, "", "  "]) {
     assert(!PublicSchema.safeParse({ ...base, instagram }).success);
   }
@@ -101,4 +101,19 @@ Deno.test("teste da equipe não infla as participações reais do profissional",
   assertEquals(directory[0].participation_count, 0);
   assertEquals(directory[0].approved_count, 0);
   assertEquals(directory[0].preview_count, 1);
+});
+
+Deno.test("participação exige confirmação do WhatsApp e preserva campos profissionais editados", () => {
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", instagram: "@ana", consent: true, term_version: 1 };
+  assert(!PublicSchema.safeParse(base).success);
+  const result = PublicSchema.parse({ ...base, identity_token: "a".repeat(64), identity_session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133", area_atuacao: "EDUCAÇÃO", especialidade: "DENTÍSTICA" });
+  assertEquals(result.action === "participate" && result.area_atuacao, "EDUCAÇÃO");
+  assertEquals(result.action === "participate" && result.especialidade, "DENTÍSTICA");
+});
+Deno.test("código de WhatsApp exige seis dígitos e sessão válida", () => {
+  const base = { action: "verify_code", phone: "11999990000", session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133" };
+  assert(PublicSchema.safeParse({ ...base, code: "123456" }).success);
+  assert(!PublicSchema.safeParse({ ...base, code: "123" }).success);
+  assert(!PublicSchema.safeParse({ ...base, code: "abcdef" }).success);
+  assert(!PublicSchema.safeParse({ ...base, code: "123456", session_id: "x" }).success);
 });

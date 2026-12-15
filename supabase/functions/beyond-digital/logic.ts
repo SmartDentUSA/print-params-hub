@@ -101,6 +101,8 @@ const utm = z.string().trim().max(200).optional().nullable();
 
 export const PublicSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("context"), event: z.string().trim().max(200).optional() }),
+  z.object({ action: z.literal("request_code"), event: z.string().max(200).optional(), phone: z.string().trim().min(8).max(30) }),
+  z.object({ action: z.literal("verify_code"), event: z.string().max(200).optional(), phone: z.string().trim().min(8).max(30), session_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }),
   z.object({
     action: z.literal("participate"),
     event: z.string().trim().max(200).optional(),
@@ -108,6 +110,10 @@ export const PublicSchema = z.discriminatedUnion("action", [
     phone: z.string().trim().min(8, "Informe seu WhatsApp").max(30),
     email: z.string().trim().toLowerCase().email("Informe um e-mail válido").max(200),
     instagram: z.string({ required_error: "Informe seu Instagram" }).trim().min(1, "Informe seu Instagram").max(31).regex(/^@?[A-Za-z0-9._]{1,30}$/, "Informe seu usuário do Instagram, como @seuusuario").transform((value) => `@${value.replace(/^@/, "").toLowerCase()}`),
+    identity_token: z.string().min(20).max(100),
+    identity_session_id: z.string().uuid(),
+    area_atuacao: z.string().trim().max(120).optional().default(""),
+    especialidade: z.string().trim().max(120).optional().default(""),
     story: z.string().trim().max(4000).optional().default(""),
     files_planned: z.number().int().min(0).max(50).default(0),
     consent: z.literal(true, { errorMap: () => ({ message: "A autorização de imagem é necessária para participar" }) }),

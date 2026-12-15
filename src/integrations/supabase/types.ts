@@ -2322,6 +2322,51 @@ export type Database = {
           },
         ]
       }
+      beyond_digital_phone_sessions: {
+        Row: {
+          attempts: number
+          code_hash: string
+          created_at: string
+          event_id: string
+          expires_at: string
+          id: string
+          phone: string
+          token_hash: string | null
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          code_hash: string
+          created_at?: string
+          event_id: string
+          expires_at: string
+          id?: string
+          phone: string
+          token_hash?: string | null
+          verified_at?: string | null
+        }
+        Update: {
+          attempts?: number
+          code_hash?: string
+          created_at?: string
+          event_id?: string
+          expires_at?: string
+          id?: string
+          phone?: string
+          token_hash?: string | null
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beyond_digital_phone_sessions_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       beyond_digital_settings: {
         Row: {
           created_at: string
@@ -43027,6 +43072,26 @@ export type Database = {
       backfill_activity_identity: {
         Args: { p_limit?: number; p_seconds?: number }
         Returns: Json
+      }
+      bd_claim_phone_attempt: {
+        Args: { p_id: string }
+        Returns: {
+          attempts: number
+          code_hash: string
+          created_at: string
+          event_id: string
+          expires_at: string
+          id: string
+          phone: string
+          token_hash: string | null
+          verified_at: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "beyond_digital_phone_sessions"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       calculate_lead_intelligence_score: {
         Args: { p_lead_id: string }

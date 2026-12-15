@@ -26,3 +26,5 @@
 
 - short-link-resolve sdr targets resolve the existing active SDR agent’s unique active official WhatsApp account and exact commercial catalog product, then open wa.me with form/channel context; never send a message, ingest a lead or count a simulator visit on redirect.
 - `crm-actions` organization history uses existing `company_id` membership plus `canAccessDeal` for every deal, not email/phone merges; timelines shared with unauthorized deals stay hidden, canonical contacts identify each event, and no historical record or seller permission is changed.
+
+- BEYOND DIGITAL autofill requires an event/phone-scoped WhatsApp code session before returning profile fields; only a unique phone-matched canonical lead receives area/specialty edits, keeping email-only matches and CRM ownership untouched.

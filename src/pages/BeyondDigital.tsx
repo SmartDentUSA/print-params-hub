@@ -7,6 +7,8 @@ import { resolveAssetUrl } from "@/utils/assetUrl";
 import { trackingFromSearch } from "@/lib/eventTracking";
 import { BD_PHOTO_ACCEPT, BD_VIDEO_ACCEPT, bdCall, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdUploadFile, type BdContext } from "@/lib/beyondDigital";
 
+import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonomy";
+
 const NAVY = "#363E56", ORANGE = "#E56838", ICE = "#EDF0F7", SLATE = "#546085";
 
 const fmtDay = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "long" }) : "");
@@ -38,6 +40,13 @@ export default function BeyondDigital() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [instagram, setInstagram] = useState("");
+  const [area, setArea] = useState("");
+  const [specialty, setSpecialty] = useState("");
+  const [code, setCode] = useState("");
+  const [identitySession, setIdentitySession] = useState("");
+  const [identityToken, setIdentityToken] = useState("");
+  const [checkingPhone, setCheckingPhone] = useState(false);
+  const [phoneMessage, setPhoneMessage] = useState("");
   const [story, setStory] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
@@ -69,9 +78,31 @@ export default function BeyondDigital() {
     setFiles(next);
   };
 
+  const confirmPhone = async () => {
+    if (!ctx || checkingPhone) return;
+    setCheckingPhone(true); setPhoneMessage("");
+    try {
+      if (!identitySession) {
+        const result = await bdCall<{ session_id: string }>({ action: "request_code", event: ctx.event.id, phone });
+        setIdentitySession(result.session_id);
+        setPhoneMessage("Enviamos um código ao seu WhatsApp. Ele vale por 10 minutos.");
+      } else {
+        const result = await bdCall<{ identity_token: string; profile: { nome: string; email: string; instagram: string; area_atuacao: string; especialidade: string } | null }>({ action: "verify_code", event: ctx.event.id, phone, session_id: identitySession, code });
+        setIdentityToken(result.identity_token);
+        if (result.profile) {
+          setName(result.profile.nome || ""); setEmail(result.profile.email || ""); setInstagram(result.profile.instagram || "");
+          setArea(result.profile.area_atuacao || ""); setSpecialty(result.profile.especialidade || "");
+        }
+        setPhoneMessage(result.profile ? "WhatsApp confirmado. Confira seus dados e ajuste área de atuação e especialidade, se necessário." : "WhatsApp confirmado. Complete seus dados para participar.");
+      }
+    } catch (err) { setPhoneMessage(err instanceof Error ? err.message : "Não foi possível confirmar agora."); }
+    finally { setCheckingPhone(false); }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ctx?.term) return;
+    if (!identityToken) { setMessage("Confirme seu WhatsApp antes de participar."); return; }
     if (!instagram.trim()) { setMessage("Informe seu Instagram para participar."); return; }
     if (!/^@?[A-Za-z0-9._]{1,30}$/.test(instagram.trim())) { setMessage("Informe seu usuário do Instagram, como @seuusuario."); return; }
     if (!story.trim() && files.length === 0) { setMessage("Conte sua história ou envie ao menos uma foto ou vídeo."); return; }
@@ -79,7 +110,7 @@ export default function BeyondDigital() {
     setBusy(true); setMessage(null);
     try {
       const res = await bdCall<{ participation_id: string; token: string }>({
-        action: "participate", event: ctx.event.id, name, phone, email, instagram, story, files_planned: files.length,
+        action: "participate", event: ctx.event.id, name, phone, email, instagram, area_atuacao: area, especialidade: specialty, identity_token: identityToken, identity_session_id: identitySession, story, files_planned: files.length,
         consent: true, term_version: ctx.term.version, ...trackingFromSearch(window.location.search), tracked_link_code: undefined,
       });
       let failed = 0;
@@ -190,14 +221,23 @@ export default function BeyondDigital() {
                       <p className="mt-1 text-sm" style={{ color: SLATE }}>Preencha seus dados, conte sua história e envie suas fotos e vídeos.</p>
                     </div>
                     <div>
+                      <label htmlFor="bd-phone" className="mb-1 block text-sm font-medium">WhatsApp com DDD</label>
+                      <input id="bd-phone" className={field} value={phone} onChange={(e) => { setPhone(e.target.value); setIdentitySession(""); setIdentityToken(""); setCode(""); setPhoneMessage(""); setName(""); setEmail(""); setInstagram(""); setArea(""); setSpecialty(""); }} disabled={checkingPhone || busy} inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" required maxLength={30} />
+                      {identitySession && !identityToken && <div className="mt-3">
+                        <label htmlFor="bd-code" className="mb-1 block text-sm font-medium">Código recebido no WhatsApp</label>
+                        <input id="bd-code" className={field} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+                      </div>}
+                      {!identityToken && <div className="mt-3 flex gap-3">
+                        <button type="button" onClick={confirmPhone} disabled={checkingPhone || busy} className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-60" style={{ background: NAVY }}>{checkingPhone ? "Aguarde…" : identitySession ? "Confirmar código" : "Receber código no WhatsApp"}</button>
+                        {identitySession && <button type="button" disabled={checkingPhone || busy} onClick={() => { setIdentitySession(""); setCode(""); setPhoneMessage("Solicite um novo código."); }} className="text-sm underline">Solicitar novo código</button>}
+                      </div>}
+                      {phoneMessage && <p role="status" className="mt-2 text-sm" style={{ color: SLATE }}>{phoneMessage}</p>}
+                    </div>
+                    <div>
                       <label htmlFor="bd-name" className="mb-1 block text-sm font-medium">Nome completo</label>
                       <input id="bd-name" className={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={120} />
                     </div>
                     <div className="grid gap-4 md:grid-cols-2">
-                      <div>
-                        <label htmlFor="bd-phone" className="mb-1 block text-sm font-medium">WhatsApp com DDD</label>
-                        <input id="bd-phone" className={field} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" required maxLength={30} />
-                      </div>
                       <div>
                         <label htmlFor="bd-email" className="mb-1 block text-sm font-medium">E-mail</label>
                         <input id="bd-email" type="email" className={field} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={200} />
@@ -207,7 +247,20 @@ export default function BeyondDigital() {
                       <label htmlFor="bd-instagram" className="mb-1 block text-sm font-medium">Instagram (obrigatório)</label>
                       <input id="bd-instagram" className={field} value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@seuusuario" required pattern="@?[A-Za-z0-9._]{1,30}" title="Informe seu usuário do Instagram, como @seuusuario" maxLength={31} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                     </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {([{ id: "bd-area", label: "Área de atuação", value: area, change: setArea, options: AREA_ATUACAO_OPTIONS }, { id: "bd-specialty", label: "Especialidade", value: specialty, change: setSpecialty, options: ESPECIALIDADE_OPTIONS }]).map((item) => (
+                        <div key={item.id}>
+                          <label htmlFor={item.id} className="mb-1 block text-sm font-medium">{item.label}</label>
+                          <select id={item.id} className={field} value={item.value} onChange={(e) => item.change(e.target.value)}>
+                            <option value="">Selecione...</option>
+                            {item.value && !item.options.some((o) => o.value === item.value) && <option value={item.value}>{item.value}</option>}
+                            {item.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
                     <div>
+                      <p className="mb-2 text-sm" style={{ color: SLATE }}>Que tal compartilhar um caso real que impactou a sua vida e a do seu paciente?</p>
                       <label htmlFor="bd-story" className="mb-1 block text-sm font-medium">Sua história</label>
                       <textarea id="bd-story" className={`${field} min-h-[130px]`} value={story} onChange={(e) => setStory(e.target.value)} maxLength={4000}
                         placeholder="Como a odontologia digital mudou a sua rotina, os seus resultados ou a vida dos seus pacientes?" />
@@ -215,8 +268,8 @@ export default function BeyondDigital() {
                     <div>
                       <div className="grid gap-4 md:grid-cols-2">
                         {(["photo", "video"] as const).map((kind) => (
-                          <div key={kind} role="group" aria-label={kind === "photo" ? "Fotos" : "Vídeos"} className="min-w-0">
-                            <span className="mb-1 block text-sm font-medium">{kind === "photo" ? "Fotos" : "Vídeos"}</span>
+                          <div key={kind} role="group" aria-label={kind === "photo" ? "Foto para o mosaico" : "Vídeos"} className="min-w-0">
+                            <span className="mb-1 block text-sm font-medium">{kind === "photo" ? "Foto para o mosaico" : "Vídeos"}</span>
                             <input id={`bd-${kind}`} type="file" multiple disabled={busy} accept={kind === "photo" ? BD_PHOTO_ACCEPT : BD_VIDEO_ACCEPT} aria-label={kind === "photo" ? "Escolher fotos" : "Escolher vídeos"} className="sr-only"
                               onChange={(e) => { addFiles(e.target.files, kind); e.target.value = ""; }} />
                             <label htmlFor={`bd-${kind}`} className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background px-4 py-5 text-sm font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">

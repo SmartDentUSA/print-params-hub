@@ -1,0 +1,1 @@
+CREATE POLICY "Service manages phone verification" ON public.beyond_digital_phone_sessions FOR ALL TO service_role USING (true) WITH CHECK (true);
