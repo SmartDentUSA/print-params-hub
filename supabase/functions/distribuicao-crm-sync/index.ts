@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const leadId = String(body?.lead_id ?? "");
     if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json({ error: "lead_id inválido" }, 400);
-    const formName = String(body?.form_name ?? "# - Distribuição - Cadastro").slice(0, 200);
+    const formName = String(body?.form_name ?? "# - [Distribuição] - Cadastro").slice(0, 200);
     const formId = body?.form_id ? String(body.form_id) : null;
     let eventId = body?.event_id ? String(body.event_id) : null;
     if (!eventId && formId && /^[0-9a-f-]{36}$/i.test(formId)) {

@@ -35,6 +35,7 @@ import { consolidateEventProducts, eventPromotionRevenue } from "@/lib/eventProm
 type EventRow = {
   id: string;
   name: string;
+  short_name?: string | null;
   event_type: string | null;
   country: string | null;
   start_date: string | null;
@@ -149,6 +150,7 @@ const ALL_COUNTRIES = Country.getAllCountries();
 function emptyForm(): Partial<EventRow> {
   return {
     name: "",
+    short_name: "",
     event_type: DEFAULT_EVENT_TYPE,
     country: "",
     start_date: "",
@@ -419,6 +421,7 @@ export function SmartOpsEvents() {
     try {
       const payload: any = {
         name: editing.name.trim(),
+        short_name: (editing.short_name || "").trim() || null,
         event_type: normalizeEventType(editing.event_type),
         country: editing.country || null,
         start_date: editing.start_date || null,
@@ -957,6 +960,11 @@ export function SmartOpsEvents() {
               <div>
                 <Label>Nome do evento *</Label>
                 <Input value={editing.name || ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+              </div>
+              <div>
+                <Label htmlFor="event-short-name">Nome abreviado</Label>
+                <Input id="event-short-name" maxLength={40} value={editing.short_name || ""} onChange={(e) => setEditing({ ...editing, short_name: e.target.value })} placeholder="Ex.: CIOSP 2027" />
+                <p className="text-xs text-muted-foreground mt-1">Usado no nome dos formulários criados com o evento. Sem ele, vale o nome completo.</p>
               </div>
               <div>
                 <Label>Tipo de evento</Label>
