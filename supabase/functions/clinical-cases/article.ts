@@ -37,7 +37,7 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
     + ` — ${esc(CC_AUTHOR_ROLES[a.role as keyof typeof CC_AUTHOR_ROLES] || "Coautor")}${[a.specialty, a.cro ? `CRO ${a.cro}` : "", [a.city, a.country].filter(Boolean).join(", ")].filter(Boolean).map((x) => ` · ${esc(x)}`).join("")}</li>`;
   if (authors.length) out.push(`<section class="cc-authors"><ul>${authors.map(authorLine).join("")}</ul></section>`);
   const meta = [
-    c.specialty, c.procedure_name, CC_CLINICAL_STATUS[c.clinical_status as keyof typeof CC_CLINICAL_STATUS],
+    c.specialty, c.procedure_name, c.mode === "step" ? "" : CC_CLINICAL_STATUS[c.clinical_status as keyof typeof CC_CLINICAL_STATUS],
     ccFormatDate(c.dates?.execucao) ? `Executado em ${ccFormatDate(c.dates.execucao)}` : "",
     documented.label ? `Acompanhamento documentado: ${documented.label}` : "",
   ].filter(Boolean);
@@ -97,6 +97,7 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
   const fin = [para(k.consideracoes), field("Principais aprendizados", k.aprendizados), field("Dicas clínicas", k.dicas), field("Recomendações técnicas", k.recomendacoes), field("Limitações", k.limitacoes), field("Conflitos de interesse", k.conflitos), field("Relações comerciais ou patrocínio", k.relacoes)].join("");
   if (fin) out.push(`<section><h2>Considerações finais</h2>${fin}</section>`);
   if (String(k.referencias ?? "").trim()) out.push(`<section><h2>Referências</h2>${para(k.referencias)}</section>`);
-  out.push(`<p class="cc-disclaimer"><em>Relato de caso clínico documentado pelo(s) autor(es). Resultados individuais variam e não representam garantia de eficácia ou longevidade.</em></p>`);
+  if (c.mode === "step") out.push(`<p class="cc-disclaimer"><em>Step by step documentado pelo(s) autor(es) para fins educacionais.</em></p>`);
+  else out.push(`<p class="cc-disclaimer"><em>Relato de caso clínico documentado pelo(s) autor(es). Resultados individuais variam e não representam garantia de eficácia ou longevidade.</em></p>`);
   return out.join("\n");
 }

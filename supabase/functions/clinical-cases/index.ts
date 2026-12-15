@@ -78,7 +78,7 @@ const stepSchema = z.object({
   procedure_done: text(), responsible: text(200), products: z.array(product).max(40).default([]), technical_parameters: text(), execution_time: text(120), notes: text(),
 });
 const casePatch = z.object({
-  mode: z.enum(["rapido", "completo"]).optional(), title: z.string().trim().max(200).optional(), specialty: text(120),
+  mode: z.enum(["rapido", "completo", "step"]).optional(), title: z.string().trim().max(200).optional(), specialty: text(120),
   complementary_specialties: z.array(z.string().max(120)).max(12).optional(), clinical_application: text(300), procedure_name: text(300),
   region: text(200), teeth: text(200), arch: text(60), patient_age_range: text(60), sessions: z.number().int().min(0).max(500).nullable().optional(),
   clinical_status: z.enum(Object.keys(CC_CLINICAL_STATUS) as [string, ...string[]]).optional(), event_id: uuid.nullable().optional(),
@@ -292,7 +292,7 @@ async function present(id: string, who: Who) {
   const portalNext = ["rascunho", "aguardando_ajustes", "aguardando_autor"].includes(c.editorial_status) ? ["submetido"] : [];
   return {
     case: c, authors: full.authors, steps: full.steps, followups: full.followups, media: await withUrls(full.media), history: isPortal ? [] : full.history,
-    blockers: ccPublishBlockers({ ...c, authors: full.authors, media: full.media }),
+    blockers: ccPublishBlockers({ ...c, authors: full.authors, media: full.media, steps: full.steps }),
     next_statuses: isPortal ? portalNext : ccNextStatuses(c.editorial_status as CcEditorialStatus, who.admin),
     documented_followup: documented, products: ccConsolidateProducts(full.steps),
     drive_url: isPortal ? null : (c.drive?.case_folder_id ? `https://drive.google.com/drive/folders/${c.drive.case_folder_id}` : null),
@@ -423,7 +423,7 @@ async function publish(id: string, who: Who, first: boolean): Promise<string | n
   const full = await loadCase(id);
   if (!full) return "Caso não encontrado.";
   const { c } = full;
-  const blockers = ccPublishBlockers({ ...c, authors: full.authors, media: full.media });
+  const blockers = ccPublishBlockers({ ...c, authors: full.authors, media: full.media, steps: full.steps });
   if (blockers.length) return blockers.join(" ");
   const slug = c.slug || await uniqueSlug(c.title, id);
   // Só imagens concluídas vão ao público; documentos de autorização nunca.
@@ -442,8 +442,9 @@ async function publish(id: string, who: Who, first: boolean): Promise<string | n
   const html = buildArticleHtml({ c, authors: full.authors, steps: full.steps, followups: full.followups, media: publishable });
   const documented = ccDocumentedFollowup(c.dates, full.followups.filter((f) => f.editorial_status === "publicado"));
   const products = ccConsolidateProducts(full.steps);
-  const cover = publishable.find((m) => m.section === "capa") ?? publishable.find((m) => m.section === "resultado" && m.is_primary) ?? publishable.find((m) => m.section === "inicial" && m.is_primary);
-  const meta = c.seo?.meta_description || ccMetaDescription({ title: c.title, specialty: c.specialty, procedure: c.procedure_name, summary: c.seo?.summary }, documented.label);
+  const cover = publishable.find((m) => m.section === "capa") ?? publishable.find((m) => m.section === "resultado" && m.is_primary) ?? publishable.find((m) => m.section === "inicial" && m.is_primary)
+    ?? (c.mode === "step" ? publishable.find((m) => m.section === "etapa") : undefined);
+  const meta = c.seo?.meta_description || ccMetaDescription({ title: c.title, specialty: c.specialty, procedure: c.procedure_name, summary: c.seo?.summary, mode: c.mode }, documented.label);
   const main = full.authors.find((a) => a.role === "autor_principal");
   const row: Record<string, any> = {
     title: c.seo?.seo_title || c.title, slug, excerpt: c.seo?.summary || meta, meta_description: meta, content_html: html, category_id: CC_CATEGORY_ID,

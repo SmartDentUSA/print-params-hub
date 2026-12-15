@@ -56,7 +56,7 @@ export interface CcListItem {
   id: string; case_code: string; title: string; slug: string | null; specialty: string | null; procedure_name: string | null;
   clinical_status: string; editorial_status: string; dates: Record<string, string | null>; cover_url: string | null;
   authors: { lead_id: string; role: string; name: string; photo_url: string | null }[]; image_count: number; followup_count: number;
-  last_evaluation: string | null; documented_followup: string; products: string[]; drive_url: string | null; updated_at: string; origin: string;
+  last_evaluation: string | null; documented_followup: string; products: string[]; drive_url: string | null; updated_at: string; origin: string; mode?: string;
 }
 
 async function imageSize(file: File): Promise<{ width?: number; height?: number }> {

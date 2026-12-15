@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { BdAuthenticationError } from "@/lib/beyondDigitalRequest";
-import { CC_CLINICAL_STATUS, CC_EDITORIAL_STATUS, CC_SPECIALTIES, ccFormatDate, type CcStepKey } from "@/lib/clinicalCases";
+import { CC_CLINICAL_STATUS, CC_EDITORIAL_STATUS, CC_SPECIALTIES, ccFormatDate, type CcMode, type CcStepKey } from "@/lib/clinicalCases";
 import { CcPortalContext, ccCall, type CcListItem } from "./api";
 import { ClinicalCaseModal, type ClinicalCaseModalProps } from "./ClinicalCaseModal";
 
@@ -24,7 +24,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState(""); const [specialty, setSpecialty] = useState(""); const [status, setStatus] = useState(""); const [year, setYear] = useState("");
-  const [modal, setModal] = useState<{ caseId?: string; startStep?: CcStepKey; openFollowup?: boolean } | null>(null);
+  const [modal, setModal] = useState<{ caseId?: string; startStep?: CcStepKey; openFollowup?: boolean; initialMode?: CcMode } | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -60,7 +60,10 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
           <h3 className="text-base font-semibold">Casos clínicos</h3>
           <p className="text-xs text-muted-foreground">Total: {cases.length} · Publicados: {count((c) => c.editorial_status === "publicado")} · Em revisão: {count((c) => REVIEW.includes(c.editorial_status))} · Rascunhos: {count((c) => c.editorial_status === "rascunho")}</p>
         </div>
-        <Button type="button" onClick={() => setModal({})}><Plus className="mr-1.5 h-4 w-4" /> Novo caso clínico</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setModal({ initialMode: "step" })}><Plus className="mr-1.5 h-4 w-4" /> Novo step by step</Button>
+          <Button type="button" onClick={() => setModal({})}><Plus className="mr-1.5 h-4 w-4" /> Novo caso clínico</Button>
+        </div>
       </div>
       {leadId && !portalToken && (
         <div className="flex flex-wrap gap-2">
@@ -94,15 +97,16 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
                   <div className="flex flex-wrap items-center gap-1.5">
                     <h4 className="truncate text-sm font-semibold" title={c.title}>{c.title || "Caso sem título"}</h4>
                     <Badge variant={c.editorial_status === "publicado" ? "default" : "secondary"} className="text-[10px]">{CC_EDITORIAL_STATUS[c.editorial_status as keyof typeof CC_EDITORIAL_STATUS] ?? c.editorial_status}</Badge>
+                    {c.mode === "step" && <Badge variant="outline" className="text-[10px]">Step by step</Badge>}
                   </div>
-                  <p className="truncate text-xs text-muted-foreground">{[c.specialty, c.procedure_name, CC_CLINICAL_STATUS[c.clinical_status as keyof typeof CC_CLINICAL_STATUS]].filter(Boolean).join(" · ") || c.case_code}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[c.specialty, c.procedure_name, c.mode === "step" ? "" : CC_CLINICAL_STATUS[c.clinical_status as keyof typeof CC_CLINICAL_STATUS]].filter(Boolean).join(" · ") || c.case_code}</p>
                   {!leadId && <p className="truncate text-xs text-muted-foreground">{c.authors.map((a) => a.name).filter(Boolean).join(", ") || "Autor não definido"}</p>}
                   {c.products.length > 0 && <p className="truncate text-xs text-muted-foreground">Produtos: {c.products.join(", ")}</p>}
                   <p className="text-xs">Executado em: <strong>{ccFormatDate(c.dates?.execucao) || "não informado"}</strong> · {c.image_count} {c.image_count === 1 ? "imagem" : "imagens"}</p>
-                  <p className="text-xs">Acompanhamento documentado: <strong>{c.documented_followup || "sem avaliações"}</strong>{c.last_evaluation ? ` · última avaliação ${ccFormatDate(c.last_evaluation)}` : ""}</p>
+                  {c.mode !== "step" && <p className="text-xs">Acompanhamento documentado: <strong>{c.documented_followup || "sem avaliações"}</strong>{c.last_evaluation ? ` · última avaliação ${ccFormatDate(c.last_evaluation)}` : ""}</p>}
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setModal({ caseId: c.id })}>Editar</Button>
-                    <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setModal({ caseId: c.id, startStep: "acompanhamento", openFollowup: true })}>+ Acompanhamento</Button>
+                    {c.mode !== "step" && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setModal({ caseId: c.id, startStep: "acompanhamento", openFollowup: true })}>+ Acompanhamento</Button>}
                     {c.editorial_status === "publicado" && c.slug && <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={`/base-conhecimento/d/${c.slug}`} target="_blank" rel="noreferrer">Visualizar <ExternalLink className="h-3 w-3" /></a>}
                     {c.drive_url && <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={c.drive_url} target="_blank" rel="noreferrer">Drive <ExternalLink className="h-3 w-3" /></a>}
                   </div>
@@ -114,7 +118,7 @@ export function ClinicalCasesPanel({ leadId, origin = "conteudos", compact, port
 
       {modal && (
         <ClinicalCaseModal open onOpenChange={(o) => { if (!o) { setModal(null); void load(); } }} caseId={modal.caseId} authorLeadId={modal.caseId ? null : leadId}
-          origin={origin} startStep={modal.startStep} openFollowup={modal.openFollowup} onChanged={() => void load()} />
+          origin={origin} startStep={modal.startStep} openFollowup={modal.openFollowup} initialMode={modal.initialMode} onChanged={() => void load()} />
       )}
     </section>
     </CcPortalContext.Provider>

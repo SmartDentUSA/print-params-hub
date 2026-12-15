@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ccCanTransition, ccConsolidateProducts, ccDatePrecision, ccDocumentedFollowup, ccElapsed, ccFollowupFolder, ccFormatDate,
-  ccMetaDescription, ccNextStatuses, ccOptimizedFilename, ccProfessionalFolder, ccPublishBlockers, ccQuickMissing, ccSlug,
+  ccMetaDescription, ccNextStatuses, ccOptimizedFilename, ccProfessionalFolder, ccPublishBlockers, ccQuickMissing, ccSlug, ccVisibleSteps,
 } from "./clinicalCases";
 
 test("datas aceitam dia, mês/ano ou só ano e nunca são completadas", () => {
@@ -84,4 +84,14 @@ test("meta description é factual e curta", () => {
   assert.ok(d.length <= 160);
   assert.ok(d.includes("Acompanhamento de 3 anos"));
   assert.ok(!ccMetaDescription({ title: "X", specialty: "Dentística" }).includes("Acompanhamento"));
+});
+
+test("step by step tem só autor, identificação e etapas, e publica sem dados de paciente", () => {
+  assert.deepEqual(ccVisibleSteps("step").map((s) => `${s.n} ${s.label}`), ["01 Autor", "02 Identificação", "03 Step by step"]);
+  assert.equal(ccVisibleSteps("completo").length, 9);
+  assert.equal(ccVisibleSteps("rapido").some((s) => s.key === "acompanhamento"), false);
+  const step = { mode: "step", title: "Caracterização", authors: [{ role: "autor_principal" }], steps: [{ title: "Acabamento e caracterização", description: "Aplicar o glaze." }], authorizations: { veracidade: true, publicacao: true } };
+  assert.deepEqual(ccPublishBlockers(step), []);
+  assert.ok(ccPublishBlockers({ ...step, steps: [{ title: "Limpeza", description: "" }] }).some((m) => m.includes("ao menos uma etapa")));
+  assert.ok(ccPublishBlockers({ ...step, authorizations: { veracidade: true } }).some((m) => m.includes("publicação")));
 });

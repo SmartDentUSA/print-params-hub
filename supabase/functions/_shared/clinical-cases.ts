@@ -105,6 +105,18 @@ export const CC_STEPS = [
 ] as const;
 export type CcStepKey = typeof CC_STEPS[number]["key"];
 
+/** Modalidades do mesmo cadastro. "step" documenta só o processo de uso dos produtos (ex.: caracterização), sem paciente. */
+export const CC_MODES = { rapido: "Caso rápido", completo: "Caso completo", step: "Step by step" } as const;
+export type CcMode = keyof typeof CC_MODES;
+const STEP_MODE_KEYS: CcStepKey[] = ["autor", "identificacao", "etapas"];
+/** Etapas da janela em cada modalidade; no step by step são três, renumeradas de 01 a 03. */
+export function ccVisibleSteps(mode: string | null | undefined): { key: CcStepKey; n: string; label: string }[] {
+  if (mode === "step") return CC_STEPS.filter((s) => STEP_MODE_KEYS.includes(s.key)).map((s, i) => ({ ...s, n: String(i + 1).padStart(2, "0") }));
+  return CC_STEPS.filter((s) => mode !== "rapido" || s.key !== "acompanhamento").map((s) => ({ ...s }));
+}
+/** No step by step não há paciente: bastam a veracidade e a autorização de publicação. */
+export const CC_STEP_REQUIRED_AUTHORIZATIONS: CcAuthorizationKey[] = ["veracidade", "publicacao"];
+
 /* ───────────── Datas com precisão declarada (dia, mês/ano ou só ano) ───────────── */
 
 export type CcPrecision = "dia" | "mes" | "ano";
@@ -228,11 +240,19 @@ export interface CcCaseLite {
   title?: string | null; specialty?: string | null; clinical_status?: string | null; dates?: CcDates | null;
   initial?: Record<string, any> | null; result?: Record<string, any> | null; authorizations?: Record<string, any> | null;
   authors?: { role: string }[]; media?: CcMediaLite[]; mode?: string | null;
+  steps?: { title?: string | null; description?: string | null }[];
 }
 
 /** O que impede a publicação. Lista vazia = pode publicar. */
 export function ccPublishBlockers(c: CcCaseLite): string[] {
   const out: string[] = [];
+  if (c.mode === "step") {
+    if (!String(c.title ?? "").trim()) out.push("Informe o título do step by step.");
+    if (!(c.authors ?? []).some((a) => a.role === "autor_principal")) out.push("Defina o autor principal.");
+    if (!(c.steps ?? []).some((s) => String(s.title ?? "").trim() && String(s.description ?? "").trim())) out.push("Adicione ao menos uma etapa com título e descrição.");
+    for (const key of CC_STEP_REQUIRED_AUTHORIZATIONS) if (c.authorizations?.[key] !== true) out.push(`Falta registrar: ${CC_AUTHORIZATIONS[key]}.`);
+    return out;
+  }
   if (!String(c.title ?? "").trim()) out.push("Informe o título do caso.");
   if (!String(c.specialty ?? "").trim()) out.push("Informe a especialidade principal.");
   if (!(c.authors ?? []).some((a) => a.role === "autor_principal")) out.push("Defina o autor principal.");
@@ -278,12 +298,12 @@ export function ccConsolidateProducts(steps: { products?: CcProductRef[] | null 
 }
 
 /** Meta description factual a partir do que foi preenchido; nunca acrescenta resultado ou produto. */
-export function ccMetaDescription(c: { title?: string | null; specialty?: string | null; procedure?: string | null; summary?: string | null }, followupLabel = ""): string {
-  const base = String(c.summary ?? "").trim() || [
+export function ccMetaDescription(c: { title?: string | null; specialty?: string | null; procedure?: string | null; summary?: string | null; mode?: string | null }, followupLabel = ""): string {
+  const base = String(c.summary ?? "").trim() || (c.mode === "step" ? [`Step by step: ${c.title || ""}.`, "Etapas, produtos e tecnologias documentados."] : [
     c.procedure ? `Caso clínico de ${c.specialty || "odontologia"}: ${c.procedure}.` : `Caso clínico de ${c.specialty || "odontologia"}: ${c.title || ""}.`,
     "Situação inicial, planejamento, etapas e resultado documentados.",
     followupLabel ? `Acompanhamento de ${followupLabel.replace(/^cerca de /, "")}.` : "",
-  ].filter(Boolean).join(" ");
+  ]).filter(Boolean).join(" ");
   const clean = base.replace(/\s+/g, " ").trim();
   return clean.length <= 160 ? clean : `${clean.slice(0, 157).replace(/\s+\S*$/, "")}...`;
 }

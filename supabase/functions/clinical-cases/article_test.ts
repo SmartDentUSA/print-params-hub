@@ -33,3 +33,11 @@ Deno.test("sem fotografia do depois não há comparação", () => {
   assert(!html.includes("Antes e depois"));
   assert(html.includes("Documentação inicial"));
 });
+
+Deno.test("step by step publica só o processo, sem status clínico nem aviso de resultado", () => {
+  const html = buildArticleHtml({ ...base, c: { title: "Caracterização", mode: "step", clinical_status: "concluido", dates: {}, initial: {}, planning: {}, result: {}, conclusion: {} }, followups: [], media: [] });
+  assert(html.includes("Etapa 01 — Manufatura"));
+  assert(!html.includes("Concluído"));
+  assert(!html.includes("Resultados individuais"));
+  assert(html.includes("Step by step documentado"));
+});

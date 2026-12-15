@@ -11,8 +11,8 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import {
   CC_AUTHORIZATIONS, CC_AUTHOR_ROLES, CC_CLINICAL_STATUS, CC_EDITORIAL_STATUS, CC_FOLLOWUP_CONDITIONS, CC_REQUIRED_AUTHORIZATIONS, CC_RESULT_ASPECTS,
-  CC_RESULT_STATUS, CC_SPECIALTIES, CC_STEPS, CC_WORKFLOW_SUGGESTIONS, ccElapsed, ccFormatDate, ccQuickMissing, ccReferenceDate,
-  type CcProductRef, type CcStepKey,
+  CC_MODES, CC_RESULT_STATUS, CC_SPECIALTIES, CC_STEP_REQUIRED_AUTHORIZATIONS, CC_WORKFLOW_SUGGESTIONS, ccElapsed, ccFormatDate, ccQuickMissing, ccReferenceDate, ccVisibleSteps,
+  type CcMode, type CcProductRef, type CcStepKey,
 } from "@/lib/clinicalCases";
 import { ccCall, useCcPortalToken, type CcAuthor, type CcBundle, type CcFollowup, type CcMedia, type CcProfessional, type CcStep } from "./api";
 import { PartialDateInput } from "./PartialDateInput";
@@ -28,6 +28,8 @@ export interface ClinicalCaseModalProps {
   authorLeadId?: string | null;
   origin?: "conteudos" | "ficha_profissional" | "ficha_kol" | "beyond_digital";
   startStep?: CcStepKey; openFollowup?: boolean;
+  /** Modalidade de um cadastro novo; o existente mantém a que foi salva. */
+  initialMode?: CcMode;
   onChanged?: () => void;
 }
 
@@ -36,7 +38,6 @@ const EMPTY: Form = {
   mode: "completo", title: "", specialty: "", complementary_specialties: [], clinical_application: "", procedure_name: "", region: "", teeth: "", arch: "",
   patient_age_range: "", sessions: null, clinical_status: "concluido", dates: {}, initial: {}, planning: {}, result: {}, conclusion: {}, authorizations: {}, seo: {}, faqs: [],
 };
-const QUICK_HIDDEN: CcStepKey[] = ["acompanhamento"];
 
 function fromCase(c: Record<string, any>): Form {
   const f: Form = { ...EMPTY };
@@ -45,7 +46,7 @@ function fromCase(c: Record<string, any>): Form {
   return f;
 }
 
-export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, origin = "conteudos", startStep, openFollowup, onChanged }: ClinicalCaseModalProps) {
+export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, origin = "conteudos", startStep, openFollowup, initialMode, onChanged }: ClinicalCaseModalProps) {
   const { toast } = useToast();
   const portalToken = useCcPortalToken();
   const [loading, setLoading] = useState(true);
@@ -55,7 +56,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
   const [authors, setAuthors] = useState<CcAuthor[]>([]);
   const [steps, setSteps] = useState<CcStep[]>([]);
   const [media, setMedia] = useState<CcMedia[]>([]);
-  const [step, setStep] = useState<CcStepKey>(startStep ?? "autor");
+  const [stepKey, setStep] = useState<CcStepKey>(startStep ?? "autor");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [followupFor, setFollowupFor] = useState<CcFollowup | "new" | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -70,7 +71,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
     if (!open) return;
     let alive = true;
     idRef.current = caseId ?? null; dirty.current = false;
-    setLoading(true); setLoadError(null); setBundle(null); setForm(EMPTY); setAuthors([]); setSteps([]); setMedia([]); setSaveState("idle");
+    setLoading(true); setLoadError(null); setBundle(null); setForm(initialMode && !caseId ? { ...EMPTY, mode: initialMode } : EMPTY); setAuthors([]); setSteps([]); setMedia([]); setSaveState("idle");
     setStep(startStep ?? (authorLeadId && !caseId ? "identificacao" : "autor"));
     (async () => {
       try {
@@ -88,7 +89,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [open, caseId, authorLeadId, startStep, openFollowup, portalToken]);
+  }, [open, caseId, authorLeadId, startStep, openFollowup, initialMode, portalToken]);
 
   /* Salvamento: uma gravação por vez, sempre com o estado mais recente */
   const save = useCallback((): Promise<string> => {
@@ -124,8 +125,12 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
   const touchAuthors = (next: CcAuthor[]) => { dirty.current = true; setAuthors(next); };
   const touchSteps = (next: CcStep[]) => { dirty.current = true; setSteps(next); };
 
-  const quick = form.mode === "rapido";
-  const visibleSteps = CC_STEPS.filter((s) => !quick || !QUICK_HIDDEN.includes(s.key));
+  const stepOnly = form.mode === "step";
+  // No step by step só o processo é documentado: as etapas ficam com os campos essenciais, como no caso rápido.
+  const quick = form.mode === "rapido" || stepOnly;
+  const visibleSteps = ccVisibleSteps(form.mode);
+  // Ao trocar de modalidade, a etapa aberta pode deixar de existir: volta para a primeira.
+  const step: CcStepKey = visibleSteps.some((s) => s.key === stepKey) ? stepKey : visibleSteps[0].key;
   const index = Math.max(0, visibleSteps.findIndex((s) => s.key === step));
   const editorial = (bundle?.case.editorial_status ?? "rascunho") as keyof typeof CC_EDITORIAL_STATUS;
   const quickMissing = useMemo(() => ccQuickMissing({ ...form, authors, media }), [form, authors, media]);
@@ -169,6 +174,26 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
       <Label htmlFor={`cc-${key}`} className="text-xs">{label}</Label>
       <Input id={`cc-${key}`} placeholder={placeholder} value={form[key] ?? ""} onChange={(e) => set({ [key]: e.target.value })} />
     </div>
+  );
+
+  const statusBar = () => (
+    <>
+      {!!bundle?.blockers.length && (
+        <div className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-destructive" /> Falta para publicar</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm">{bundle.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm">Situação editorial: <strong>{CC_EDITORIAL_STATUS[editorial]}</strong></span>
+        {(bundle?.next_statuses ?? ["submetido"]).map((s) => (
+          <Button key={s} type="button" size="sm" disabled={statusBusy} variant={s === "publicado" || s === "submetido" || s === "aprovado" ? "default" : "outline"} onClick={() => void changeStatus(s)}>
+            {{ submetido: "Enviar para revisão", em_revisao: "Iniciar revisão", aguardando_ajustes: "Pedir ajustes", aguardando_autor: "Pedir aprovação do autor", aprovado: "Aprovar", publicado: "Publicar", despublicado: "Despublicar", arquivado: "Arquivar", rascunho: "Voltar para rascunho" }[s] ?? s}
+          </Button>
+        ))}
+        {bundle?.public_url && <a href={bundle.public_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline-offset-2 hover:underline">Abrir publicação <ExternalLink className="h-3.5 w-3.5" /></a>}
+      </div>
+    </>
   );
 
   /* ───── Etapas ───── */
@@ -216,21 +241,21 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
 
     identificacao: () => (
       <div className="space-y-5">
-        {line("title", "Título do caso clínico")}
+        {line("title", stepOnly ? "Título do step by step" : "Título do caso clínico", stepOnly ? "Ex.: Caracterização de coroas impressas" : undefined)}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="cc-specialty" className="text-xs">Especialidade principal</Label>
+            <Label htmlFor="cc-specialty" className="text-xs">{stepOnly ? "Especialidade (opcional)" : "Especialidade principal"}</Label>
             <select id="cc-specialty" className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={form.specialty ?? ""} onChange={(e) => set({ specialty: e.target.value })}>
               <option value="">Selecionar especialidade</option>
               {CC_SPECIALTIES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
-          <div className="space-y-1.5">
+          {!stepOnly && <div className="space-y-1.5">
             <Label htmlFor="cc-status" className="text-xs">Status clínico</Label>
             <select id="cc-status" className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={form.clinical_status} onChange={(e) => set({ clinical_status: e.target.value })}>
               {Object.entries(CC_CLINICAL_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-          </div>
+          </div>}
         </div>
         {!quick && (
           <>
@@ -252,10 +277,10 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
           </>
         )}
         <div className="space-y-3">
-          <h4 className="text-sm font-semibold">Datas clínicas</h4>
-          <p className="text-xs text-muted-foreground">Em casos antigos, informe só o mês e o ano ou apenas o ano. Nenhuma data é preenchida automaticamente.</p>
+          <h4 className="text-sm font-semibold">{stepOnly ? "Data" : "Datas clínicas"}</h4>
+          <p className="text-xs text-muted-foreground">{stepOnly ? "Opcional. " : ""}Em casos antigos, informe só o mês e o ano ou apenas o ano. Nenhuma data é preenchida automaticamente.</p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <PartialDateInput label="Execução do caso" required value={form.dates.execucao} onChange={(v) => setIn("dates", { execucao: v })} />
+            <PartialDateInput label={stepOnly ? "Execução do processo" : "Execução do caso"} required={!stepOnly} value={form.dates.execucao} onChange={(v) => setIn("dates", { execucao: v })} />
             {!quick && <>
               <PartialDateInput label="Avaliação inicial" value={form.dates.avaliacao} onChange={(v) => setIn("dates", { avaliacao: v })} />
               <PartialDateInput label="Início do tratamento" value={form.dates.inicio} onChange={(v) => setIn("dates", { inicio: v })} />
@@ -302,7 +327,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
 
     etapas: () => (
       <div className="space-y-4">
-        <p className="text-xs text-muted-foreground">Descreva o que foi feito, na ordem em que aconteceu. Use quantas etapas quiser; nenhuma etapa digital é obrigatória.</p>
+        <p className="text-xs text-muted-foreground">{stepOnly ? "Documente o processo de utilização dos produtos, etapa por etapa, na ordem em que é feito. Use quantas etapas quiser." : "Descreva o que foi feito, na ordem em que aconteceu. Use quantas etapas quiser; nenhuma etapa digital é obrigatória."}</p>
         {steps.map((s, i) => {
           const upd = (p: Partial<CcStep>) => touchSteps(steps.map((x) => (x.id === s.id ? { ...x, ...p } : x)));
           const move = (d: number) => { const n = [...steps]; [n[i + d], n[i]] = [n[i], n[i + d]]; touchSteps(n); };
@@ -318,10 +343,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
                 </span>
               </header>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-                <div className="space-y-1.5">
-                  <Label htmlFor={`st-title-${s.id}`} className="text-xs">Título da etapa</Label>
-                  <Input id={`st-title-${s.id}`} list="cc-workflow" value={s.title} onChange={(e) => upd({ title: e.target.value })} placeholder="Ex.: Digitalização e aquisição de dados" />
-                </div>
+                <StepTitleField id={`st-title-${s.id}`} value={s.title} onChange={(title) => upd({ title })} />
                 <PartialDateInput label="Data de execução" value={s.executed_on} onChange={(v) => upd({ executed_on: v })} />
               </div>
               <div className="space-y-1.5"><Label htmlFor={`st-desc-${s.id}`} className="text-xs">Descrição do procedimento</Label><Textarea id={`st-desc-${s.id}`} rows={3} value={s.description ?? ""} onChange={(e) => upd({ description: e.target.value })} /></div>
@@ -337,8 +359,22 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
             </article>
           );
         })}
-        <datalist id="cc-workflow">{CC_WORKFLOW_SUGGESTIONS.map((w) => <option key={w} value={w} />)}</datalist>
         <Button type="button" variant="outline" onClick={() => touchSteps([...steps, { id: crypto.randomUUID(), title: CC_WORKFLOW_SUGGESTIONS[steps.length] ?? "", products: [] }])}><Plus className="mr-1.5 h-4 w-4" /> Adicionar nova etapa</Button>
+        {stepOnly && (
+          <div className="space-y-4 border-t pt-4">
+            <div className="space-y-2 rounded-lg border p-4">
+              <h4 className="text-sm font-semibold">Autorizações</h4>
+              <p className="text-xs text-muted-foreground">Necessárias para publicar. Nenhuma vem marcada: quem registra é o responsável pelo conteúdo.</p>
+              {CC_STEP_REQUIRED_AUTHORIZATIONS.map((k) => (
+                <label key={k} className="flex items-start gap-2 text-sm">
+                  <Checkbox className="mt-0.5" checked={form.authorizations[k] === true} onCheckedChange={(on) => setIn("authorizations", { [k]: on === true })} />
+                  <span>{CC_AUTHORIZATIONS[k]}<span className="text-destructive"> *</span></span>
+                </label>
+              ))}
+            </div>
+            {statusBar()}
+          </div>
+        )}
       </div>
     ),
 
@@ -496,21 +532,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
               {["Conteúdos → D • Casos Clínicos", "Base de Conhecimento → Artigos → Casos clínicos", "Ficha do autor e dos coautores", "Pasta do caso no Google Drive", "Produtos relacionados"].map((d) => <li key={d} className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-primary" /> {d}</li>)}
             </ul>
           </div>
-          {!!bundle?.blockers.length && (
-            <div className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-destructive" /> Falta para publicar</p>
-              <ul className="list-disc space-y-0.5 pl-5 text-sm">{bundle.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm">Situação editorial: <strong>{CC_EDITORIAL_STATUS[editorial]}</strong></span>
-            {(bundle?.next_statuses ?? ["submetido"]).map((s) => (
-              <Button key={s} type="button" size="sm" disabled={statusBusy} variant={s === "publicado" || s === "submetido" || s === "aprovado" ? "default" : "outline"} onClick={() => void changeStatus(s)}>
-                {{ submetido: "Enviar para revisão", em_revisao: "Iniciar revisão", aguardando_ajustes: "Pedir ajustes", aguardando_autor: "Pedir aprovação do autor", aprovado: "Aprovar", publicado: "Publicar", despublicado: "Despublicar", arquivado: "Arquivar", rascunho: "Voltar para rascunho" }[s] ?? s}
-              </Button>
-            ))}
-            {bundle?.public_url && <a href={bundle.public_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline-offset-2 hover:underline">Abrir publicação <ExternalLink className="h-3.5 w-3.5" /></a>}
-          </div>
+          {statusBar()}
         </div>
       );
     },
@@ -524,14 +546,14 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Smart Dent · Casos clínicos</p>
-                <DialogTitle className="text-lg">{form.title.trim() || (caseId ? "Caso clínico" : "Novo caso clínico")}</DialogTitle>
+                <DialogTitle className="text-lg">{form.title.trim() || (stepOnly ? (caseId ? "Step by step" : "Novo step by step") : caseId ? "Caso clínico" : "Novo caso clínico")}</DialogTitle>
                 <DialogDescription className="sr-only">Documentação do caso clínico em etapas, com salvamento automático.</DialogDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {bundle?.case.case_code && <Badge variant="outline">{bundle.case.case_code}</Badge>}
                 <Badge variant="secondary">{CC_EDITORIAL_STATUS[editorial]}</Badge>
                 <div className="flex rounded-md border p-0.5" role="group" aria-label="Modalidade de preenchimento">
-                  {(["rapido", "completo"] as const).map((m) => <button key={m} type="button" aria-pressed={form.mode === m} onClick={() => set({ mode: m })} className={`rounded px-2.5 py-1 text-xs ${form.mode === m ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{m === "rapido" ? "Caso rápido" : "Caso completo"}</button>)}
+                  {(Object.keys(CC_MODES) as CcMode[]).map((m) => <button key={m} type="button" aria-pressed={form.mode === m} onClick={() => set({ mode: m })} className={`rounded px-2.5 py-1 text-xs ${form.mode === m ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{CC_MODES[m]}</button>)}
                 </div>
               </div>
             </div>
@@ -560,8 +582,8 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
               {loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>
                 : loadError ? <p className="text-sm text-destructive">{loadError}</p>
                 : <div className="mx-auto max-w-4xl space-y-4">
-                    <h3 className="text-base font-semibold">{{ autor: "Autor e coautores", identificacao: "Identificação do caso", inicial: "Como o paciente chegou", planejamento: "Planejamento do tratamento", etapas: "Step by step clínico e laboratorial", resultado: "Como o paciente ficou", acompanhamento: "Acompanhamento clínico ao longo do tempo", conclusao: "Conclusão e autorizações", seo: "SEO, perguntas frequentes e publicação" }[step]}</h3>
-                    {quick && quickMissing.length > 0 && step !== "seo" && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Caso rápido — ainda falta: {quickMissing.join(", ")}.</p>}
+                    <h3 className="text-base font-semibold">{{ autor: "Autor e coautores", identificacao: "Identificação do caso", inicial: "Como o paciente chegou", planejamento: "Planejamento do tratamento", etapas: stepOnly ? "Step by step do processo" : "Step by step clínico e laboratorial", resultado: "Como o paciente ficou", acompanhamento: "Acompanhamento clínico ao longo do tempo", conclusao: "Conclusão e autorizações", seo: "SEO, perguntas frequentes e publicação" }[step]}</h3>
+                    {form.mode === "rapido" && quickMissing.length > 0 && step !== "seo" && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Caso rápido — ainda falta: {quickMissing.join(", ")}.</p>}
                     {body[step]()}
                   </div>}
             </main>
@@ -583,6 +605,25 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
           media={media} setMedia={setMedia} onSaved={(b) => { setBundle(b); onChanged?.(); }} />
       )}
     </>
+  );
+}
+
+/** Título da etapa escolhido na lista padrão ou digitado; a lista aparece inteira mesmo com um título já preenchido. */
+function StepTitleField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const listed = CC_WORKFLOW_SUGGESTIONS.includes(value);
+  const [custom, setCustom] = useState(!!value && !listed);
+  const other = custom || (!!value && !listed);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">Título da etapa</Label>
+      <select id={id} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={other ? "__outra" : value}
+        onChange={(e) => { const v = e.target.value; setCustom(v === "__outra"); onChange(v === "__outra" ? "" : v); }}>
+        <option value="">Selecionar a etapa</option>
+        {CC_WORKFLOW_SUGGESTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+        <option value="__outra">Outra etapa (digitar)</option>
+      </select>
+      {other && <Input aria-label="Título da outra etapa" autoFocus={custom && !value} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Digite o título da etapa" />}
+    </div>
   );
 }
 
