@@ -24,7 +24,7 @@ Deno.test("identificação liga ao cadastro existente sem depender do que o visi
 });
 
 Deno.test("participação exige autorização de imagem marcada e dados válidos", () => {
-  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "Ana@X.com", term_version: 1 };
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "Ana@X.com", instagram: "@ana.souza", term_version: 1 };
   assert(!PublicSchema.safeParse(base).success);
   assert(!PublicSchema.safeParse({ ...base, consent: false }).success);
   const ok = PublicSchema.parse({ ...base, consent: true });
@@ -40,11 +40,10 @@ Deno.test("página só abre com publicação homologada e termo aprovado", () =>
   assert(isOpen({ published: true, homologated_at: "2027-01-01" }, { version: 1 }));
 });
 
-Deno.test("Instagram é opcional e aceita usuário com ou sem arroba", () => {
+Deno.test("Instagram é obrigatório e aceita usuário com ou sem arroba", () => {
   const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", term_version: 1, consent: true };
   for (const instagram of [undefined, "", "  "]) {
-    const parsed = PublicSchema.parse({ ...base, instagram });
-    assertEquals(parsed.action === "participate" && parsed.instagram, "");
+    assert(!PublicSchema.safeParse({ ...base, instagram }).success);
   }
   for (const instagram of ["@Ana.Souza", "ana.souza"]) {
     const parsed = PublicSchema.parse({ ...base, instagram });

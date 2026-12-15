@@ -72,6 +72,8 @@ export default function BeyondDigital() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ctx?.term) return;
+    if (!instagram.trim()) { setMessage("Informe seu Instagram para participar."); return; }
+    if (!/^@?[A-Za-z0-9._]{1,30}$/.test(instagram.trim())) { setMessage("Informe seu usuário do Instagram, como @seuusuario."); return; }
     if (!story.trim() && files.length === 0) { setMessage("Conte sua história ou envie ao menos uma foto ou vídeo."); return; }
     if (!consent) { setMessage("Marque a autorização de uso de imagem para participar."); return; }
     setBusy(true); setMessage(null);
@@ -202,8 +204,8 @@ export default function BeyondDigital() {
                       </div>
                     </div>
                     <div>
-                      <label htmlFor="bd-instagram" className="mb-1 block text-sm font-medium">Instagram <span className="text-muted-foreground font-normal">(opcional)</span></label>
-                      <input id="bd-instagram" className={field} value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@seuusuario" maxLength={31} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+                      <label htmlFor="bd-instagram" className="mb-1 block text-sm font-medium">Instagram (obrigatório)</label>
+                      <input id="bd-instagram" className={field} value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@seuusuario" required pattern="@?[A-Za-z0-9._]{1,30}" title="Informe seu usuário do Instagram, como @seuusuario" maxLength={31} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                     </div>
                     <div>
                       <label htmlFor="bd-story" className="mb-1 block text-sm font-medium">Sua história</label>
