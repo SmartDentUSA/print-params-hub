@@ -190,3 +190,13 @@
 - [ ] SDR com postura de convicção (12/12/2026): publicado; falta o usuário conferir a próxima resposta real no número oficial.
 - [x] SDR: usar o rendimento por frasco dos cards de resina (12/12/2026), com apresentação, tipo de peça e quantidade aproximada cadastrados; conferir a próxima resposta real no WhatsApp continua pendente.
 - [x] SDR: ampliar dados públicos do catálogo e recuperar frases literais de depoimentos publicados pertinentes (12/12/2026); aprendizado dos chats conferido: histórico e qualificação individuais, sem aprendizado geral automático. Falta conferir nova resposta no WhatsApp.
+
+## Segurança pós-auditoria (15/12/2026)
+- [x] P0.0 eventos: indicadores antigos e extras fechados a visitantes; visitantes leem só campos públicos dos eventos (sem Drive/anotações); indicadores do card só para equipe interna; foto de palestrante não acionável por visitantes. TV e agenda idênticas no antes/depois.
+- [x] Fora dos eventos (autorizado em 15/12/2026): leitura sem login de leads, vendas, reuniões, relatórios e cópias de segurança fechada; 135 rotinas internas fechadas a visitantes; cofre só para o sistema. 32 páginas públicas iguais no antes/depois. Sonda permanente: supabase/tests/anon-access-probe.sh.
+- [ ] Painel comercial abre sem login (receita e vendedores) — mantido aberto; aguarda decisão do usuário sobre exigir login.
+- [ ] Contas cadastradas sem função interna (~100) ainda leem visões e rotinas internas depois de entrar — não tratado; aguarda autorização.
+- [x] P0.1: indicador "Indicadores" do painel deixou de ser fixo; compatibilidade dos 15 eventos e IDs dos formulários conferidos; roteiro de homologação e checklist permanente em docs/beyond-digital.
+- [ ] P0.1: endereços antigos — hoje nenhum evento tem endereço antigo (0 registros); redirecionamento aguarda decisão por exigir tocar na rota da TV/agenda.
+- [ ] P0.1: provisionamento com duas sessões simultâneas reais e uso do painel por administrador logado — dependem de login de administrador (não disponível ao agente).
+- [ ] P0.1: publicar o campo Nome abreviado.
