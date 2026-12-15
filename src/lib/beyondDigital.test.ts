@@ -27,3 +27,9 @@ test('no máximo 10 arquivos por participação', () => {
 test('link de divulgação para grupos leva a origem marcada', () => {
   assert.equal(bdShareUrl('CIOSP 2027'), 'https://www.smartdent.com.br/beyond-digital?utm_source=grupos&utm_medium=link&utm_campaign=ciosp-2027_beyond-digital');
 });
+
+test('link de participação abre o evento escolhido sem perder a origem dos grupos', () => {
+  const url = new URL(bdShareUrl('CIOSP 2027', 'grupos', '1987fd7b-7a9f-4e57-975f-b3330ae3a133'));
+  assert.equal(url.searchParams.get('evento'), '1987fd7b-7a9f-4e57-975f-b3330ae3a133');
+  assert.equal(url.searchParams.get('utm_source'), 'grupos');
+});

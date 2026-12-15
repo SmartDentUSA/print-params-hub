@@ -112,6 +112,7 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
   const [shortUrl, setShortUrl] = useState<string | null>(null);
   const [filter, setFilter] = useState("todas");
   const [busy, setBusy] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
 
   if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
   if (error || !data) return <p className="text-sm text-muted-foreground">{(error as Error)?.message || "Não foi possível carregar."}</p>;
@@ -128,7 +129,8 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
 
   const latest = data.terms[0];
   const approved = data.terms.find((t) => t.status === "aprovado");
-  const shareUrl = bdShareUrl(data.event.short_name || data.event.name);
+  const shareUrl = bdShareUrl(data.event.short_name || data.event.name, "grupos", eventId);
+  const previewUrl = `/beyond-digital?evento=${encodeURIComponent(eventId)}`;
   const copy = (url: string) => navigator.clipboard.writeText(url).then(() => toast.success("Link copiado"), () => toast.error("Falha ao copiar"));
   const makeShort = async () => { const s = await shortenUrl(shareUrl); setShortUrl(s); if (s === shareUrl) toast.error("Não foi possível encurtar agora; use o link completo."); };
   const list = data.participations.filter((p) => filter === "todas" ? true : filter === "teste" ? p.is_preview : filter === "revogadas" ? !!p.consent_revoked_at : p.status === filter && !p.is_preview);
@@ -202,6 +204,18 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
       )}
 
       <TabsContent value="publicacao" className="space-y-4">
+        <section className="rounded-xl border bg-muted/20 p-5 space-y-3" aria-label="Página de participação BEYOND DIGITAL">
+          <div>
+            <h4 className="text-lg font-semibold">Landing page de participação</h4>
+            <p className="mt-1 text-sm text-muted-foreground">É aqui que o profissional entra no movimento: informa seus dados, conta sua história, envia fotos e vídeos e aceita o termo de imagem.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="gap-1.5" onClick={() => window.open(previewUrl, "_blank", "noopener")}><ExternalLink className="w-3.5 h-3.5" />Abrir página de participação</Button>
+            <Button size="sm" variant="outline" aria-expanded={showPreview} aria-controls="bd-landing-preview" onClick={() => setShowPreview(!showPreview)}>{showPreview ? "Ocultar página nesta aba" : "Visualizar página nesta aba"}</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{data.open ? "A página está aberta para receber participações." : "A equipe logada pode conferir o formulário completo. Para visitantes, o envio só será liberado após aprovação do termo e homologação."}</p>
+          {showPreview && <iframe id="bd-landing-preview" title="Prévia da landing page BEYOND DIGITAL" src={previewUrl} className="h-[760px] w-full rounded-lg border bg-background" />}
+        </section>
         <div className="rounded-md border p-3 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-medium">Página pública</p>
@@ -213,7 +227,7 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
             Publicar exige o termo de imagem aprovado e a pasta do Drive do evento.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open("/beyond-digital", "_blank", "noopener")}><ExternalLink className="w-3.5 h-3.5" />Abrir pré-visualização</Button>
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open(previewUrl, "_blank", "noopener")}><ExternalLink className="w-3.5 h-3.5" />Abrir pré-visualização</Button>
             {data.is_admin && (data.settings.published
               ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run({ action: "admin_publish", published: false }, "Página retirada do ar")}>Retirar do ar</Button>
               : <Button size="sm" disabled={busy || !approved || !data.has_drive} onClick={() => run({ action: "admin_publish", published: true }, "Página homologada e publicada")}>Homologar e publicar</Button>)}

@@ -44,9 +44,10 @@ export function bdCheckSelection(files: { name: string; type: string; size: numb
 }
 
 /** Link de divulgação da página, já marcado com a origem (por exemplo, grupos de WhatsApp). */
-export function bdShareUrl(eventShortName: string | null, source = "grupos"): string {
+export function bdShareUrl(eventShortName: string | null, source = "grupos", eventId?: string): string {
   const ev = (eventShortName || "evento").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const q = new URLSearchParams({ utm_source: source, utm_medium: "link", utm_campaign: `${ev}_beyond-digital` });
+  if (eventId) q.set("evento", eventId);
   return `https://www.smartdent.com.br/beyond-digital?${q.toString()}`;
 }
 
