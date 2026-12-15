@@ -5,7 +5,7 @@ import { CalendarDays, CheckCircle2, ImagePlus, Loader2, MapPin, ShieldCheck, Tr
 import logo from "@/assets/smartdent-logo-light.png.asset.json";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { trackingFromSearch } from "@/lib/eventTracking";
-import { BD_PHOTO_ACCEPT, BD_VIDEO_ACCEPT, bdCall, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdUploadFile, type BdContext } from "@/lib/beyondDigital";
+import { BD_CASE_WORKFLOW_STAGES, BD_PHOTO_ACCEPT, BD_VIDEO_ACCEPT, bdCall, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdUploadFile, type BdContext, type BdMediaPurpose } from "@/lib/beyondDigital";
 
 import { AREA_ATUACAO_OPTIONS, ESPECIALIDADE_OPTIONS } from "@/lib/dentalTaxonomy";
 
@@ -49,6 +49,10 @@ export default function BeyondDigital() {
   const [phoneMessage, setPhoneMessage] = useState("");
   const [story, setStory] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [caseBefore, setCaseBefore] = useState<File | null>(null);
+  const [casePlanning, setCasePlanning] = useState("");
+  const [caseAfter, setCaseAfter] = useState<File | null>(null);
+  const [caseStage, setCaseStage] = useState("");
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,10 +76,24 @@ export default function BeyondDigital() {
       if (problem) { setMessage(problem); return; }
     }
     const next = [...files, ...selected];
-    const problem = bdCheckSelection(next, ctx.limits);
+    const caseFiles = [caseBefore, caseAfter].filter((file): file is File => !!file);
+    const problem = bdCheckSelection([...next, ...caseFiles], ctx.limits);
     if (problem) { setMessage(problem); return; }
     setMessage(null);
     setFiles(next);
+  };
+
+  const selectCasePhoto = (file: File | undefined, side: "before" | "after") => {
+    if (!file || !ctx) return;
+    const kindProblem = bdCheckMediaKind(file, "photo");
+    if (kindProblem) { setMessage(kindProblem); return; }
+    const nextBefore = side === "before" ? file : caseBefore;
+    const nextAfter = side === "after" ? file : caseAfter;
+    const caseFiles = [nextBefore, nextAfter].filter((item): item is File => !!item);
+    const problem = bdCheckSelection([...files, ...caseFiles], ctx.limits);
+    if (problem) { setMessage(problem); return; }
+    setMessage(null);
+    if (side === "before") setCaseBefore(file); else setCaseAfter(file);
   };
 
   const confirmPhone = async () => {
@@ -105,22 +123,29 @@ export default function BeyondDigital() {
     if (!identityToken) { setMessage("Confirme seu WhatsApp antes de participar."); return; }
     if (!instagram.trim()) { setMessage("Informe seu Instagram para participar."); return; }
     if (!/^@?[A-Za-z0-9._]{1,30}$/.test(instagram.trim())) { setMessage("Informe seu usuário do Instagram, como @seuusuario."); return; }
-    if (!story.trim() && files.length === 0) { setMessage("Conte sua história ou envie ao menos uma foto ou vídeo."); return; }
+    const caseFiles = [caseBefore, caseAfter].filter((file): file is File => !!file);
+    if (!story.trim() && !casePlanning.trim() && !caseStage && files.length + caseFiles.length === 0) { setMessage("Conte sua história, preencha o caso clínico ou envie ao menos uma foto ou vídeo."); return; }
     if (!consent) { setMessage("Marque a autorização de uso de imagem para participar."); return; }
     setBusy(true); setMessage(null);
     try {
+      const uploads: { file: File; purpose: BdMediaPurpose }[] = [
+        ...files.map((file) => ({ file, purpose: "community" as const })),
+        ...(caseBefore ? [{ file: caseBefore, purpose: "case_before" as const }] : []),
+        ...(caseAfter ? [{ file: caseAfter, purpose: "case_after" as const }] : []),
+      ];
       const res = await bdCall<{ participation_id: string; token: string }>({
-        action: "participate", event: ctx.event.id, name, phone, email, instagram, area_atuacao: area, especialidade: specialty, identity_token: identityToken, identity_session_id: identitySession, story, files_planned: files.length,
+        action: "participate", event: ctx.event.id, name, phone, email, instagram, area_atuacao: area, especialidade: specialty, identity_token: identityToken, identity_session_id: identitySession, story,
+        case_planning: casePlanning, case_workflow_stage: caseStage, case_files_planned: caseFiles.length, files_planned: uploads.length,
         consent: true, term_version: ctx.term.version, ...trackingFromSearch(window.location.search), tracked_link_code: undefined,
       });
       let failed = 0;
-      const progress: Sending[] = files.map((f) => ({ name: f.name, sent: 0, total: f.size }));
+      const progress: Sending[] = uploads.map(({ file }) => ({ name: file.name, sent: 0, total: file.size }));
       setSending(progress);
-      for (let i = 0; i < files.length; i += 1) {
+      for (let i = 0; i < uploads.length; i += 1) {
         try {
-          await bdUploadFile(files[i], res.participation_id, res.token, (sent, total) => {
+          await bdUploadFile(uploads[i].file, res.participation_id, res.token, (sent, total) => {
             progress[i] = { ...progress[i], sent, total }; setSending([...progress]);
-          });
+          }, uploads[i].purpose);
         } catch (err) {
           failed += 1;
           progress[i] = { ...progress[i], error: err instanceof Error ? err.message : "Falha no envio" }; setSending([...progress]);
@@ -135,6 +160,31 @@ export default function BeyondDigital() {
   };
 
   const field = "w-full rounded-lg border border-[#c9d0e2] bg-white px-3 py-2.5 text-[15px] text-[#363E56] placeholder:text-[#8B9EB4] focus:outline-none focus:ring-2 focus:ring-[#546085]";
+
+  const casePhotoField = (side: "before" | "after") => {
+    const file = side === "before" ? caseBefore : caseAfter;
+    const label = side === "before" ? "Foto 1 — Como o paciente chegou" : "Foto 2 — Como o paciente ficou";
+    const id = `bd-case-${side}`;
+    const progressIndex = files.length + (side === "after" && caseBefore ? 1 : 0);
+    const uploadProgress = sending[progressIndex];
+    return (
+      <div role="group" aria-label={label}>
+        <span className="mb-1 block text-sm font-medium">{label}</span>
+        <input id={id} type="file" disabled={busy} accept={BD_PHOTO_ACCEPT} aria-label={label} className="sr-only"
+          onChange={(e) => { selectCasePhoto(e.target.files?.[0], side); e.target.value = ""; }} />
+        <label htmlFor={id} className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background px-4 py-5 text-sm font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+          <ImagePlus className="h-4 w-4" aria-hidden />{file ? "Trocar foto" : "Escolher foto"}
+        </label>
+        <p className="mt-1.5 text-xs" style={{ color: SLATE }}>JPG, PNG ou HEIC de até {ctx?.limits.photo_max_mb} MB.</p>
+        {file && <div className="mt-2 flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 truncate">{file.name}</span>
+          {uploadProgress?.error ? <span className="text-xs" style={{ color: ORANGE }}>{uploadProgress.error}</span>
+            : uploadProgress ? <span className="text-xs tabular-nums" style={{ color: SLATE }}>{Math.round((uploadProgress.sent / Math.max(uploadProgress.total, 1)) * 100)}%</span>
+            : <button type="button" disabled={busy} aria-label={`Remover ${label}`} onClick={() => side === "before" ? setCaseBefore(null) : setCaseAfter(null)}><Trash2 className="h-4 w-4" style={{ color: SLATE }} /></button>}
+        </div>}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen font-brand-body" style={{ background: ICE, color: NAVY }}>
@@ -294,8 +344,31 @@ export default function BeyondDigital() {
                           </div>
                         ))}
                       </div>
-                      <p className="mt-3 text-xs" style={{ color: SLATE }}>Até {ctx.limits.max_files} arquivos no total, somando fotos e vídeos.</p>
+                      <p className="mt-3 text-xs" style={{ color: SLATE }}>Até {ctx.limits.max_files} arquivos no total, somando fotos, vídeos e as fotos do caso clínico.</p>
                     </div>
+                    <section className="space-y-5 rounded-xl border border-[#c9d0e2] p-4 md:p-5" aria-labelledby="bd-case-title">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 id="bd-case-title" className="font-brand-heading text-lg font-semibold">Caso clínico</h3>
+                          <span className="rounded-full px-2.5 py-1 text-xs font-medium" style={{ background: ICE, color: SLATE }}>Opcional</span>
+                        </div>
+                        <p className="mt-1 text-sm" style={{ color: SLATE }}>Mostre a transformação do paciente e conte como foi o planejamento.</p>
+                      </div>
+                      {casePhotoField("before")}
+                      <div>
+                        <label htmlFor="bd-case-planning" className="mb-1 block text-sm font-medium">Descrição do planejamento do tratamento</label>
+                        <textarea id="bd-case-planning" className={`${field} min-h-[120px]`} value={casePlanning} onChange={(e) => setCasePlanning(e.target.value)} maxLength={4000}
+                          placeholder="Descreva o planejamento e as etapas do tratamento realizado." />
+                      </div>
+                      {casePhotoField("after")}
+                      <div>
+                        <label htmlFor="bd-case-stage" className="mb-1 block text-sm font-medium">Etapa do fluxo digital</label>
+                        <select id="bd-case-stage" className={field} value={caseStage} onChange={(e) => setCaseStage(e.target.value)}>
+                          <option value="">Selecione na lista</option>
+                          {BD_CASE_WORKFLOW_STAGES.map((stage) => <option key={stage.value} value={stage.value}>{stage.number} — {stage.label}</option>)}
+                        </select>
+                      </div>
+                    </section>
                     <div className="rounded-xl border border-[#c9d0e2] p-4">
                       <p className="text-sm font-semibold">Autorização de uso de imagem <span className="font-normal" style={{ color: SLATE }}>(versão {ctx.term!.version})</span></p>
                       <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-line pr-2 text-xs leading-relaxed" style={{ color: SLATE }} tabIndex={0} aria-label="Texto do termo de autorização de imagem">

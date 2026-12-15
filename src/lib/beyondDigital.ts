@@ -19,6 +19,23 @@ export const BD_PHOTO_ACCEPT = ".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png
 export const BD_VIDEO_ACCEPT = ".mp4,.mov,video/mp4,video/quicktime";
 export const BD_ACCEPT = `${BD_PHOTO_ACCEPT},${BD_VIDEO_ACCEPT}`;
 
+export const BD_CASE_WORKFLOW_STAGES = [
+  { value: "digitalizacao", number: "01", label: "Digitalização" },
+  { value: "planejamento_cad", number: "02", label: "Planejamento e CAD" },
+  { value: "preparacao_cam", number: "03", label: "Preparação e CAM" },
+  { value: "manufatura", number: "04", label: "Manufatura" },
+  { value: "limpeza", number: "05", label: "Limpeza" },
+  { value: "pos_cura", number: "06", label: "Pós-cura" },
+  { value: "acabamento_caracterizacao", number: "07", label: "Acabamento e caracterização" },
+] as const;
+
+export type BdMediaPurpose = "community" | "case_before" | "case_after";
+export const BD_MEDIA_PURPOSE_LABELS: Record<BdMediaPurpose, string> = {
+  community: "Foto ou vídeo da participação",
+  case_before: "Foto 1 — Como o paciente chegou",
+  case_after: "Foto 2 — Como o paciente ficou",
+};
+
 /** Tipo do arquivo; alguns celulares não informam o tipo de fotos HEIC, então vale a extensão. */
 export function bdMimeType(file: { name: string; type: string }): string {
   if (ACCEPTED.has(file.type)) return file.type;
@@ -78,9 +95,10 @@ export async function bdCall<T = any>(body: Record<string, unknown>): Promise<T>
 /** Envia um arquivo em blocos, com novas tentativas em falhas temporárias. */
 export async function bdUploadFile(
   file: File, participationId: string, token: string, onProgress: (sent: number, total: number) => void,
+  purpose: BdMediaPurpose = "community",
 ): Promise<void> {
   const prepared = await bdCall<{ upload_id: string; chunk_size: number }>({
-    action: "upload_prepare", participation_id: participationId, token, filename: file.name, mime_type: bdMimeType(file), size_bytes: file.size,
+    action: "upload_prepare", participation_id: participationId, token, filename: file.name, mime_type: bdMimeType(file), size_bytes: file.size, purpose,
   });
   const chunkSize = Math.min(prepared.chunk_size || 4 * 1024 * 1024, 4 * 1024 * 1024);
   let offset = 0;

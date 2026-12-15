@@ -1813,6 +1813,7 @@ export type Database = {
           mime_type: string
           original_filename: string
           participation_id: string
+          purpose: string
           resumable_session_uri: string | null
           selected: boolean
           size_bytes: number
@@ -1835,6 +1836,7 @@ export type Database = {
           mime_type: string
           original_filename: string
           participation_id: string
+          purpose?: string
           resumable_session_uri?: string | null
           selected?: boolean
           size_bytes: number
@@ -1856,6 +1858,7 @@ export type Database = {
           mime_type?: string
           original_filename?: string
           participation_id?: string
+          purpose?: string
           resumable_session_uri?: string | null
           selected?: boolean
           size_bytes?: number
@@ -2055,6 +2058,8 @@ export type Database = {
       }
       beyond_digital_participations: {
         Row: {
+          case_planning: string | null
+          case_workflow_stage: string | null
           consent_at: string
           consent_ip_hash: string | null
           consent_purpose: string
@@ -2088,6 +2093,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          case_planning?: string | null
+          case_workflow_stage?: string | null
           consent_at?: string
           consent_ip_hash?: string | null
           consent_purpose?: string
@@ -2120,6 +2127,8 @@ export type Database = {
           utm_term?: string | null
         }
         Update: {
+          case_planning?: string | null
+          case_workflow_stage?: string | null
           consent_at?: string
           consent_ip_hash?: string | null
           consent_purpose?: string

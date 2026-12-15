@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bdCheckFile, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdShareUrl } from './beyondDigital';
+import { BD_CASE_WORKFLOW_STAGES, bdCheckFile, bdCheckMediaKind, bdCheckSelection, bdMimeType, bdShareUrl } from './beyondDigital';
 
 const L = { max_files: 10, photo_max_mb: 15, video_max_mb: 200 };
 const MB = 1024 * 1024;
@@ -32,6 +32,18 @@ test('no máximo 10 arquivos por participação', () => {
   const f = { name: 'a.png', type: 'image/png', size: MB };
   assert.equal(bdCheckSelection(Array(10).fill(f), L), null);
   assert.match(bdCheckSelection(Array(11).fill(f), L)!, /até 10 arquivos/);
+});
+
+test('caso clínico usa exatamente as sete etapas do fluxo digital', () => {
+  assert.deepEqual(BD_CASE_WORKFLOW_STAGES.map((stage) => `${stage.number} ${stage.label}`), [
+    '01 Digitalização',
+    '02 Planejamento e CAD',
+    '03 Preparação e CAM',
+    '04 Manufatura',
+    '05 Limpeza',
+    '06 Pós-cura',
+    '07 Acabamento e caracterização',
+  ]);
 });
 
 test('link de divulgação para grupos leva a origem marcada', () => {

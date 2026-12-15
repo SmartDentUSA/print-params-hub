@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { AdminSchema, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName } from "./logic.ts";
+import { AdminSchema, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, checkMediaPurpose, isOpen, matchIdentity, mediaFilename, participantFolderName } from "./logic.ts";
 
 const L = { max_files: 10, photo_max_mb: 15, video_max_mb: 200 };
 const MB = 1024 * 1024;
@@ -110,6 +110,27 @@ Deno.test("participação exige confirmação do WhatsApp e preserva campos prof
   assertEquals(result.action === "participate" && result.area_atuacao, "EDUCAÇÃO");
   assertEquals(result.action === "participate" && result.especialidade, "DENTÍSTICA");
 });
+Deno.test("caso clínico é opcional e aceita somente as sete etapas informadas", () => {
+  const base = { action: "participate", name: "Ana Souza", phone: "11999990000", email: "ana@x.com", instagram: "@ana", identity_token: "a".repeat(64), identity_session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133", consent: true, term_version: 1 };
+  const empty = PublicSchema.parse(base);
+  assertEquals(empty.action === "participate" && empty.case_planning, "");
+  assertEquals(empty.action === "participate" && empty.case_workflow_stage, "");
+  const filled = PublicSchema.parse({ ...base, case_planning: "Planejamento digital do tratamento.", case_workflow_stage: "planejamento_cad", case_files_planned: 2, files_planned: 2 });
+  assertEquals(filled.action === "participate" && filled.case_workflow_stage, "planejamento_cad");
+  assert(!PublicSchema.safeParse({ ...base, case_workflow_stage: "etapa_inventada" }).success);
+  assert(!PublicSchema.safeParse({ ...base, case_files_planned: 3 }).success);
+});
+
+Deno.test("fotos de antes e depois são identificadas e não aceitam vídeo", () => {
+  assertEquals(checkMediaPurpose("case_before", "photo"), null);
+  assertEquals(checkMediaPurpose("case_after", "photo"), null);
+  assert(checkMediaPurpose("case_before", "video"));
+  assertEquals(mediaFilename("Ana Souza", "photo", 2, "jpg", "case_before"), "02_CASO_ANTES_ANA_SOUZA.jpg");
+  assertEquals(mediaFilename("Ana Souza", "photo", 3, "jpg", "case_after"), "03_CASO_DEPOIS_ANA_SOUZA.jpg");
+  const prepared = PublicSchema.parse({ action: "upload_prepare", participation_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133", token: "a".repeat(48), filename: "antes.jpg", mime_type: "image/jpeg", size_bytes: 1000, purpose: "case_before" });
+  assertEquals(prepared.action === "upload_prepare" && prepared.purpose, "case_before");
+});
+
 Deno.test("código de WhatsApp exige seis dígitos e sessão válida", () => {
   const base = { action: "verify_code", phone: "11999990000", session_id: "1987fd7b-7a9f-4e57-975f-b3330ae3a133" };
   assert(PublicSchema.safeParse({ ...base, code: "123456" }).success);

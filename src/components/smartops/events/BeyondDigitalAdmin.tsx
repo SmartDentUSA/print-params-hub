@@ -13,11 +13,12 @@ import { Copy, ExternalLink, FolderOpen, Loader2, Star, UserCircle, Users } from
 import { toast } from "sonner";
 import { QrCodeButton } from "@/components/smartops/QrCodeButton";
 import { shortenUrl } from "@/utils/shortLink";
-import { bdCall, bdShareUrl } from "@/lib/beyondDigital";
+import { BD_CASE_WORKFLOW_STAGES, BD_MEDIA_PURPOSE_LABELS, bdCall, bdShareUrl, type BdMediaPurpose } from "@/lib/beyondDigital";
 
-type Media = { id: string; kind: "photo" | "video"; original_filename: string; generated_filename: string; size_bytes: number; drive_file_id: string | null; drive_web_view_link: string | null; status: string; curation: string; selected: boolean };
+type Media = { id: string; kind: "photo" | "video"; purpose: BdMediaPurpose; original_filename: string; generated_filename: string; size_bytes: number; drive_file_id: string | null; drive_web_view_link: string | null; status: string; curation: string; selected: boolean };
 type Participation = {
   id: string; participant_name: string; participant_phone: string | null; participant_email: string | null; identity_match: string; story: string | null;
+  case_planning: string | null; case_workflow_stage: string | null;
   term_version: number; term_status: string; consent_at: string; consent_revoked_at: string | null; consent_revoked_reason: string | null;
   status: string; curation_note: string | null; drive_folder_url: string | null; is_preview: boolean; utm_source: string | null; created_at: string; media: Media[];
 };
@@ -307,6 +308,12 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
               {p.utm_source ? ` · Origem: ${p.utm_source}` : ""}
             </p>
             {p.story && <p className="text-sm whitespace-pre-line rounded bg-muted/50 p-2">{p.story}</p>}
+            {(p.case_planning || p.case_workflow_stage) && (
+              <div className="space-y-2 rounded border bg-muted/20 p-3">
+                <p className="text-xs font-semibold">Caso clínico{p.case_workflow_stage ? ` · ${BD_CASE_WORKFLOW_STAGES.find((stage) => stage.value === p.case_workflow_stage)?.number ?? ""} ${BD_CASE_WORKFLOW_STAGES.find((stage) => stage.value === p.case_workflow_stage)?.label ?? p.case_workflow_stage}` : ""}</p>
+                {p.case_planning && <div><p className="text-xs font-medium">Descrição do planejamento do tratamento</p><p className="mt-1 whitespace-pre-line text-sm">{p.case_planning}</p></div>}
+              </div>
+            )}
             {p.media.length > 0 && (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {p.media.map((m) => (
@@ -314,6 +321,7 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
                     {m.drive_file_id && m.kind === "photo"
                       ? <img src={`https://drive.google.com/thumbnail?id=${m.drive_file_id}&sz=w400`} alt={m.original_filename} loading="lazy" className="h-28 w-full rounded object-cover bg-muted" />
                       : <div className="h-28 w-full rounded bg-muted flex items-center justify-center text-xs text-muted-foreground">{m.status !== "completed" ? "Envio incompleto" : m.kind === "video" ? "Vídeo" : "Foto"}</div>}
+                    <p className="text-[11px] font-medium">{BD_MEDIA_PURPOSE_LABELS[m.purpose]}</p>
                     <p className="truncate text-[11px]" title={m.original_filename}>{m.generated_filename}</p>
                     <div className="flex items-center gap-1">
                       <Select value={m.curation} onValueChange={(v) => run({ action: "admin_media", media_id: m.id, curation: v })} disabled={busy || m.status !== "completed"}>

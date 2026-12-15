@@ -7,6 +7,22 @@ export const PHOTO_MIME: Record<string, string> = {
 export const VIDEO_MIME: Record<string, string> = { "video/mp4": "mp4", "video/quicktime": "mov" };
 
 export type Limits = { max_files: number; photo_max_mb: number; video_max_mb: number };
+export const CASE_WORKFLOW_STAGES = ["digitalizacao", "planejamento_cad", "preparacao_cam", "manufatura", "limpeza", "pos_cura", "acabamento_caracterizacao"] as const;
+export const CASE_WORKFLOW_STAGE_LABELS: Record<string, string> = {
+  digitalizacao: "01 Digitalização",
+  planejamento_cad: "02 Planejamento e CAD",
+  preparacao_cam: "03 Preparação e CAM",
+  manufatura: "04 Manufatura",
+  limpeza: "05 Limpeza",
+  pos_cura: "06 Pós-cura",
+  acabamento_caracterizacao: "07 Acabamento e caracterização",
+};
+export type MediaPurpose = "community" | "case_before" | "case_after";
+
+/** Fotos do caso clínico não podem ser trocadas por vídeo ou misturadas à finalidade geral. */
+export function checkMediaPurpose(purpose: MediaPurpose, kind: "photo" | "video"): string | null {
+  return purpose !== "community" && kind !== "photo" ? "As fotos do caso clínico devem ser imagens JPG, PNG ou HEIC." : null;
+}
 
 /** Confere tipo e tamanho de um arquivo contra os limites aprovados. */
 export function checkFile(mime: string, sizeBytes: number, limits: Limits):
@@ -45,8 +61,9 @@ export function participantFolderName(name: string, participationId: string, iso
 }
 
 /** Nome do arquivo decidido pelo servidor (o navegador nunca escolhe o nome final). */
-export function mediaFilename(name: string, kind: "photo" | "video", seq: number, ext: string): string {
-  return `${String(seq).padStart(2, "0")}_${kind === "photo" ? "FOTO" : "VIDEO"}_${slug(name)}.${ext}`;
+export function mediaFilename(name: string, kind: "photo" | "video", seq: number, ext: string, purpose: MediaPurpose = "community"): string {
+  const prefix = purpose === "case_before" ? "CASO_ANTES" : purpose === "case_after" ? "CASO_DEPOIS" : kind === "photo" ? "FOTO" : "VIDEO";
+  return `${String(seq).padStart(2, "0")}_${prefix}_${slug(name)}.${ext}`;
 }
 
 export const COMMUNITY_FOLDER = "BEYOND DIGITAL - Comunidade";
@@ -115,6 +132,9 @@ export const PublicSchema = z.discriminatedUnion("action", [
     area_atuacao: z.string().trim().max(120).optional().default(""),
     especialidade: z.string().trim().max(120).optional().default(""),
     story: z.string().trim().max(4000).optional().default(""),
+    case_planning: z.string().trim().max(4000).optional().default(""),
+    case_workflow_stage: z.enum(["", ...CASE_WORKFLOW_STAGES]).optional().default(""),
+    case_files_planned: z.number().int().min(0).max(2).optional().default(0),
     files_planned: z.number().int().min(0).max(50).default(0),
     consent: z.literal(true, { errorMap: () => ({ message: "A autorização de imagem é necessária para participar" }) }),
     term_version: z.number().int().positive(),
@@ -124,6 +144,7 @@ export const PublicSchema = z.discriminatedUnion("action", [
     action: z.literal("upload_prepare"),
     participation_id: z.string().uuid(), token: z.string().min(20).max(80),
     filename: z.string().trim().min(1).max(300), mime_type: z.string().trim().max(100), size_bytes: z.number().int().positive(),
+    purpose: z.enum(["community", "case_before", "case_after"]).optional().default("community"),
   }),
 ]);
 

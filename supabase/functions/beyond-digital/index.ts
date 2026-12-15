@@ -9,7 +9,7 @@ import {
   driveCancelResumable, driveEnsureFolder, driveGetWebViewLink, driveStartResumableUpload, driveUploadChunk, driveUploadFile, getDriveAccessToken,
 } from "../_shared/drive.ts";
 import {
-  AdminSchema, COMMUNITY_FOLDER, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, isOpen, matchIdentity, mediaFilename, participantFolderName,
+  AdminSchema, CASE_WORKFLOW_STAGE_LABELS, COMMUNITY_FOLDER, PublicSchema, buildProfessionalDirectory, canSelectMedia, checkFile, checkMediaPurpose, isOpen, matchIdentity, mediaFilename, participantFolderName,
 } from "./logic.ts";
 
 const corsHeaders = {
@@ -129,8 +129,9 @@ async function participate(req: Request, body: any) {
   const term = open ? ctx.approved : (ctx.approved ?? ctx.latest);
   if (!term) return json({ ok: false, error: "O termo de autorização de imagem ainda não está disponível." }, 409);
   if (body.term_version !== term.version) return json({ ok: false, error: "O termo de autorização foi atualizado. Recarregue a página e leia a nova versão." }, 409);
-  if (!body.story && body.files_planned < 1) return json({ ok: false, error: "Conte sua história ou envie ao menos uma foto ou vídeo." }, 400);
+  if (!body.story && !body.case_planning && !body.case_workflow_stage && body.files_planned < 1) return json({ ok: false, error: "Conte sua história, preencha o caso clínico ou envie ao menos uma foto ou vídeo." }, 400);
   if (body.files_planned > ctx.settings.max_files) return json({ ok: false, error: `Envie até ${ctx.settings.max_files} arquivos por participação.` }, 400);
+  if (body.case_files_planned > body.files_planned) return json({ ok: false, error: "Confira os arquivos do caso clínico." }, 400);
   const phone = normalizeBrazilianPhone(body.phone);
   if (!phone) return json({ ok: false, error: "Confira o número de WhatsApp com DDD." }, 400);
 
@@ -167,7 +168,9 @@ async function participate(req: Request, body: any) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
   const { data: p, error: pErr } = await db.from("beyond_digital_participations").insert({
     event_id: ctx.event.id, lead_id: leadId, participant_name: body.name, participant_phone: phone, participant_email: body.email,
-    identity_match: found.match, story: body.story || null, term_id: term.id, term_version: term.version,
+    identity_match: found.match, story: body.story || null,
+    case_planning: body.case_planning || null, case_workflow_stage: body.case_workflow_stage || null,
+    term_id: term.id, term_version: term.version,
     consent_ip_hash: ip ? (await hmac("beyond-digital:ip:" + ip)).slice(0, 32) : null, is_preview: preview,
     utm_source: body.utm_source || null, utm_medium: body.utm_medium || null, utm_campaign: body.utm_campaign || null,
     utm_content: body.utm_content || null, utm_term: body.utm_term || null,
@@ -190,17 +193,21 @@ async function participate(req: Request, body: any) {
     entity_name: "BEYOND DIGITAL - participação", source_channel: "beyond_digital", event_timestamp: p.created_at, dedupe_hash: `beyond_digital:${p.id}`,
     event_data: {
       label: `Participação na comunidade BEYOND DIGITAL${preview ? " (teste)" : ""}`, evento: ctx.event.short_name || ctx.event.name, event_id: ctx.event.id,
-      participation_id: p.id, com_historia: !!body.story, arquivos_previstos: body.files_planned, termo_versao: term.version, autorizacao_imagem: true,
+      participation_id: p.id, com_historia: !!body.story, com_caso_clinico: !!(body.case_planning || body.case_workflow_stage || body.case_files_planned),
+      case_workflow_stage: body.case_workflow_stage || null, arquivos_previstos: body.files_planned, termo_versao: term.version, autorizacao_imagem: true,
       instagram: body.instagram || null, area_atuacao: body.area_atuacao || null, especialidade: body.especialidade || null,
     },
   });
 
-  // História em texto também vai para a pasta do participante (sem bloquear a resposta em caso de falha).
-  if (body.story) {
+  // História e planejamento também vão para a pasta do participante (sem bloquear a resposta em caso de falha).
+  if (body.story || body.case_planning || body.case_workflow_stage) {
     try {
       const folder = await ensureFolder(ctx, p);
+      const caseText = body.case_planning || body.case_workflow_stage
+        ? `\n\nCASO CLÍNICO\nEtapa do fluxo digital: ${CASE_WORKFLOW_STAGE_LABELS[body.case_workflow_stage] || "Não informada"}\n\nDescrição do planejamento do tratamento:\n${body.case_planning || "Não informada"}\n`
+        : "";
       await driveUploadFile({ token: await getDriveAccessToken(), folderId: folder, name: "00_HISTORIA.txt", mimeType: "text/plain",
-        content: `${body.name}\nRecebida em ${p.created_at}\nTermo de imagem: versão ${term.version}\n\n${body.story}\n` });
+        content: `${body.name}\nRecebida em ${p.created_at}\nTermo de imagem: versão ${term.version}\n\n${body.story || "História não informada"}\n${caseText}` });
     } catch (e) { console.warn("[beyond-digital] história no Drive falhou:", e instanceof Error ? e.message : e); }
   }
   return json({ ok: true, participation_id: p.id, token: await uploadToken(p.id), chunk_size: CHUNK_SIZE, limits: limitsOf(ctx.settings) });
@@ -217,14 +224,17 @@ async function uploadPrepare(body: any) {
   if (!ctx) return json({ ok: false, error: "Página não encontrada." }, 404);
   const check = checkFile(body.mime_type, body.size_bytes, limitsOf(ctx.settings));
   if (!check.ok) return json({ ok: false, error: check.error }, 415);
-  const { data: existing } = await db.from("beyond_digital_media").select("id").eq("participation_id", p.id).neq("status", "cancelled");
+  const purposeProblem = checkMediaPurpose(body.purpose, check.kind);
+  if (purposeProblem) return json({ ok: false, error: purposeProblem }, 415);
+  const { data: existing } = await db.from("beyond_digital_media").select("id, purpose").eq("participation_id", p.id).neq("status", "cancelled");
   if ((existing ?? []).length >= ctx.settings.max_files) return json({ ok: false, error: `Limite de ${ctx.settings.max_files} arquivos por participação atingido.` }, 409);
+  if (body.purpose !== "community" && (existing ?? []).some((item) => item.purpose === body.purpose)) return json({ ok: false, error: "Esta foto do caso clínico já foi enviada." }, 409);
 
   const folder = await ensureFolder(ctx, p);
-  const filename = mediaFilename(p.participant_name, check.kind, (existing ?? []).length + 1, check.ext);
+  const filename = mediaFilename(p.participant_name, check.kind, (existing ?? []).length + 1, check.ext, body.purpose);
   const sessionUri = await driveStartResumableUpload(await getDriveAccessToken(), folder, filename, body.mime_type, body.size_bytes);
   const { data: row, error } = await db.from("beyond_digital_media").insert({
-    participation_id: p.id, kind: check.kind, original_filename: body.filename, generated_filename: filename, mime_type: body.mime_type,
+    participation_id: p.id, kind: check.kind, purpose: body.purpose, original_filename: body.filename, generated_filename: filename, mime_type: body.mime_type,
     size_bytes: body.size_bytes, drive_folder_id: folder, resumable_session_uri: sessionUri,
   }).select("id").single();
   if (error || !row) { await driveCancelResumable(sessionUri).catch(() => {}); return json({ ok: false, error: "Não foi possível iniciar o envio." }, 500); }
@@ -265,7 +275,7 @@ async function adminOverview(eventId: string) {
   if (!ctx) return null;
   const { data: parts } = await db.from("beyond_digital_participations").select("*").eq("event_id", eventId).order("created_at", { ascending: false }).limit(500);
   const ids = (parts ?? []).map((p) => p.id);
-  const { data: media } = ids.length ? await db.from("beyond_digital_media").select("id, participation_id, kind, original_filename, generated_filename, mime_type, size_bytes, drive_file_id, drive_web_view_link, status, curation, selected").in("participation_id", ids).order("created_at") : { data: [] as any[] };
+  const { data: media } = ids.length ? await db.from("beyond_digital_media").select("id, participation_id, kind, purpose, original_filename, generated_filename, mime_type, size_bytes, drive_file_id, drive_web_view_link, status, curation, selected").in("participation_id", ids).order("created_at") : { data: [] as any[] };
   const termStatus = new Map(ctx.terms.map((t) => [t.id, t.status]));
   const real = (parts ?? []).filter((p) => !p.is_preview);
   const { data: members } = await db.from("beyond_digital_members").select("lead_id, joined_at").order("joined_at", { ascending: false }).limit(5000);
