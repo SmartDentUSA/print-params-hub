@@ -49,6 +49,38 @@ TV das palestras · agenda pública · cadastro de eventos · três formulários
 | Nomes de formulário usados por indicadores | Avaliado | 9 rotinas ligam por nome | Decisão antes de renomear com leads | Renomear nunca desliga lead do formulário |
 | Roteiro de homologação administrativa | Entregue | docs/beyond-digital/HOMOLOGACAO-ETAPA1.md | Administrador | Roteiro executado e assinado |
 
-## P0.2 a P0.6 — não iniciados (aguardam autorização)
+## P0.2 — Rastreabilidade (15/12/2026)
 
-Rastreabilidade (12 requisitos) · Comunidade (7) · Jornada do participante (5) · Autorização e mídias (6) · Landing inicial (4).
+| Requisito | Situação | Evidência |
+|---|---|---|
+| Identificador único de cada link e de cada QR Code | Desenvolvido; testes de código | `event_tracked_links`, código próprio de 8 caracteres |
+| Links por evento, formulário, campanha e canal (17 canais) | Desenvolvido; testes de código | Painel "Links e QR Codes" no evento |
+| Os cinco UTMs, inclusive UTM Content | Desenvolvido; testes de código | Formulário, conversa e cadastro repassam; gravado na interação |
+| Formulário por identificador permanente | Desenvolvido | Indicadores do card usam o identificador; nome só como reserva |
+| Versões dos formulários e versão respondida | Desenvolvido | Versão 1 registrada para todos os formulários |
+| Histórico de interações | Desenvolvido | `event_touchpoints`, com respostas antigas copiadas |
+| Receita originada × influenciada sem dupla contagem | Desenvolvido | Regra do usuário: o contato origina o próximo negócio do lead |
+| Teste do banco (versão, duplicidade, receita) | Não executado | Recusado pelo usuário em 15/12; roteiro em supabase/tests/event-tracking.sql |
+| Acesso sem login fechado | Testado | Sonda: 46 verificações ok |
+| TV e agenda | Testado | 5 páginas idênticas ao estado anterior |
+| Aplicação ao CIOSP 2027 | Pendente | Criar os links pelo painel (exige login da equipe) |
+| Publicação | Pendente | Site precisa ser publicado |
+
+## Fluxo BEYOND DIGITAL (15/12/2026)
+
+| Requisito | Situação | Evidência |
+|---|---|---|
+| Landing /beyond-digital | Desenvolvido; testado no navegador | "Em breve" sem publicação; formulário na pré-visualização; celular sem rolagem lateral |
+| Link para grupos de WhatsApp | Desenvolvido | Área administrativa, com link curto e QR Code |
+| Identificação silenciosa / cadastro simplificado | Desenvolvido; regra testada | Mesma resposta exista ou não cadastro |
+| Autorização de imagem versionada | Desenvolvido; regra testada | Versão 1 em rascunho; aguarda validação jurídica e aprovação |
+| Envio de fotos, vídeos e história ao Drive | Desenvolvido; testado só com servidor simulado | Falta um envio real por administrador logado |
+| Registro no cadastro central | Desenvolvido | Pertencimento, participante do evento e linha do tempo |
+| Curadoria | Desenvolvido | Botão de pessoas na linha do evento |
+| Programação do CIOSP 2027 | Desenvolvido | Lista sessões quando existirem; link para a agenda |
+| Publicação pública | Bloqueada de propósito | Só com termo aprovado e homologação por administrador |
+| Homologado | Não | — |
+
+## P0.3 a P0.6 — itens restantes (backlog pós-lançamento)
+
+Galeria pública e testeira LED · camisetas · verificação de identidade por código · painel consolidado (CPL, CAC, ROI) · endereços antigos.

@@ -204,20 +204,23 @@
 
 ## Fase P0.2 — rastreabilidade universal dos eventos (autorizada em 15/12/2026)
 - [x] Base criada: links e QR Codes com identificador próprio, cliques, versões dos formulários, histórico de interações e cálculo de receita originada × influenciada.
-- [ ] Regra da receita originada (decisão do usuário em 15/12/2026): sem prazo — o contato no evento origina o próximo negócio criado para o lead; depois que outro negócio é criado, os seguintes contam como influenciados.
-- [ ] Encurtador reconhece os novos códigos e registra o clique; formulário público e cadastro guardam todos os parâmetros (inclusive UTM Content), a versão respondida e o link.
-- [ ] Painel "Links e QR Codes" no evento (equipe interna), com canais, campanhas, versões e receita.
+- [x] Regra da receita originada (decisão do usuário em 15/12/2026): sem prazo — o contato no evento origina o próximo negócio criado para o lead; depois que outro negócio é criado, os seguintes contam como influenciados.
+- [x] Encurtador reconhece os novos códigos e registra o clique; formulário público e cadastro guardam todos os parâmetros (inclusive UTM Content), a versão respondida e o link.
+- [x] Painel "Links e QR Codes" no evento (equipe interna), com canais, campanhas, versões e receita.
 - [ ] Testes (rastreio, UTM, versão, duplicidade, segurança), aplicação ao CIOSP 2027, regressão da TV, reversão e checklist.
 - [ ] Parecer sobre os dois riscos de acesso (contas sem função interna; rotinas do servidor sem login) — sem alterar nada sem aprovação.
 - Não iniciar a P0.3 (Comunidade) sem aprovação.
 
 ## BEYOND DIGITAL — fluxo completo (pedido em 15/12/2026, prioridade única; sem novas auditorias)
-- [ ] Landing oficial BEYOND DIGITAL (pública só após homologação e aprovação do termo de imagem).
-- [ ] Link de divulgação para grupos de WhatsApp.
-- [ ] Identificação segura de cliente existente ou cadastro simplificado.
-- [ ] Formulário de participação com autorização de imagem (termo versionado).
-- [ ] Envio de fotos, vídeos e histórias, guardados na pasta do Drive do evento.
-- [ ] Participação registrada no cadastro central.
-- [ ] Área administrativa de seleção e curadoria.
-- [ ] Integração com a programação existente do CIOSP 2027.
-- Backlog pós-lançamento: teste do banco da P0.2 (recusado em 15/12; não repetir sem pedido), parecer dos dois riscos de acesso, camisetas, galeria/testeira LED, CPL/CAC/ROI, endereços antigos.
+- [x] Landing oficial em /beyond-digital (visitante vê "Em breve" até a publicação; equipe logada vê a pré-visualização).
+- [x] Link de divulgação para grupos de WhatsApp (com origem marcada, link curto e QR Code) na área administrativa.
+- [x] Identificação silenciosa de cliente existente ou cadastro simplificado (sem negócio no CRM).
+- [x] Formulário de participação com autorização de imagem versionada (versão 1 em rascunho, texto proposto).
+- [x] Envio de fotos, vídeos e história para a pasta "BEYOND DIGITAL - Comunidade" no Drive do evento.
+- [x] Participação registrada no cadastro central (pertencimento, participante do evento e linha do tempo do lead).
+- [x] Área administrativa: publicação, termo, limites e curadoria (botão de pessoas na linha do evento).
+- [x] Programação do CIOSP 2027 na página (lista as sessões quando existirem; hoje não há sessões cadastradas) com link para a agenda.
+- [ ] Depende do usuário: validar o texto do termo, aprovar a versão e clicar em "Homologar e publicar".
+- [ ] Não testado com dados reais: participação gravada no banco e arquivo chegando ao Drive (exige administrador logado na pré-visualização); testado só com o servidor simulado e com as recusas reais sem login.
+- [ ] Publicar o site para /beyond-digital e os links rastreáveis valerem em www.smartdent.com.br.
+- Backlog pós-lançamento: galeria pública e testeira LED, camisetas, verificação de identidade por código, CPL/CAC/ROI, endereços antigos, parecer dos dois riscos de acesso, teste do banco da P0.2 (recusado em 15/12; não repetir sem pedido), aplicação dos links rastreáveis ao CIOSP (criar pelo painel).

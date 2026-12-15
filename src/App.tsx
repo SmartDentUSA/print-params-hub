@@ -28,6 +28,7 @@ const AgendaPublica = lazy(() => import("./pages/AgendaPublica"));
 const EventAgendaTV = lazy(() => import("./pages/EventAgendaTV"));
 const EventSpeakerBooking = lazy(() => import("./pages/EventSpeakerBooking"));
 const EventPublicAgenda = lazy(() => import("./pages/EventPublicAgenda"));
+const BeyondDigital = lazy(() => import("./pages/BeyondDigital"));
 
 const PublicFormPage = lazy(() => import("./pages/PublicFormPage"));
 const PublicLandingPage = lazy(() => import("./pages/PublicLandingPage"));
@@ -221,6 +222,9 @@ const App = () => (
 
       {/* Landing page pública da agenda do congresso (QR Code / vendedores) */}
       <Route path="/evento/:slug" element={<EventPublicAgenda />} />
+
+      {/* Comunidade BEYOND DIGITAL: página pública de participação (só abre ao público depois de publicada) */}
+      <Route path="/beyond-digital" element={<BeyondDigital />} />
       <Route path="/CIPRO" element={<EventPublicAgenda term="CIPRO" />} />
       <Route path="/cipro" element={<EventPublicAgenda term="CIPRO" />} />
 
@@ -271,7 +275,7 @@ function ReformatBatchGlobal() {
 // Only render the floating widget outside admin and embed routes
 function DraLIAGlobal() {
   const { pathname, search } = useLocation();
-  if (search.includes('embed=1') || pathname.startsWith('/admin') || pathname.startsWith('/embed') || pathname.startsWith('/social') || pathname.startsWith('/agenda') || pathname.startsWith('/ferramentas') || pathname.startsWith('/lp') || pathname.startsWith('/bio') || pathname.startsWith('/proposta/') || pathname === '/linkbio' || /^\/turma\d+$/i.test(pathname)) return null;
+  if (search.includes('embed=1') || pathname.startsWith('/admin') || pathname.startsWith('/embed') || pathname.startsWith('/social') || pathname.startsWith('/agenda') || pathname.startsWith('/ferramentas') || pathname.startsWith('/lp') || pathname.startsWith('/bio') || pathname.startsWith('/proposta/') || pathname === '/beyond-digital' || pathname === '/linkbio' || /^\/turma\d+$/i.test(pathname)) return null;
   return (
     <ChunkErrorBoundary>
       <Suspense fallback={null}>
@@ -283,7 +287,7 @@ function DraLIAGlobal() {
 
 function FooterGlobal() {
   const { pathname, search } = useLocation();
-  if (search.includes('embed=1') || pathname.startsWith('/admin') || pathname.startsWith('/embed') || pathname.startsWith('/social') || pathname.startsWith('/agenda') || pathname.startsWith('/ferramentas') || pathname.startsWith('/lp') || pathname.startsWith('/bio') || pathname.startsWith('/proposta/') || pathname === '/linkbio' || /^\/turma\d+$/i.test(pathname)) return null;
+  if (search.includes('embed=1') || pathname.startsWith('/admin') || pathname.startsWith('/embed') || pathname.startsWith('/social') || pathname.startsWith('/agenda') || pathname.startsWith('/ferramentas') || pathname.startsWith('/lp') || pathname.startsWith('/bio') || pathname.startsWith('/proposta/') || pathname === '/beyond-digital' || pathname === '/linkbio' || /^\/turma\d+$/i.test(pathname)) return null;
   return <Footer />;
 }
 

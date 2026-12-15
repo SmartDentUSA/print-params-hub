@@ -784,3 +784,6 @@ verify_jwt = false
 
 [functions.event-tracking]
 verify_jwt = false
+
+[functions.beyond-digital]
+verify_jwt = false

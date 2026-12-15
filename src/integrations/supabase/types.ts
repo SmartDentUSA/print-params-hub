@@ -1797,6 +1797,622 @@ export type Database = {
         }
         Relationships: []
       }
+      beyond_digital_media: {
+        Row: {
+          bytes_uploaded: number
+          created_at: string
+          curated_at: string | null
+          curated_by_email: string | null
+          curation: string
+          drive_file_id: string | null
+          drive_folder_id: string
+          drive_web_view_link: string | null
+          generated_filename: string
+          id: string
+          kind: string
+          mime_type: string
+          original_filename: string
+          participation_id: string
+          resumable_session_uri: string | null
+          selected: boolean
+          size_bytes: number
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bytes_uploaded?: number
+          created_at?: string
+          curated_at?: string | null
+          curated_by_email?: string | null
+          curation?: string
+          drive_file_id?: string | null
+          drive_folder_id: string
+          drive_web_view_link?: string | null
+          generated_filename: string
+          id?: string
+          kind: string
+          mime_type: string
+          original_filename: string
+          participation_id: string
+          resumable_session_uri?: string | null
+          selected?: boolean
+          size_bytes: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          bytes_uploaded?: number
+          created_at?: string
+          curated_at?: string | null
+          curated_by_email?: string | null
+          curation?: string
+          drive_file_id?: string | null
+          drive_folder_id?: string
+          drive_web_view_link?: string | null
+          generated_filename?: string
+          id?: string
+          kind?: string
+          mime_type?: string
+          original_filename?: string
+          participation_id?: string
+          resumable_session_uri?: string | null
+          selected?: boolean
+          size_bytes?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beyond_digital_media_participation_id_fkey"
+            columns: ["participation_id"]
+            isOneToOne: false
+            referencedRelation: "beyond_digital_participations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      beyond_digital_members: {
+        Row: {
+          first_event_id: string | null
+          joined_at: string
+          lead_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          first_event_id?: string | null
+          joined_at?: string
+          lead_id: string
+        }
+        Update: {
+          first_event_id?: string | null
+          joined_at?: string
+          lead_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beyond_digital_members_first_event_id_fkey"
+            columns: ["first_event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_members_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      beyond_digital_participations: {
+        Row: {
+          consent_at: string
+          consent_ip_hash: string | null
+          consent_purpose: string
+          consent_revoked_at: string | null
+          consent_revoked_by_email: string | null
+          consent_revoked_reason: string | null
+          created_at: string
+          curated_at: string | null
+          curated_by_email: string | null
+          curation_note: string | null
+          drive_folder_id: string | null
+          drive_folder_url: string | null
+          event_id: string
+          id: string
+          identity_match: string
+          is_preview: boolean
+          lead_id: string
+          participant_email: string | null
+          participant_name: string
+          participant_phone: string | null
+          status: string
+          story: string | null
+          term_id: string
+          term_version: number
+          updated_at: string
+          utm_campaign: string | null
+          utm_content: string | null
+          utm_medium: string | null
+          utm_source: string | null
+          utm_term: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          consent_at?: string
+          consent_ip_hash?: string | null
+          consent_purpose?: string
+          consent_revoked_at?: string | null
+          consent_revoked_by_email?: string | null
+          consent_revoked_reason?: string | null
+          created_at?: string
+          curated_at?: string | null
+          curated_by_email?: string | null
+          curation_note?: string | null
+          drive_folder_id?: string | null
+          drive_folder_url?: string | null
+          event_id: string
+          id?: string
+          identity_match: string
+          is_preview?: boolean
+          lead_id: string
+          participant_email?: string | null
+          participant_name: string
+          participant_phone?: string | null
+          status?: string
+          story?: string | null
+          term_id: string
+          term_version: number
+          updated_at?: string
+          utm_campaign?: string | null
+          utm_content?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+          utm_term?: string | null
+        }
+        Update: {
+          consent_at?: string
+          consent_ip_hash?: string | null
+          consent_purpose?: string
+          consent_revoked_at?: string | null
+          consent_revoked_by_email?: string | null
+          consent_revoked_reason?: string | null
+          created_at?: string
+          curated_at?: string | null
+          curated_by_email?: string | null
+          curation_note?: string | null
+          drive_folder_id?: string | null
+          drive_folder_url?: string | null
+          event_id?: string
+          id?: string
+          identity_match?: string
+          is_preview?: boolean
+          lead_id?: string
+          participant_email?: string | null
+          participant_name?: string
+          participant_phone?: string | null
+          status?: string
+          story?: string | null
+          term_id?: string
+          term_version?: number
+          updated_at?: string
+          utm_campaign?: string | null
+          utm_content?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+          utm_term?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beyond_digital_participations_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lead_model_routing"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "lia_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_bi_atividades_unnested"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_kol_leads_reportable"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_academy"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_cognitive"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_commercial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_ecommerce"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_pipeline"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_lead_stage_purchases"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_correto"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_leads_pendentes_atribuicao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_opportunity_engine"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_pipeline_atual"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_reactivation_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_timing_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_portfolio"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "v_workflow_timeline"
+            referencedColumns: ["lead_id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_orfaos_recentes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_leads_qualidade_ruim"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_lia_attendances_enriched"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "vw_vendas_ganhas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beyond_digital_participations_term_id_fkey"
+            columns: ["term_id"]
+            isOneToOne: false
+            referencedRelation: "beyond_digital_terms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      beyond_digital_settings: {
+        Row: {
+          created_at: string
+          drive_folder_id: string | null
+          event_id: string
+          homologated_at: string | null
+          homologated_by: string | null
+          homologated_by_email: string | null
+          max_files: number
+          photo_max_mb: number
+          published: boolean
+          share_short_url: string | null
+          updated_at: string
+          video_max_mb: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          drive_folder_id?: string | null
+          event_id: string
+          homologated_at?: string | null
+          homologated_by?: string | null
+          homologated_by_email?: string | null
+          max_files?: number
+          photo_max_mb?: number
+          published?: boolean
+          share_short_url?: string | null
+          updated_at?: string
+          video_max_mb?: number
+        }
+        Update: {
+          created_at?: string
+          drive_folder_id?: string | null
+          event_id?: string
+          homologated_at?: string | null
+          homologated_by?: string | null
+          homologated_by_email?: string | null
+          max_files?: number
+          photo_max_mb?: number
+          published?: boolean
+          share_short_url?: string | null
+          updated_at?: string
+          video_max_mb?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beyond_digital_settings_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "smartops_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      beyond_digital_terms: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          approved_by_email: string | null
+          body: string
+          created_at: string
+          created_by_email: string | null
+          id: string
+          status: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_by_email?: string | null
+          body: string
+          created_at?: string
+          created_by_email?: string | null
+          id?: string
+          status?: string
+          version: number
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_by_email?: string | null
+          body?: string
+          created_at?: string
+          created_by_email?: string | null
+          id?: string
+          status?: string
+          version?: number
+        }
+        Relationships: []
+      }
       boas_vindas_locks: {
         Row: {
           lead_id: string

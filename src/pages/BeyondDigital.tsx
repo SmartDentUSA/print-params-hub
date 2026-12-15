@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarDays, CheckCircle2, ImagePlus, Loader2, MapPin, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import logo from "@/assets/smartdent-logo-light.png.asset.json";
+import { resolveAssetUrl } from "@/utils/assetUrl";
+import { trackingFromSearch } from "@/lib/eventTracking";
+import { BD_ACCEPT, bdCall, bdCheckSelection, bdUploadFile, type BdContext } from "@/lib/beyondDigital";
+
+const NAVY = "#363E56", ORANGE = "#E56838", ICE = "#EDF0F7", SLATE = "#546085";
+
+const fmtDay = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "long" }) : "");
+function eventPeriod(start: string | null, end: string | null) {
+  if (!start) return "";
+  if (!end || end === start) return `${fmtDay(start)} de ${start.slice(0, 4)}`;
+  return `${fmtDay(start)} a ${fmtDay(end)} de ${end.slice(0, 4)}`;
+}
+
+function Wordmark({ size = "text-5xl md:text-7xl" }: { size?: string }) {
+  return (
+    <h1 className={`font-brand-heading tracking-tight leading-none text-white ${size}`}>
+      <span className="font-light">BEYOND </span><span className="font-semibold">DIGITAL</span><span style={{ color: ORANGE }}>.</span>
+    </h1>
+  );
+}
+
+type Sending = { name: string; sent: number; total: number; error?: string };
+
+export default function BeyondDigital() {
+  const [searchParams] = useSearchParams();
+  const { data: ctx, isLoading, error } = useQuery({
+    queryKey: ["beyond-digital-context", searchParams.get("evento") ?? ""],
+    queryFn: () => bdCall<BdContext>({ action: "context", event: searchParams.get("evento") || undefined }),
+    retry: 1,
+  });
+
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [story, setStory] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [consent, setConsent] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState<Sending[]>([]);
+  const [done, setDone] = useState<{ failed: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    document.title = "BEYOND DIGITAL. | Smart Dent";
+    const meta = document.querySelector('meta[name="description"]');
+    meta?.setAttribute("content", "BEYOND DIGITAL. Real People. Real Stories. Real Impact. O movimento da Smart Dent: conte sua história e envie suas fotos e vídeos.");
+  }, []);
+
+  const canJoin = !!ctx && (ctx.open || ctx.preview) && !!ctx.term;
+  const period = useMemo(() => eventPeriod(ctx?.event.start_date ?? null, ctx?.event.end_date ?? null), [ctx]);
+
+  const addFiles = (list: FileList | null) => {
+    if (!list || !ctx) return;
+    const next = [...files, ...Array.from(list)];
+    const problem = bdCheckSelection(next, ctx.limits);
+    if (problem) { setMessage(problem); return; }
+    setMessage(null);
+    setFiles(next);
+    if (inputRef.current) inputRef.current.value = "";
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ctx?.term) return;
+    if (!story.trim() && files.length === 0) { setMessage("Conte sua história ou envie ao menos uma foto ou vídeo."); return; }
+    if (!consent) { setMessage("Marque a autorização de uso de imagem para participar."); return; }
+    setBusy(true); setMessage(null);
+    try {
+      const res = await bdCall<{ participation_id: string; token: string }>({
+        action: "participate", event: ctx.event.id, name, phone, email, story, files_planned: files.length,
+        consent: true, term_version: ctx.term.version, ...trackingFromSearch(window.location.search), tracked_link_code: undefined,
+      });
+      let failed = 0;
+      const progress: Sending[] = files.map((f) => ({ name: f.name, sent: 0, total: f.size }));
+      setSending(progress);
+      for (let i = 0; i < files.length; i += 1) {
+        try {
+          await bdUploadFile(files[i], res.participation_id, res.token, (sent, total) => {
+            progress[i] = { ...progress[i], sent, total }; setSending([...progress]);
+          });
+        } catch (err) {
+          failed += 1;
+          progress[i] = { ...progress[i], error: err instanceof Error ? err.message : "Falha no envio" }; setSending([...progress]);
+        }
+      }
+      setDone({ failed });
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Não foi possível enviar agora.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = "w-full rounded-lg border border-[#c9d0e2] bg-white px-3 py-2.5 text-[15px] text-[#363E56] placeholder:text-[#8B9EB4] focus:outline-none focus:ring-2 focus:ring-[#546085]";
+
+  return (
+    <div className="min-h-screen font-brand-body" style={{ background: ICE, color: NAVY }}>
+      {ctx?.preview && (
+        <div role="status" className="px-4 py-2 text-center text-sm font-medium text-white" style={{ background: ORANGE }}>
+          Pré-visualização da equipe — a página ainda não está publicada. Participações enviadas aqui ficam marcadas como teste.
+        </div>
+      )}
+
+      <header style={{ background: NAVY }} className="text-white">
+        <div className="mx-auto max-w-5xl px-5 pt-8 pb-16 md:pb-24">
+          <img src={resolveAssetUrl(logo.url)} alt="Smart Dent" className="h-8 w-auto" />
+          <div className="mt-14 md:mt-20">
+            <Wordmark />
+            <p className="mt-5 text-lg md:text-2xl font-light tracking-wide text-white/90">Real People. Real Stories. Real Impact.</p>
+            <p className="mt-6 max-w-2xl text-[15px] md:text-base text-white/75">
+              Um movimento global e permanente da Smart Dent, feito por profissionais e pelas histórias reais de quem vive a odontologia digital.
+              {ctx?.event && <> O lançamento acontece no {ctx.event.short_name || ctx.event.name}.</>}
+            </p>
+            {ctx?.event && (
+              <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/85">
+                {period && <span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" aria-hidden />{period}</span>}
+                {(ctx.event.location || ctx.event.company_stand) && (
+                  <span className="inline-flex items-center gap-2"><MapPin className="h-4 w-4" aria-hidden />
+                    {[ctx.event.location, ctx.event.company_stand ? `Estande ${ctx.event.company_stand}` : null].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </div>
+            )}
+            {canJoin && !done && (
+              <a href="#participar" className="mt-10 inline-flex rounded-full px-7 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90" style={{ background: ORANGE }}>
+                Quero participar
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-5">
+        {isLoading && <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin" style={{ color: SLATE }} aria-label="Carregando" /></div>}
+        {error && <p className="py-16 text-center" role="alert">Não foi possível carregar a página agora. Tente novamente em instantes.</p>}
+
+        {ctx && !canJoin && (
+          <section className="py-16 text-center">
+            <h2 className="font-brand-heading text-2xl md:text-3xl font-semibold">Em breve</h2>
+            <p className="mx-auto mt-3 max-w-xl" style={{ color: SLATE }}>As participações na comunidade BEYOND DIGITAL serão abertas em breve.</p>
+          </section>
+        )}
+
+        {ctx && canJoin && (
+          <>
+            <section className="-mt-10 grid gap-4 md:grid-cols-3" aria-label="Como participar">
+              {[
+                { icon: UserRound, title: "Identifique-se", text: "Nome, WhatsApp e e-mail. Se você já é cliente, ligamos sua participação ao seu cadastro." },
+                { icon: ImagePlus, title: "Conte sua história", text: `Escreva sua história e envie até ${ctx.limits.max_files} fotos e vídeos.` },
+                { icon: ShieldCheck, title: "Autorize o uso da imagem", text: "Nada é publicado automaticamente: cada envio passa pela seleção da equipe Smart Dent." },
+              ].map((s, i) => (
+                <div key={s.title} className="rounded-2xl bg-white p-5 shadow-[0_10px_30px_-18px_rgba(54,62,86,0.5)]">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full text-white" style={{ background: NAVY }}><s.icon className="h-4 w-4" aria-hidden /></span>
+                    <span className="text-xs font-semibold tracking-widest" style={{ color: SLATE }}>PASSO {i + 1}</span>
+                  </div>
+                  <h3 className="mt-3 font-brand-heading text-lg font-semibold">{s.title}</h3>
+                  <p className="mt-1 text-sm" style={{ color: SLATE }}>{s.text}</p>
+                </div>
+              ))}
+            </section>
+
+            <section id="participar" className="scroll-mt-6 py-14">
+              <div className="mx-auto max-w-2xl rounded-3xl bg-white p-6 md:p-9 shadow-[0_20px_50px_-30px_rgba(54,62,86,0.6)]">
+                {done ? (
+                  <div className="py-6 text-center" role="status">
+                    <CheckCircle2 className="mx-auto h-12 w-12" style={{ color: NAVY }} aria-hidden />
+                    <h2 className="mt-4 font-brand-heading text-2xl font-semibold">Participação recebida</h2>
+                    <p className="mt-2" style={{ color: SLATE }}>
+                      Obrigado por fazer parte do BEYOND DIGITAL. Sua história será avaliada pela equipe Smart Dent antes de qualquer divulgação.
+                    </p>
+                    {done.failed > 0 && <p className="mt-3 text-sm" style={{ color: ORANGE }}>{done.failed} arquivo(s) não foram enviados. Sua participação foi registrada mesmo assim.</p>}
+                  </div>
+                ) : (
+                  <form onSubmit={submit} className="space-y-5" noValidate>
+                    <div>
+                      <h2 className="font-brand-heading text-2xl font-semibold">Faça parte do movimento</h2>
+                      <p className="mt-1 text-sm" style={{ color: SLATE }}>Preencha seus dados, conte sua história e envie suas fotos e vídeos.</p>
+                    </div>
+                    <div>
+                      <label htmlFor="bd-name" className="mb-1 block text-sm font-medium">Nome completo</label>
+                      <input id="bd-name" className={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={120} />
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div>
+                        <label htmlFor="bd-phone" className="mb-1 block text-sm font-medium">WhatsApp com DDD</label>
+                        <input id="bd-phone" className={field} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" required maxLength={30} />
+                      </div>
+                      <div>
+                        <label htmlFor="bd-email" className="mb-1 block text-sm font-medium">E-mail</label>
+                        <input id="bd-email" type="email" className={field} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={200} />
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="bd-story" className="mb-1 block text-sm font-medium">Sua história</label>
+                      <textarea id="bd-story" className={`${field} min-h-[130px]`} value={story} onChange={(e) => setStory(e.target.value)} maxLength={4000}
+                        placeholder="Como a odontologia digital mudou a sua rotina, os seus resultados ou a vida dos seus pacientes?" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-sm font-medium">Fotos e vídeos</span>
+                      <input ref={inputRef} id="bd-files" type="file" multiple accept={BD_ACCEPT} className="sr-only" onChange={(e) => addFiles(e.target.files)} />
+                      <label htmlFor="bd-files" className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#90A1D6] px-4 py-5 text-sm font-medium hover:bg-[#EDF0F7]">
+                        <ImagePlus className="h-4 w-4" aria-hidden /> Escolher arquivos
+                      </label>
+                      <p className="mt-1.5 text-xs" style={{ color: SLATE }}>
+                        Até {ctx.limits.max_files} arquivos. Fotos JPG, PNG ou HEIC de até {ctx.limits.photo_max_mb} MB; vídeos MP4 ou MOV de até {ctx.limits.video_max_mb} MB.
+                      </p>
+                      {files.length > 0 && (
+                        <ul className="mt-3 space-y-1.5">
+                          {files.map((f, i) => {
+                            const s = sending[i];
+                            return (
+                              <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md bg-[#EDF0F7] px-3 py-2 text-sm">
+                                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                                {s?.error ? <span className="text-xs" style={{ color: ORANGE }}>{s.error}</span>
+                                  : s ? <span className="text-xs tabular-nums" style={{ color: SLATE }}>{Math.round((s.sent / Math.max(s.total, 1)) * 100)}%</span>
+                                  : <button type="button" aria-label={`Remover ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" style={{ color: SLATE }} /></button>}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                    <div className="rounded-xl border border-[#c9d0e2] p-4">
+                      <p className="text-sm font-semibold">Autorização de uso de imagem <span className="font-normal" style={{ color: SLATE }}>(versão {ctx.term!.version})</span></p>
+                      <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-line pr-2 text-xs leading-relaxed" style={{ color: SLATE }} tabIndex={0} aria-label="Texto do termo de autorização de imagem">
+                        {ctx.term!.body}
+                      </div>
+                      <label className="mt-3 flex items-start gap-2.5 text-sm">
+                        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#363E56]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                        <span>Li e autorizo o uso da minha imagem e dos materiais enviados, nos termos acima.</span>
+                      </label>
+                      <p className="mt-2 text-xs" style={{ color: SLATE }}>Esta autorização é independente do recebimento de comunicações comerciais e pode ser revogada a qualquer momento.</p>
+                    </div>
+                    {message && <p role="alert" className="text-sm font-medium" style={{ color: ORANGE }}>{message}</p>}
+                    <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white disabled:opacity-60" style={{ background: NAVY }}>
+                      {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                      {busy ? (sending.length ? "Enviando arquivos…" : "Registrando…") : "Enviar participação"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+
+        {ctx?.event && (
+          <section className="border-t border-[#c9d0e2] py-14" aria-labelledby="bd-agenda">
+            <h2 id="bd-agenda" className="font-brand-heading text-2xl font-semibold">Programação no {ctx.event.short_name || ctx.event.name}</h2>
+            {ctx.event.sessions.length > 0 ? (
+              <ul className="mt-5 grid gap-3 md:grid-cols-2">
+                {ctx.event.sessions.slice(0, 8).map((s, i) => (
+                  <li key={`${s.date}-${s.start_time}-${i}`} className="rounded-xl bg-white p-4">
+                    <p className="text-xs font-semibold tracking-wide" style={{ color: SLATE }}>{fmtDay(s.date)} · {s.start_time}{s.end_time ? ` – ${s.end_time}` : ""}</p>
+                    <p className="mt-1 font-medium">{s.title || s.speaker}</p>
+                    {s.title && s.speaker && <p className="text-sm" style={{ color: SLATE }}>{s.speaker}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3" style={{ color: SLATE }}>A programação do estande será divulgada na agenda do evento.</p>
+            )}
+            {ctx.event.slug && (
+              <Link to={`/evento/${ctx.event.slug}`} className="mt-6 inline-flex rounded-full border px-6 py-2.5 text-sm font-semibold hover:bg-white" style={{ borderColor: NAVY }}>
+                Ver a agenda completa
+              </Link>
+            )}
+          </section>
+        )}
+      </main>
+
+      <footer style={{ background: NAVY }} className="mt-6 px-5 py-8 text-center text-xs text-white/70">
+        <Wordmark size="text-xl" />
+        <p className="mt-2">Smart Dent | Fluxo Digital</p>
+      </footer>
+    </div>
+  );
+}

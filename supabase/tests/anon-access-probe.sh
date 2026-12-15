@@ -29,4 +29,14 @@ expect closed "cofre" -X POST "$U/rest/v1/rpc/fn_test_vault_access" -d '{}'
 expect open "turmas com vagas" "$U/rest/v1/v_turmas_com_vagas?select=*&limit=1"
 expect open "cores de resina" -X POST "$U/rest/v1/rpc/kb_catalog_resin_colors" -d '{}'
 expect open "sorteio público" -X POST "$U/rest/v1/rpc/fn_public_raffle" -d '{"p_slug":"x"}'
+# Rastreio dos eventos e comunidade BEYOND DIGITAL
+for t in event_tracked_links event_link_clicks event_touchpoints smartops_form_versions beyond_digital_settings beyond_digital_terms beyond_digital_members beyond_digital_participations beyond_digital_media; do expect closed "tabela $t" "$U/rest/v1/$t?select=*&limit=1"; done
+expect closed "links do evento (painel)" -X POST "$U/functions/v1/event-tracking" -d "{\"action\":\"overview\",\"event_id\":\"$EV\"}"
+expect closed "receita por evento" -X POST "$U/rest/v1/rpc/fn_event_attribution_core" -d '{}'
+expect closed "registro de interação" -X POST "$U/rest/v1/rpc/fn_event_record_touchpoint_internal" -d '{"p":{}}'
+expect closed "criação de links" -X POST "$U/rest/v1/rpc/fn_event_create_tracked_links_internal" -d '{}'
+expect closed "curadoria da comunidade" -X POST "$U/functions/v1/beyond-digital" -d "{\"action\":\"admin_overview\",\"event_id\":\"$EV\"}"
+expect closed "publicar a comunidade" -X POST "$U/functions/v1/beyond-digital" -d "{\"action\":\"admin_publish\",\"event_id\":\"$EV\",\"published\":true}"
+expect closed "participar antes da publicação" -X POST "$U/functions/v1/beyond-digital" -d '{"action":"participate","name":"Sonda Teste","phone":"11999990000","email":"sonda@example.com","story":"x","consent":true,"term_version":1}'
+expect open "página da comunidade (contexto público)" -X POST "$U/functions/v1/beyond-digital" -d '{"action":"context"}'
 exit $fail
