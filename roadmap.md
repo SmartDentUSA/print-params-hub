@@ -210,3 +210,14 @@
 - [ ] Testes (rastreio, UTM, versão, duplicidade, segurança), aplicação ao CIOSP 2027, regressão da TV, reversão e checklist.
 - [ ] Parecer sobre os dois riscos de acesso (contas sem função interna; rotinas do servidor sem login) — sem alterar nada sem aprovação.
 - Não iniciar a P0.3 (Comunidade) sem aprovação.
+
+## BEYOND DIGITAL — fluxo completo (pedido em 15/12/2026, prioridade única; sem novas auditorias)
+- [ ] Landing oficial BEYOND DIGITAL (pública só após homologação e aprovação do termo de imagem).
+- [ ] Link de divulgação para grupos de WhatsApp.
+- [ ] Identificação segura de cliente existente ou cadastro simplificado.
+- [ ] Formulário de participação com autorização de imagem (termo versionado).
+- [ ] Envio de fotos, vídeos e histórias, guardados na pasta do Drive do evento.
+- [ ] Participação registrada no cadastro central.
+- [ ] Área administrativa de seleção e curadoria.
+- [ ] Integração com a programação existente do CIOSP 2027.
+- Backlog pós-lançamento: teste do banco da P0.2 (recusado em 15/12; não repetir sem pedido), parecer dos dois riscos de acesso, camisetas, galeria/testeira LED, CPL/CAC/ROI, endereços antigos.
