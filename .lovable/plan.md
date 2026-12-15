@@ -22,6 +22,15 @@ Vale para qualquer evento, nacional ou internacional, com ou sem BEYOND DIGITAL.
 - Aplicação ao CIOSP 2027 e conferência dos demais eventos existentes.
 - TV: nenhum arquivo, tela ou dado da TV alterado; teste de regressão antes e depois, incluindo os endereços atuais.
 
+Critérios obrigatórios desta etapa (seus, de 15/12):
+- Usar o evento CIOSP 2027 existente, sem criar outro; preservar os 3 formulários, seus IDs e vínculos; preservar dados e relacionamentos de todos os eventos.
+- Provisionamento testado em execuções repetidas e simultâneas; falha parcial permite completar só o que ficou pendente.
+- Registro de cada operação de provisionamento: resultado, erros, responsável e horário.
+- Objetivos, orçamento e responsáveis ficam vazios até alguém preencher; nada fictício. Nenhum recurso marcado como homologado automaticamente.
+- Auditoria de regras de acesso, permissões e funções com privilégio elevado: nenhuma função administrativa executável por anônimo.
+- TV e agenda pública existentes não são alteradas. Se os endereços antigos de slug exigirem mexer nelas, interrompo só essa parte e apresento alternativas.
+- Entrega final inclui também o comparativo antes/depois e os testes de segurança e permissões.
+
 Evidências desta etapa: arquivos modificados, migrações, funções e regras de acesso, capturas das telas administrativas, teste de repetição sem duplicar, compatibilidade com eventos existentes, regressão da TV, resultado no CIOSP 2027, pendências e limitações, e procedimento de reversão. Depois disso paro e aguardo sua aprovação para a Etapa 2.
 
 ### Etapa 2 — Rastreabilidade
@@ -74,6 +83,7 @@ P1: curadoria, palestrantes, seis pilares, landing completa, galeria, testeira L
 
 - Estado confirmado: `smartops_events` sem slug no CIOSP e sem colunas de fase, orçamento, objetivos ou responsáveis; gatilho de inserção gera os 3 formulários; `event-drive-media-upload` exige sessão; `event_participants` vazia e sem tela; nenhuma tabela de comunidade, consentimento ou brindes. Gravação de `utm_content` na entrada do lead ainda não confirmada: é o primeiro passo da etapa 2.
 - Etapa 1: migração com colunas `objectives`, `budget`, `owners`, `schedule`, `resource_settings` em `smartops_events`; tabelas `smartops_event_slug_aliases`, `smartops_event_phases` (10 linhas por evento, únicas por evento+fase), `smartops_event_phase_history` (preenchida por gatilho) e `smartops_event_resource_status` (única por evento+recurso; estado manual de validação/homologação separado do estado detectado); função `fn_event_complete_structure(event_id)` idempotente, só admin; slug gerado por gatilho apenas quando vazio; RLS e grants só para equipe, nada para anônimo. `EventAgendaTV.tsx` e `EventPublicAgenda.tsx` não são editados: antes de escrever, conferir como resolvem o slug e, se um alias exigir mudança neles, parar e consultar você. Reversão: migração inversa documentada (colunas e tabelas novas removíveis sem tocar dados existentes) e restauração do slug anterior do CIOSP (vazio).
+- Etapa 1, complementos: `fn_event_complete_structure` usa trava por evento (advisory lock) e `ON CONFLICT DO NOTHING`; tabela `smartops_event_provisioning_log` (evento, recurso, ação, resultado, erro, executado por, horário) só para equipe; `REVOKE EXECUTE ... FROM PUBLIC, anon` em toda função nova e conferência das funções SECURITY DEFINER tocadas; testes automatizados de repetição, concorrência, retomada após falha e chamada anônima negada.
 - Etapa 2: tabela de links rastreáveis por evento/formulário/canal reutilizando o encurtador existente; coluna de versão em `smartops_forms` copiada para a resposta; ajuste em `smart-ops-ingest-lead` seguindo o AGENTS.md da função.
 - Etapa 3: tabelas `community_members` (lead_id único, canônico, `merged_into IS NULL`), `community_participations` (membro + evento, única), `event_benefits`, `event_benefit_stock`, `event_benefit_reservations`, `event_benefit_movements`; RLS só equipe; sem acesso anônimo.
 - Etapa 4: nova finalidade de formulário `comunidade`, roteada no ingest para um handler próprio (sem lia-assign, sem deal), como já ocorre com `distribuicao` e `kol_expansao`; função pública de identificação que devolve apenas um token de participação.
