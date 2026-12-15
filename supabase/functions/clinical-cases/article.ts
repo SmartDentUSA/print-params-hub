@@ -2,7 +2,7 @@
 // Só usa o que foi preenchido: campo vazio não gera seção, e nada é inventado.
 import {
   CC_ASPECT_STATES, CC_AUTHOR_ROLES, CC_CLINICAL_STATUS, CC_FOLLOWUP_CONDITIONS, CC_FOLLOWUP_EVENTS, CC_VIEW_TYPES,
-  ccConsolidateProducts, ccDocumentedFollowup, ccElapsed, ccFormatDate, ccReferenceDate,
+  ccConsolidateProducts, ccDocumentedFollowup, ccElapsed, ccFormatDate, ccReferenceDate, ccVideoEmbed,
 } from "../_shared/clinical-cases.ts";
 
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -26,6 +26,20 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
   };
   const gallery = (list: any[]) => (list.length ? `<div class="cc-gallery">${list.map((m) => figure(m)).join("")}</div>` : "");
   const of = (section: string, pred: (m: any) => boolean = () => true) => media.filter((m) => m.section === section && pred(m)).sort((a, b) => a.position - b.position);
+
+  // Vídeos por link: player quando a plataforma permite incorporar; senão, só o link.
+  const stepOnly = c.mode === "step";
+  const allVideos: any[] = Array.isArray(c.videos) ? c.videos : [];
+  const video = (v: any) => {
+    const e = ccVideoEmbed(v.url);
+    if (!e) return "";
+    const label = String(v.title ?? "").trim() || `Vídeo no ${e.provider}`;
+    const text = `<strong>${esc(label)}</strong>${String(v.description ?? "").trim() ? `<br>${esc(v.description)}` : ""}`;
+    if (!e.embed_url) return `<p class="cc-video"><a href="${esc(v.url)}" target="_blank" rel="noopener">▶ ${esc(label)}</a>${String(v.description ?? "").trim() ? `<br>${esc(v.description)}` : ""}</p>`;
+    return `<figure class="cc-video"><div style="position:relative;padding-bottom:56.25%;height:0"><iframe src="${esc(e.embed_url)}" title="${esc(label)}" loading="lazy" allowfullscreen `
+      + `allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:8px"></iframe></div><figcaption>${text}</figcaption></figure>`;
+  };
+  const videosOf = (section: string, stepId?: string) => allVideos.filter((v) => v.section === section && (section !== "etapa" || v.step_id === stepId)).map(video).join("");
 
   const out: string[] = [];
   const ref = ccReferenceDate(c.dates);
@@ -51,11 +65,11 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
   const desafio = [field("Queixa principal", i.queixa), field("Diagnóstico", i.diagnostico), field("Condição clínica inicial", i.condicao), field("Histórico relevante", i.historico), field("Desafios e limitações", i.desafios), field("Expectativas do paciente", i.expectativas)].join("");
   if (desafio) out.push(`<section><h2>O desafio clínico</h2>${desafio}</section>`);
   const initialExtra = of("inicial", (m) => !(before && after && m.id === before.id));
-  if (initialExtra.length) out.push(`<section><h2>Documentação inicial</h2>${gallery(initialExtra)}</section>`);
+  if (initialExtra.length || videosOf("inicial")) out.push(`<section><h2>${stepOnly ? "Antes" : "Documentação inicial"}</h2>${gallery(initialExtra)}${videosOf("inicial")}</section>`);
 
   const p = c.planning ?? {};
   const plan = [field("Objetivo do tratamento", p.objetivo), field("Plano de tratamento", p.plano), field("Justificativa clínica", p.justificativa), field("Alternativas consideradas", p.alternativas), field("Resultados esperados", p.esperado), field("Limitações previstas", p.limitacoes)].join("");
-  if (plan || of("planejamento").length) out.push(`<section><h2>Planejamento</h2>${plan}${gallery(of("planejamento"))}</section>`);
+  if (plan || of("planejamento").length || videosOf("planejamento")) out.push(`<section><h2>Planejamento</h2>${plan}${gallery(of("planejamento"))}${videosOf("planejamento")}</section>`);
 
   if (steps.length) {
     const blocks = steps.map((s, idx) => {
@@ -63,6 +77,7 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
       return `<article class="cc-step"><h3>Etapa ${String(idx + 1).padStart(2, "0")} — ${esc(s.title || "Etapa")}</h3>`
         + (ccFormatDate(s.executed_on) ? `<p class="cc-meta">${esc(ccFormatDate(s.executed_on))}</p>` : "")
         + para(s.description) + gallery(media.filter((m) => m.section === "etapa" && m.step_id === s.id).sort((a, b) => a.position - b.position))
+        + videosOf("etapa", s.id)
         + (prods ? `<p><strong>Produtos e tecnologias:</strong> ${prods}</p>` : "")
         + (String(s.technical_parameters ?? "").trim() ? `<p><strong>Parâmetros técnicos:</strong> ${esc(s.technical_parameters)}</p>` : "") + `</article>`;
     }).join("");
@@ -72,7 +87,7 @@ export function buildArticleHtml({ c, authors, steps, followups, media }: Articl
   const r = c.result ?? {};
   const res = [para(r.descricao), Array.isArray(r.aspectos) && r.aspectos.length ? `<p><strong>Aspectos avaliados:</strong> ${r.aspectos.map(esc).join(", ")}</p>` : "", field("Intercorrências", r.intercorrencias), field("Limitações", r.limitacoes), field("Necessidade de manutenção", r.manutencao)].join("");
   const resultExtra = of("resultado", (m) => !(before && after && m.id === after.id));
-  if (res || resultExtra.length) out.push(`<section><h2>Resultado clínico</h2>${res}${gallery(resultExtra)}</section>`);
+  if (res || resultExtra.length || videosOf("resultado")) out.push(`<section><h2>${stepOnly ? "Resultado" : "Resultado clínico"}</h2>${res}${gallery(resultExtra)}${videosOf("resultado")}</section>`);
 
   if (published.length) {
     const items = published.map((f, idx) => {

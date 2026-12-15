@@ -1,0 +1,1 @@
+ALTER TABLE public.clinical_cases ADD COLUMN IF NOT EXISTS videos jsonb NOT NULL DEFAULT '[]'::jsonb;

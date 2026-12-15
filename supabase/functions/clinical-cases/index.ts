@@ -6,6 +6,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { driveEnsureFolder, driveRename, driveUploadFile, getDriveAccessToken } from "../_shared/drive.ts";
 import {
+  CC_VIDEO_SECTIONS, ccVideoEmbed,
   CC_AUTHOR_ROLES, CC_CATEGORY_ID, CC_CLINICAL_STATUS, CC_DRIVE_ROOT_ID, CC_EDITORIAL_STATUS, CC_FOLDER_BEYOND, CC_FOLDER_CASES, CC_SECTIONS,
   CC_VIEW_TYPES, ccCanTransition, ccCaseFolder, ccConsolidateProducts, ccDatePrecision, ccDocumentedFollowup, ccElapsed, ccFollowupFolder,
   ccMetaDescription, ccNextStatuses, ccOptimizedFilename, ccProfessionalFolder, ccPublishBlockers, ccReferenceDate, ccSlug, ccStepFolder,
@@ -88,6 +89,11 @@ const casePatch = z.object({
   authorizations: z.record(z.string().max(40), z.boolean()).optional(),
   seo: z.object({ seo_title: text(120), slug: text(100), meta_description: text(320), summary: text(600), tags: z.array(z.string().max(60)).max(20).optional(), og_title: text(120), og_description: text(320) }).optional(),
   faqs: z.array(z.object({ question: z.string().trim().min(1).max(300), answer: z.string().trim().min(1).max(2000) })).max(20).optional(),
+  videos: z.array(videoSchema).max(60).optional(),
+});
+const videoSchema = z.object({
+  id: uuid, url: z.string().trim().max(600).refine((v) => ccVideoEmbed(v) !== null, "Endereço de vídeo inválido: use um link https (YouTube, Vimeo, Panda ou Instagram)."),
+  title: text(200), description: text(1200), section: z.enum(CC_VIDEO_SECTIONS), step_id: uuid.nullable().optional(),
 });
 const authorSchema = z.object({ lead_id: uuid, role: z.enum(Object.keys(CC_AUTHOR_ROLES) as [string, ...string[]]) });
 const section = z.enum(["inicial", "planejamento", "etapa", "resultado", "acompanhamento", "capa", "derivado", "autorizacao"]);
@@ -377,7 +383,7 @@ async function saveCase(b: any, who: Who) {
     return fail("Caso já publicado só pode ser alterado pela equipe; você pode registrar um novo acompanhamento.", 403);
   }
   const upd: Record<string, any> = { updated_at: now() };
-  for (const k of ["mode", "title", "specialty", "complementary_specialties", "clinical_application", "procedure_name", "region", "teeth", "arch", "patient_age_range", "sessions", "clinical_status", "event_id", "language", "faqs"]) if (p[k] !== undefined) upd[k] = p[k];
+  for (const k of ["mode", "title", "specialty", "complementary_specialties", "clinical_application", "procedure_name", "region", "teeth", "arch", "patient_age_range", "sessions", "clinical_status", "event_id", "language", "faqs", "videos"]) if (p[k] !== undefined) upd[k] = p[k];
   // Seções: mescla com o que existe, para o salvamento automático de uma etapa não apagar outra.
   for (const k of ["dates", "initial", "planning", "result", "conclusion", "authorizations"]) if (p[k] !== undefined) upd[k] = { ...(cur[k] ?? {}), ...p[k] };
   if (p.seo !== undefined) {

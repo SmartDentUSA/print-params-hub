@@ -5485,6 +5485,7 @@ export type Database = {
           teeth: string | null
           title: string
           updated_at: string
+          videos: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
@@ -5525,6 +5526,7 @@ export type Database = {
           teeth?: string | null
           title?: string
           updated_at?: string
+          videos?: NonNullable<Json>
         }
         Update: {
           arch?: string | null
@@ -5564,6 +5566,7 @@ export type Database = {
           teeth?: string | null
           title?: string
           updated_at?: string
+          videos?: NonNullable<Json>
         }
         Relationships: []
       }

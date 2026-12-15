@@ -41,3 +41,17 @@ Deno.test("step by step publica só o processo, sem status clínico nem aviso de
   assert(!html.includes("Resultados individuais"));
   assert(html.includes("Step by step documentado"));
 });
+
+Deno.test("vídeos aparecem na etapa certa, com player só para endereço reconhecido", () => {
+  const html = buildArticleHtml({ ...base, c: { ...base.c, mode: "step", videos: [
+    { id: "v1", url: "https://youtu.be/dQw4w9WgXcQ", title: "Aplicação do <glaze>", section: "etapa", step_id: "s2" },
+    { id: "v2", url: "https://www.instagram.com/reel/AbC123/", title: "Resultado", section: "resultado" },
+    { id: "v3", url: "javascript:alert(1)", section: "resultado" },
+    { id: "v4", url: "https://youtu.be/aaaaaaaaaaa", section: "etapa", step_id: "apagada" },
+  ] }, media: [] });
+  const s2 = html.slice(html.indexOf("Etapa 02"));
+  assert(s2.includes('src="https://www.youtube.com/embed/dQw4w9WgXcQ"'));
+  assert(html.includes("Aplicação do &lt;glaze&gt;"));
+  assert(html.includes('href="https://www.instagram.com/reel/AbC123/"'));
+  assert(!html.includes("javascript:") && !html.includes("aaaaaaaaaaa"));
+});

@@ -18,6 +18,7 @@ import { ccCall, useCcPortalToken, type CcAuthor, type CcBundle, type CcFollowup
 import { PartialDateInput } from "./PartialDateInput";
 import { ProfessionalPicker } from "./ProfessionalPicker";
 import { ImageSection } from "./ImageSection";
+import { VideoSection } from "./VideoSection";
 import { Compare, type CompareOption } from "./Compare";
 import { FollowupDialog } from "./FollowupDialog";
 
@@ -36,7 +37,7 @@ export interface ClinicalCaseModalProps {
 type Form = Record<string, any>;
 const EMPTY: Form = {
   mode: "completo", title: "", specialty: "", complementary_specialties: [], clinical_application: "", procedure_name: "", region: "", teeth: "", arch: "",
-  patient_age_range: "", sessions: null, clinical_status: "concluido", dates: {}, initial: {}, planning: {}, result: {}, conclusion: {}, authorizations: {}, seo: {}, faqs: [],
+  patient_age_range: "", sessions: null, clinical_status: "concluido", dates: {}, initial: {}, planning: {}, result: {}, conclusion: {}, authorizations: {}, seo: {}, faqs: [], videos: [],
 };
 
 function fromCase(c: Record<string, any>): Form {
@@ -163,6 +164,26 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
     } catch (e: any) { toast({ title: "Não foi possível gerar as sugestões", description: e.message, variant: "destructive" }); }
   };
 
+  const videos = (section: "inicial" | "planejamento" | "etapa" | "resultado", stepId?: string, title?: string) => (
+    <VideoSection title={title} section={section} stepId={stepId} videos={form.videos ?? []} onChange={(next) => set({ videos: next })} />
+  );
+  const beforeAfter = () => {
+    const before = mediaOf("inicial", (m) => m.is_primary)[0];
+    const after = mediaOf("resultado", (m) => m.is_primary)[0];
+    const options: CompareOption[] = [before, after].filter((m): m is CcMedia => !!m?.url).map((m) => ({ id: m.id, label: m.section === "inicial" ? "Antes" : "Depois", url: m.url! }));
+    return (
+      <div className="space-y-4 rounded-lg border p-4">
+        <div>
+          <h4 className="text-sm font-semibold">Antes e depois</h4>
+          <p className="text-xs text-muted-foreground">Opcional. Envie a fotografia de antes e a de depois do processo, de preferência na mesma vista. A primeira de cada lado vira a principal da comparação.</p>
+        </div>
+        <ImageSection title="Antes" section="inicial" primaryLabel="Antes" media={mediaOf("inicial")} allMedia={media} setAllMedia={setMedia} ensureCase={ensureCase} />
+        <ImageSection title="Depois" section="resultado" primaryLabel="Depois" media={mediaOf("resultado")} allMedia={media} setAllMedia={setMedia} ensureCase={ensureCase} />
+        {options.length === 2 && <Compare options={options} />}
+        {videos("resultado", undefined, "Vídeo do resultado")}
+      </div>
+    );
+  };
   const text = (group: string, key: string, label: string, rows = 3, placeholder?: string) => (
     <div className="space-y-1.5">
       <Label htmlFor={`cc-${group}-${key}`} className="text-xs">{label}</Label>
@@ -310,6 +331,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
         </>}
         <ImageSection title="Fotografias de como o paciente chegou" hint="A primeira imagem vira a fotografia principal do antes; depois acrescente vistas, radiografias, tomografias e escaneamentos que se aplicarem."
           section="inicial" primaryLabel="Antes" media={mediaOf("inicial")} allMedia={media} setAllMedia={setMedia} ensureCase={ensureCase} />
+        {videos("inicial")}
       </div>
     ),
 
@@ -321,6 +343,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
           {text("planning", "alternativas", "Alternativas consideradas", 2)}{text("planning", "esperado", "Resultados esperados", 2)}{text("planning", "limitacoes", "Limitações previstas", 2)}
           <ImageSection title="Documentação do planejamento" hint="Planejamento digital, design CAD, enceramento, simulações e mock-ups. Simulação não é resultado: identifique no tipo da imagem."
             section="planejamento" media={mediaOf("planejamento")} allMedia={media} setAllMedia={setMedia} ensureCase={ensureCase} />
+          {videos("planejamento")}
         </>}
       </div>
     ),
@@ -339,7 +362,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
                   <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover etapa para cima" disabled={i === 0} onClick={() => move(-1)}><ArrowUp className="h-4 w-4" /></Button>
                   <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Mover etapa para baixo" disabled={i === steps.length - 1} onClick={() => move(1)}><ArrowDown className="h-4 w-4" /></Button>
                   <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Duplicar etapa" onClick={() => { const n = [...steps]; n.splice(i + 1, 0, { ...s, id: crypto.randomUUID(), title: `${s.title} (cópia)` }); touchSteps(n); }}><Copy className="h-4 w-4" /></Button>
-                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label="Excluir etapa" onClick={() => { if (window.confirm("Excluir esta etapa?")) touchSteps(steps.filter((x) => x.id !== s.id)); }}><Trash2 className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label="Excluir etapa" onClick={() => { if (window.confirm("Excluir esta etapa?")) { touchSteps(steps.filter((x) => x.id !== s.id)); set({ videos: (form.videos ?? []).filter((v: any) => v.step_id !== s.id) }); } }}><Trash2 className="h-4 w-4" /></Button>
                 </span>
               </header>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
@@ -348,6 +371,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
               </div>
               <div className="space-y-1.5"><Label htmlFor={`st-desc-${s.id}`} className="text-xs">Descrição do procedimento</Label><Textarea id={`st-desc-${s.id}`} rows={3} value={s.description ?? ""} onChange={(e) => upd({ description: e.target.value })} /></div>
               <ImageSection title="Documentação fotográfica" section="etapa" stepId={s.id} media={mediaOf("etapa", (m) => m.step_id === s.id)} allMedia={media} setAllMedia={setMedia} ensureCase={async () => { dirty.current = false; return save(); }} />
+              {videos("etapa", s.id, "Vídeos da etapa")}
               <ProductsField value={s.products ?? []} onChange={(products) => upd({ products })} />
               {!quick && (
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -362,6 +386,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
         <Button type="button" variant="outline" onClick={() => touchSteps([...steps, { id: crypto.randomUUID(), title: CC_WORKFLOW_SUGGESTIONS[steps.length] ?? "", products: [] }])}><Plus className="mr-1.5 h-4 w-4" /> Adicionar nova etapa</Button>
         {stepOnly && (
           <div className="space-y-4 border-t pt-4">
+            {beforeAfter()}
             <div className="space-y-2 rounded-lg border p-4">
               <h4 className="text-sm font-semibold">Autorizações</h4>
               <p className="text-xs text-muted-foreground">Necessárias para publicar. Nenhuma vem marcada: quem registra é o responsável pelo conteúdo.</p>
@@ -397,6 +422,7 @@ export function ClinicalCaseModal({ open, onOpenChange, caseId, authorLeadId, or
           {options.length === 2 && <Compare options={options} />}
           <ImageSection title="Fotografias de como o paciente ficou" hint="A primeira imagem vira a fotografia principal do depois. Acrescente outras vistas e exames finais."
             section="resultado" primaryLabel="Depois" media={mediaOf("resultado")} allMedia={media} setAllMedia={setMedia} ensureCase={ensureCase} />
+          {videos("resultado")}
           {text("result", "descricao", "Descrição do resultado alcançado", 4)}
           {!quick && <>
             <div className="space-y-2">

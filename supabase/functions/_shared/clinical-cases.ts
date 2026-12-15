@@ -55,6 +55,37 @@ export const CC_SECTIONS = {
 } as const;
 export type CcSection = keyof typeof CC_SECTIONS;
 
+/* ───────────── Vídeos (por link; o arquivo fica na plataforma de vídeo) ───────────── */
+
+export const CC_VIDEO_SECTIONS = ["inicial", "planejamento", "etapa", "resultado"] as const;
+export type CcVideoSection = typeof CC_VIDEO_SECTIONS[number];
+export interface CcVideo { id: string; url: string; title?: string | null; description?: string | null; section: CcVideoSection; step_id?: string | null }
+export interface CcVideoEmbed { provider: "YouTube" | "Vimeo" | "Panda Video" | "Instagram" | "Vídeo"; embed_url: string | null }
+
+/** Reconhece o endereço do vídeo. Devolve null quando não é um endereço https válido; `embed_url` null = só link (sem player). */
+export function ccVideoEmbed(raw: string | null | undefined): CcVideoEmbed | null {
+  let u: URL;
+  try { u = new URL(String(raw ?? "").trim()); } catch { return null; }
+  if (u.protocol !== "https:") return null;
+  const host = u.hostname.replace(/^www\.|^m\./, "").toLowerCase();
+  const idOk = (v: string | null | undefined) => (v && /^[\w-]{6,64}$/.test(v) ? v : null);
+  if (host === "youtu.be" || host === "youtube.com" || host === "youtube-nocookie.com") {
+    const parts = u.pathname.split("/").filter(Boolean);
+    const id = idOk(host === "youtu.be" ? parts[0] : u.searchParams.get("v") ?? (["embed", "shorts", "live"].includes(parts[0]) ? parts[1] : null));
+    return { provider: "YouTube", embed_url: id ? `https://www.youtube.com/embed/${id}` : null };
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const id = u.pathname.split("/").filter(Boolean).find((p) => /^\d{6,12}$/.test(p));
+    return { provider: "Vimeo", embed_url: id ? `https://player.vimeo.com/video/${id}` : null };
+  }
+  if (/^player-vz-[\w-]+\.tv\.pandavideo\.com(\.br)?$/.test(host)) {
+    const id = idOk(u.searchParams.get("v"));
+    return { provider: "Panda Video", embed_url: id ? `https://${host}/embed/?v=${id}` : null };
+  }
+  if (host === "instagram.com") return { provider: "Instagram", embed_url: null };
+  return { provider: "Vídeo", embed_url: null };
+}
+
 export const CC_WORKFLOW_SUGGESTIONS = [
   "Digitalização e aquisição de dados", "Planejamento e desenho CAD", "Preparação CAM", "Manufatura", "Limpeza", "Pós-cura",
   "Acabamento e caracterização", "Prova clínica", "Instalação", "Acompanhamento",
@@ -250,6 +281,8 @@ export function ccPublishBlockers(c: CcCaseLite): string[] {
     if (!String(c.title ?? "").trim()) out.push("Informe o título do step by step.");
     if (!(c.authors ?? []).some((a) => a.role === "autor_principal")) out.push("Defina o autor principal.");
     if (!(c.steps ?? []).some((s) => String(s.title ?? "").trim() && String(s.description ?? "").trim())) out.push("Adicione ao menos uma etapa com título e descrição.");
+    const live = (c.media ?? []).filter((m) => m.status !== "removed");
+    if (live.some((m) => m.section === "resultado" && m.is_primary) && !live.some((m) => m.section === "inicial" && m.is_primary)) out.push("Para a comparação antes e depois, envie a fotografia principal do antes.");
     for (const key of CC_STEP_REQUIRED_AUTHORIZATIONS) if (c.authorizations?.[key] !== true) out.push(`Falta registrar: ${CC_AUTHORIZATIONS[key]}.`);
     return out;
   }

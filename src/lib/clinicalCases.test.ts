@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ccCanTransition, ccConsolidateProducts, ccDatePrecision, ccDocumentedFollowup, ccElapsed, ccFollowupFolder, ccFormatDate,
-  ccMetaDescription, ccNextStatuses, ccOptimizedFilename, ccProfessionalFolder, ccPublishBlockers, ccQuickMissing, ccSlug, ccVisibleSteps,
+  ccMetaDescription, ccNextStatuses, ccOptimizedFilename, ccProfessionalFolder, ccPublishBlockers, ccQuickMissing, ccSlug, ccVideoEmbed, ccVisibleSteps,
 } from "./clinicalCases";
 
 test("datas aceitam dia, mês/ano ou só ano e nunca são completadas", () => {
@@ -94,4 +94,22 @@ test("step by step tem só autor, identificação e etapas, e publica sem dados 
   assert.deepEqual(ccPublishBlockers(step), []);
   assert.ok(ccPublishBlockers({ ...step, steps: [{ title: "Limpeza", description: "" }] }).some((m) => m.includes("ao menos uma etapa")));
   assert.ok(ccPublishBlockers({ ...step, authorizations: { veracidade: true } }).some((m) => m.includes("publicação")));
+});
+
+test("vídeo entra por link https: reconhece o player e recusa endereço inválido", () => {
+  assert.deepEqual(ccVideoEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10"), { provider: "YouTube", embed_url: "https://www.youtube.com/embed/dQw4w9WgXcQ" });
+  assert.equal(ccVideoEmbed("https://youtu.be/dQw4w9WgXcQ")?.embed_url, "https://www.youtube.com/embed/dQw4w9WgXcQ");
+  assert.equal(ccVideoEmbed("https://www.youtube.com/shorts/dQw4w9WgXcQ")?.embed_url, "https://www.youtube.com/embed/dQw4w9WgXcQ");
+  assert.equal(ccVideoEmbed("https://vimeo.com/123456789")?.embed_url, "https://player.vimeo.com/video/123456789");
+  assert.deepEqual(ccVideoEmbed("https://www.instagram.com/reel/AbC123/"), { provider: "Instagram", embed_url: null });
+  assert.equal(ccVideoEmbed("javascript:alert(1)"), null);
+  assert.equal(ccVideoEmbed("http://youtube.com/watch?v=dQw4w9WgXcQ"), null);
+  assert.equal(ccVideoEmbed("meu video"), null);
+});
+
+test("step by step com depois exige a fotografia do antes", () => {
+  const step = { mode: "step", title: "Caracterização", authors: [{ role: "autor_principal" }], steps: [{ title: "Acabamento", description: "Glaze." }], authorizations: { veracidade: true, publicacao: true } };
+  const after = { section: "resultado", is_primary: true, status: "completed" }, before = { section: "inicial", is_primary: true, status: "completed" };
+  assert.ok(ccPublishBlockers({ ...step, media: [after] } as any).some((m) => m.includes("antes")));
+  assert.deepEqual(ccPublishBlockers({ ...step, media: [after, before] } as any), []);
 });
