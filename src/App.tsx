@@ -105,7 +105,7 @@ function CanonicalProfessionalPageRoute() {
   if (slug.toLowerCase() !== canonicalSlug) {
     return <Navigate replace to={{ pathname: `/kol/${canonicalSlug}`, search: location.search, hash: location.hash }} />;
   }
-  return <ProfessionalCoursePortal variant="beyond" />;
+  return <ProfessionalCoursePortal variant={new URLSearchParams(location.search).has("acesso") ? undefined : "beyond"} />;
 }
 
 function RouteFallback() {

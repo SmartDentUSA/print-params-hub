@@ -1,0 +1,1 @@
+export { professionalPortalUrl } from "../../supabase/functions/_shared/professional-portal-url";

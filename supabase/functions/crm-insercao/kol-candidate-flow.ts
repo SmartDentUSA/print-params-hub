@@ -6,6 +6,7 @@
 //   KOL + Beatriz) → mensagem no grupo → nota completa no deal → timeline do lead.
 // Não toca em funis Vendas/CS: o deal vive só no pipeline KOL.
 import { mirrorDealToCrm } from "../_shared/crm-mirror.ts";
+import { professionalPortalUrl } from "../_shared/professional-portal-url.ts";
 import { z } from "npm:zod@3.23.8";
 import { piperunGet, piperunPost, addDealNote, normalizePipeRunDealStatus } from "../_shared/piperun-field-map.ts";
 import { findPersonByContact, validateCachedPerson, isValidEmailTld } from "../_shared/piperun-person-resolver.ts";
@@ -20,7 +21,6 @@ import {
 } from "./kol-candidate.ts";
 
 const PIPERUN_KEY = Deno.env.get("PIPERUN_API_KEY") ?? "";
-const PORTAL_BASE = Deno.env.get("PUBLIC_SITE_URL") || "https://www.smartdent.com.br";
 /** Beatriz Marketing Smart Dent (oraculosmartdent@gmail.com · 5516997501531). */
 const BEATRIZ_TM_ID = "09166137-34a0-40a8-8857-211eda7a2233";
 /** Celular Comercial (5516981596947): cria o grupo do candidato e envia a mensagem. */
@@ -146,7 +146,7 @@ export async function runKolCandidate(deps: {
       token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, "0")).join("");
       await sb.from("professional_portal_tokens").insert({ token, lead_id: prof.id, created_by: "kol_candidato_agenda", expires_at: new Date(Date.now() + 90 * 86400000).toISOString() });
     }
-    portalUrl = `${PORTAL_BASE}/portal-cursos/${token}`;
+    portalUrl = professionalPortalUrl(profName, token!);
     regPatch.portal_url = portalUrl;
   }
   steps.push({ step: "portal", ok: true, detail: portalUrl });

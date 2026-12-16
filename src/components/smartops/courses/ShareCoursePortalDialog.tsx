@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { getPublicOrigin } from "@/utils/publicOrigin";
+import { professionalPortalUrl } from "@/lib/professionalPortalUrl";
+import { professionalPublicName } from "@/lib/professionalName";
 import { Copy, Link2, Loader2, MessageCircle, Mail, ShieldOff } from "lucide-react";
 
 interface TokenRow {
@@ -22,7 +23,7 @@ interface TokenRow {
 interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  professional: { id: string; nome: string | null; email: string | null; prof_wa_ddi?: string | null; prof_wa_number?: string | null };
+  professional: { id: string; nome: string | null; prof_display_name?: string | null; email: string | null; prof_wa_ddi?: string | null; prof_wa_number?: string | null };
 }
 
 const makeToken = () => {
@@ -53,7 +54,8 @@ export default function ShareCoursePortalDialog({ open, onOpenChange, profession
     if (open) void load();
   }, [open, load]);
 
-  const urlFor = (t: string) => `${getPublicOrigin()}/portal-cursos/${t}`;
+  const publicName = professionalPublicName(professional);
+  const urlFor = (t: string) => professionalPortalUrl(publicName, t);
 
   const generate = async () => {
     // O link do portal é único por profissional: reutiliza o token ativo mais recente
@@ -104,14 +106,14 @@ export default function ShareCoursePortalDialog({ open, onOpenChange, profession
 
   const waHref = (t: string) => {
     const digits = `${professional.prof_wa_ddi ?? "55"}${(professional.prof_wa_number ?? "").replace(/\D/g, "")}`;
-    const msg = `Olá ${professional.nome ?? ""}! Este é o seu Portal Profissional Parceiro na Smart Dent, onde você acompanha toda a parceria (indicações, comissões, inscritos e engajamento) e gerencia seu perfil e seus cursos: ${urlFor(t)}`;
+    const msg = `Olá ${publicName}! Este é o seu Portal Profissional Parceiro na Smart Dent, onde você acompanha toda a parceria (indicações, comissões, inscritos e engajamento) e gerencia seu perfil e seus cursos: ${urlFor(t)}`;
     const base = digits.length > 6 ? `https://wa.me/${digits}` : "https://wa.me/";
     return `${base}?text=${encodeURIComponent(msg)}`;
   };
 
   const mailHref = (t: string) =>
     `mailto:${professional.email ?? ""}?subject=${encodeURIComponent("Sua página de profissional — Smart Dent")}&body=${encodeURIComponent(
-      `Olá ${professional.nome ?? ""},\n\nEsta é a sua página exclusiva na Smart Dent, onde você gerencia seu perfil e seus cursos (inclusive adicionar novos):\n${urlFor(t)}\n\nO link é pessoal e expira automaticamente.`,
+      `Olá ${publicName},\n\nEsta é a sua página exclusiva na Smart Dent, onde você gerencia seu perfil e seus cursos (inclusive adicionar novos):\n${urlFor(t)}\n\nO link é pessoal e expira automaticamente.`,
     )}`;
 
   const status = (t: TokenRow) => {
@@ -128,7 +130,7 @@ export default function ShareCoursePortalDialog({ open, onOpenChange, profession
         </DialogHeader>
 
         <p className="text-sm text-muted-foreground">
-          Gere o link do Portal Profissional Parceiro de {professional.nome ?? professional.email}, onde ele acompanha a parceria (indicações, comissões, inscritos e engajamento) e gerencia o próprio perfil e os cursos — sem precisar de login.
+          Gere o link do Portal Profissional Parceiro de {publicName || professional.email}, onde ele acompanha a parceria (indicações, comissões, inscritos e engajamento) e gerencia o próprio perfil e os cursos — sem precisar de login. Os links antigos continuam funcionando e redirecionam para o novo endereço.
         </p>
 
         <div className="flex items-end gap-2">

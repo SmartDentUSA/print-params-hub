@@ -4,6 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { beyondPageStoredSlug, beyondPageUrl } from "../_shared/beyond-page.ts";
+import { professionalPortalUrl } from "../_shared/professional-portal-url.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -61,7 +62,7 @@ async function findKol(phone: string) {
   const key = phone.replace(/\D/g, "").slice(-10);
   if (key.length !== 10) return null;
   const { data } = await admin.from("lia_attendances")
-    .select("id, nome, prof_wa_ddi, prof_wa_number, wa_phone, telefone_normalized")
+    .select("id, nome, prof_display_name, prof_wa_ddi, prof_wa_number, wa_phone, telefone_normalized")
     .eq("kol_phone_key", key).eq("is_kol", true).is("merged_into", null).limit(2);
   return data && data.length === 1 ? { ...data[0], key } : null;
 }
@@ -125,7 +126,7 @@ Deno.serve(async (req) => {
           if (tErr) throw tErr;
         }
       }
-      const portalUrl = beyondSlug ? beyondPageUrl(beyondSlug, base) : `${base}/portal-cursos/${portalToken}`;
+      const portalUrl = beyondSlug ? beyondPageUrl(beyondSlug) : professionalPortalUrl(kol.prof_display_name || kol.nome, portalToken!);
       const code = String(Math.floor(100000 + Math.random() * 900000));
       // Sessões anteriores não verificadas são revogadas para valer só o código novo
       await admin.from("kol_access_sessions").update({ revoked_at: nowIso })

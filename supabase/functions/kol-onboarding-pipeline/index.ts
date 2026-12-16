@@ -4,6 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { ensureReferralForm } from "../_shared/kol-referral-form.ts";
+import { professionalPortalUrl } from "../_shared/professional-portal-url.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -69,7 +70,7 @@ Deno.serve(async (req) => {
 
     const { data: lead } = await admin
       .from("lia_attendances")
-      .select("id, nome, email, is_kol, prof_kol_commissions, prof_kol_coupons, prof_specialist_team_member_id")
+      .select("id, nome, prof_display_name, email, is_kol, prof_kol_commissions, prof_kol_coupons, prof_specialist_team_member_id")
       .eq("id", leadId)
       .maybeSingle();
     if (!lead) return json({ error: "Ficha não encontrada." }, 404);
@@ -168,8 +169,7 @@ Deno.serve(async (req) => {
         expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
       });
     }
-    const base = Deno.env.get("PUBLIC_SITE_URL") || "https://www.smartdent.com.br";
-    steps.push({ step: "acesso", ok: true, detail: `Portal: ${base}/portal-cursos/${portalToken} (login também por celular em /portal-profissional).` });
+    steps.push({ step: "acesso", ok: true, detail: `Portal: ${professionalPortalUrl(lead.prof_display_name || lead.nome, portalToken!)} (login também por celular em /portal-profissional).` });
 
     // 8) CRM: deal no funil KOLs (107400) com nota completa (cupons, formulários, comissionamento)
     const { data: crmRes, error: crmErr } = await admin.functions.invoke("kol-crm-sync", {

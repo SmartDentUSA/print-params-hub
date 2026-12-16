@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { professionalPublicName } from "@/lib/professionalName";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -73,6 +73,9 @@ const SECTIONS: { key: SectionKey; label: string; icon: typeof BarChart3 }[] = [
 
 export default function ProfessionalCoursePortal({ variant }: { variant?: "beyond" } = {}) {
   const { token: routeToken = "", slug: routeSlug = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const linkToken = new URLSearchParams(location.search).get("acesso") || routeToken;
   // Página pública do profissional (/kol/<nome.inicial>): mesmo portal, sem as abas da parceria KOL.
   const beyond = variant === "beyond";
   // O identificador estável mantém as sessões criadas pelos endereços antigos.
@@ -82,7 +85,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
   const sections = beyond ? SECTIONS.filter((s) => !(BEYOND_HIDDEN_SECTIONS as readonly string[]).includes(s.key)) : SECTIONS;
   const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem(storageKey) ?? "");
   // Link com token (legado) OU sessão de celular verificada — a edge aceita ambos no campo token
-  const token = beyond ? sessionToken : routeToken || sessionToken;
+  const token = beyond ? sessionToken : linkToken || sessionToken;
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [invalid, setInvalid] = useState(false);
@@ -113,6 +116,14 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
     setLoading(true);
     try {
       const data = await call("bootstrap");
+      if (!beyond && linkToken && data.portal_url) {
+        const canonical = new URL(data.portal_url);
+        const search = new URLSearchParams(location.search);
+        search.set("acesso", linkToken);
+        if (location.pathname !== canonical.pathname) {
+          navigate({ pathname: canonical.pathname, search: `?${search}`, hash: location.hash }, { replace: true });
+        }
+      }
       setProfile(data.professional ?? null);
       setSpecialist(data.specialist ?? null);
       setCourses((data.courses ?? []) as ProfessionalCourse[]);
@@ -126,7 +137,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
     } finally {
       setLoading(false);
     }
-  }, [call, toast, token, beyond, storageKey]);
+  }, [call, toast, token, beyond, storageKey, linkToken, location.pathname, location.search, location.hash, navigate]);
 
   useEffect(() => {
     void load();

@@ -13,6 +13,7 @@ import { syncProfessionalToCrm } from "./piperun-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { ensureReferralForm } from "../_shared/kol-referral-form.ts";
 import { beyondPageStoredSlug } from "../_shared/beyond-page.ts";
+import { professionalPortalUrl } from "../_shared/professional-portal-url.ts";
 
 // Pasta principal dos KOLs no Google Drive (contratos assinados)
 const KOL_DRIVE_PARENT_FOLDER = "16jeyfsU5dhzbYvYpk0d7d8_HFe_HnC9S";
@@ -239,7 +240,8 @@ Deno.serve(async (req) => {
       } catch (e) {
         console.warn("[portal] specialist", e);
       }
-      return json({ professional: prof, courses: courses ?? [], specialist });
+      return json({ professional: prof, courses: courses ?? [], specialist,
+        portal_url: professionalPortalUrl(prof?.prof_display_name || prof?.nome, token) });
     }
 
     // Consulta pública de CNPJ (Receita via BrasilAPI) — só leitura, sem gravar
