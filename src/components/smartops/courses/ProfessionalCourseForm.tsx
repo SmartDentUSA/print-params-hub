@@ -92,7 +92,7 @@ export default function ProfessionalCourseForm({ value, onChange, onUploadCover,
         onChange({ [field]: data.video_player } as Partial<ProfessionalCourseDraft>);
         toast.success(data.saved ? "Vídeo trocado e já gravado no curso" : "Vídeo enviado. Clique em Salvar curso para gravar a troca.");
       } else {
-        toast.info(`Vídeo enviado (ID ${data.pandavideo_id}). O link aparece quando o Panda terminar o processamento.`);
+        toast.info(data.pending_save ? "Vídeo enviado. O Panda ainda está processando: o link novo será gravado no curso sozinho em até 2 minutos." : `Vídeo enviado (ID ${data.pandavideo_id}). O link aparece quando o Panda terminar o processamento.`);
       }
     } catch (e: any) {
       toast.error(`Falha no envio: ${e.message}`);

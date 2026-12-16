@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { professionalPublicName } from "@/lib/professionalName";
+import { withoutUntouchedVideos } from "@/lib/courseVideoDraft";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -157,7 +158,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
     }
     setSaving(true);
     try {
-      await call("save_course", { course: draft });
+      await call("save_course", { course: withoutUntouchedVideos(draft as any, draft.id ? (courses.find((c) => c.id === draft.id) as any) : null) });
       toast({ title: "Curso salvo com sucesso" });
       setDraft(null);
       await load();

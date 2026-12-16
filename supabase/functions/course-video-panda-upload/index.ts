@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
     let course: any = null;
     let profName = "";
     if (/^[0-9a-f-]{36}$/i.test(courseId)) {
-      const { data: c } = await admin.from("professional_courses").select("id, title, producer_lead_id, status").eq("id", courseId).maybeSingle();
+      const { data: c } = await admin.from("professional_courses").select("id, title, producer_lead_id, status, reels_social_post_id").eq("id", courseId).maybeSingle();
       if (c && (!portalLeadId || c.producer_lead_id === portalLeadId)) {
         course = c;
         const { data: l } = await admin.from("lia_attendances").select("nome, prof_display_name").eq("id", c.producer_lead_id).is("merged_into", null).maybeSingle();
@@ -130,20 +130,38 @@ Deno.serve(async (req) => {
     // Horizontal: o vídeo novo já fica gravado no curso, sem depender do "Salvar curso".
     // Pelo portal, curso publicado ou em análise segue a regra do save_course (só a equipe altera).
     let saved = false;
-    if (course && orientation === "horizontal" && state?.video_player) {
-      const locked = !!portalLeadId && ["publicado", "em_analise"].includes(String(course.status));
-      if (!locked) {
-        const { error: ue } = await admin.from("professional_courses").update({ video_url: state.video_player }).eq("id", course.id);
-        if (ue) console.error("[video_url]", ue.message); else saved = true;
-      }
+    const locked = !!portalLeadId && ["publicado", "em_analise"].includes(String(course?.status));
+    if (course && orientation === "horizontal" && state?.video_player && !locked) {
+      const { error: ue } = await admin.from("professional_courses").update({ video_url: state.video_player }).eq("id", course.id);
+      if (ue) console.error("[video_url]", ue.message); else saved = true;
+    }
+    // Panda ainda sem player: segue consultando em segundo plano e grava o link quando sair,
+    // para a troca nunca se perder (o formulário não recebeu o link novo).
+    if (course && !state?.video_player && !(orientation === "horizontal" && locked)) {
+      const late = (async () => {
+        for (let i = 0; i < 24; i++) {
+          await new Promise((r) => setTimeout(r, 5000));
+          const st = await getPandaVideo(videoId).catch(() => null);
+          if (!st?.video_player) continue;
+          if (orientation === "horizontal") await admin.from("professional_courses").update({ video_url: st.video_player }).eq("id", course.id);
+          else await admin.from("professional_courses").update({ reels_video_url: st.video_player }).eq("id", course.id).eq("reels_pandavideo_id", videoId);
+          return;
+        }
+        console.error("[late-player] sem player após 2 min", videoId);
+      })().catch((e) => console.error("[late-player]", e));
+      // @ts-ignore EdgeRuntime existe no Supabase
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(late);
     }
     if (course && orientation === "vertical") {
       await admin.from("professional_courses").update({
         reels_pandavideo_id: videoId,
         reels_storage_path: storagePath,
         ...(state?.video_player ? { reels_video_url: state.video_player } : {}),
-        reels_social_status: storagePath ? "pending" : "error",
-        reels_social_error: storagePath ? null : "Cópia do vídeo para as redes falhou",
+        // Já publicado nas redes: a troca não gera nova publicação nem muda o estado dela
+        ...(course.reels_social_post_id && storagePath ? {} : {
+          reels_social_status: storagePath ? "pending" : "error",
+          reels_social_error: storagePath ? null : "Cópia do vídeo para as redes falhou",
+        }),
       }).eq("id", course.id);
       saved = !!state?.video_player;
       if (storagePath) {
@@ -161,7 +179,7 @@ Deno.serve(async (req) => {
     return json({
       pandavideo_id: videoId, title, folder_id: folderId,
       video_player: state?.video_player ?? null, thumbnail: state?.thumbnail ?? null,
-      status: state?.status ?? "uploaded", pipeline, saved,
+      status: state?.status ?? "uploaded", pipeline, saved, pending_save: !!course && !state?.video_player,
     });
   } catch (e) {
     console.error("[course-video-panda-upload]", e);

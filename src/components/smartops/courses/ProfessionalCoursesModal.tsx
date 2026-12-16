@@ -12,6 +12,7 @@ import { emptyCourseDraft, COURSE_MODALITIES, COURSE_STATUS, type ProfessionalCo
 import { getCourseStatusBadge } from "@/lib/courseStatusBadge";
 import { normalizeInstructorName } from "@/lib/instructorNameMatch";
 import { cn } from "@/lib/utils";
+import { withoutUntouchedVideos } from "@/lib/courseVideoDraft";
 
 type SmartDentCourse = { id: string; title: string; modality: string | null; instructor_name: string | null; recommend_professional_ids: string[] | null };
 
@@ -159,7 +160,8 @@ export default function ProfessionalCoursesModal({ open, onOpenChange, professio
       }
 
       if (draft.id) {
-        const { error } = await supabase.from("professional_courses").update(payload).eq("id", draft.id);
+        const body = withoutUntouchedVideos(payload, courses.find((c) => c.id === draft.id) as any);
+        const { error } = await supabase.from("professional_courses").update(body).eq("id", draft.id);
         if (error) throw error;
       } else {
         const { error } = await supabase.from("professional_courses").insert({ ...payload, created_source: "admin" });
