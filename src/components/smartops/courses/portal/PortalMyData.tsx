@@ -22,6 +22,7 @@ export interface PortalAddress {
 export interface PortalProfile {
   id: string;
   nome: string | null;
+  prof_display_name?: string | null;
   email: string | null;
   prof_photo_url: string | null;
   prof_cro: string | null;

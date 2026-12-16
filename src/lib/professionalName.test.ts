@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { professionalNameFields } from "./professionalName";
+import { professionalNameFields, professionalPublicName } from "./professionalName";
 
 test("nome artístico não altera o nome original do lead com CNPJ", () => {
   const original = { nome: "Clínica Odontológica Ltda", empresa_cnpj: "12345678000190" };
@@ -17,4 +17,14 @@ test("novo profissional mantém nome cadastral separado do nome artístico", () 
   assert.deepEqual(professionalNameFields(" João da Silva ", " Dr. João ", false), {
     nome: "João da Silva", prof_display_name: "Dr. João",
   });
+});
+
+test("portal usa nome de guerra sem alterar razão social", () => {
+  const profile = { nome: "ARTIFICIO PROTESE E PRODUTOS ODONTOLOGICOS LTDA", prof_display_name: "Franscisco Mello" };
+  assert.equal(professionalPublicName(profile), "Franscisco Mello");
+  assert.equal(profile.nome, "ARTIFICIO PROTESE E PRODUTOS ODONTOLOGICOS LTDA");
+});
+
+test("sem nome de guerra usa nome cadastral", () => {
+  assert.equal(professionalPublicName({ nome: "Nome Cadastral", prof_display_name: "  " }), "Nome Cadastral");
 });

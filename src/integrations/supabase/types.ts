@@ -44844,6 +44844,10 @@ export type Database = {
         Returns: undefined
       }
       fn_event_slugify: { Args: { p: string }; Returns: string }
+      fn_event_speaker_public_names: {
+        Args: { p_speakers: Json }
+        Returns: Json
+      }
       fn_event_store_breakdown: {
         Args: { p_event_id?: string }
         Returns: {

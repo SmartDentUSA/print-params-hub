@@ -255,18 +255,18 @@ async function uploadPhoto(eventId: string, base64: string, ext: string) {
 async function listProfessionals() {
   const { data, error } = await admin
     .from("lia_attendances")
-    .select("id, nome, email, especialidade, prof_cro, prof_photo_url, prof_mini_cv, instagram, prof_updated_at, prof_public_slug")
+    .select("id, nome, prof_display_name, email, especialidade, prof_cro, prof_photo_url, prof_mini_cv, instagram, prof_updated_at, prof_public_slug")
     .is("merged_into", null)
     .not("prof_photo_url", "is", null)
     .order("prof_updated_at", { ascending: false, nullsFirst: false })
     .limit(500);
   if (error) throw error;
   return (data ?? [])
-    .filter((p: any) => String(p.nome || "").trim().length > 2)
+    .filter((p: any) => String(p.prof_display_name || p.nome || "").trim().length > 2)
     .map((p: any) => ({
       id: p.id,
       slug: p.prof_public_slug || "",
-      name: String(p.nome).trim(),
+      name: String(p.prof_display_name || p.nome).trim(),
       instagram: p.instagram ? `@${handleOf(p.instagram)}` : "",
       photo_url: p.prof_photo_url || "",
       specialty: p.especialidade || "",

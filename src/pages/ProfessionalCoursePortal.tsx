@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { professionalPublicName } from "@/lib/professionalName";
 import { useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -204,7 +205,8 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
     );
   }
 
-  const initials = (profile.nome ?? profile.email ?? "?")
+  const displayName = professionalPublicName(profile) || profile.email || "Profissional";
+  const initials = displayName
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
@@ -258,7 +260,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
           {profile.prof_photo_url ? (
             <img
               src={profile.prof_photo_url}
-              alt={profile.nome ?? "Profissional"}
+              alt={displayName}
               className="w-11 h-11 rounded-full object-cover ring-2 ring-primary/30 ring-offset-2 ring-offset-card shrink-0"
             />
           ) : (
@@ -267,7 +269,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
             </div>
           )}
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">{profile.nome ?? profile.email}</div>
+            <div className="text-sm font-semibold truncate">{displayName}</div>
             <Badge variant="secondary" className="mt-1 text-[10px] font-medium">{beyond ? "Membro da comunidade" : "Parceiro KOL"}</Badge>
           </div>
         </div>
@@ -290,7 +292,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
             {profile.prof_photo_url ? (
               <img
                 src={profile.prof_photo_url}
-                alt={profile.nome ?? "Profissional"}
+                alt={displayName}
                 className="w-8 h-8 rounded-full object-cover border border-primary/20 shrink-0"
               />
             ) : (
@@ -299,7 +301,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
               </div>
             )}
             <div className="min-w-0">
-              <div className="text-sm font-semibold truncate">{profile.nome ?? profile.email}</div>
+              <div className="text-sm font-semibold truncate">{displayName}</div>
               <div className="text-xs text-muted-foreground">{portalName}</div>
             </div>
           </div>
@@ -325,7 +327,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
                     <div className="min-w-0">
                       <h1 className="text-xl font-semibold tracking-tight truncate">{active.label}</h1>
                       <p className="text-sm text-muted-foreground truncate">
-                        {profile.nome ?? profile.email} · {portalName}
+                        {displayName} · {portalName}
                       </p>
                     </div>
                   </div>
@@ -377,13 +379,13 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
 
             {section === "colaboracao" && (
               <section className="space-y-4">
-                <PortalCollabCourseStats call={call} profName={profile.nome ?? ""} />
+                <PortalCollabCourseStats call={call} profName={displayName} />
               </section>
             )}
 
             {section === "social" && (
               <section className="space-y-4">
-                <PortalSocialStats call={call} photoUrl={profile.prof_photo_url} profName={profile.nome ?? ""} />
+                <PortalSocialStats call={call} photoUrl={profile.prof_photo_url} profName={displayName} />
               </section>
             )}
 
@@ -434,7 +436,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
                             {(c as any).review_note && c.status === "rascunho" && (
                               <p className="text-xs mt-1.5 text-destructive">Ajustes pedidos pela equipe: {(c as any).review_note}</p>
                             )}
-                            <PortalOwnCourseStats courseId={c.id} courseTitle={c.title} call={call} profName={profile.nome ?? ""} />
+                            <PortalOwnCourseStats courseId={c.id} courseTitle={c.title} call={call} profName={displayName} />
                           </div>
                           <div className="flex gap-1 shrink-0">
                             {c.status === "rascunho" && (
