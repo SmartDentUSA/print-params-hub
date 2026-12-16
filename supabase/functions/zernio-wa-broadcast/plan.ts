@@ -134,18 +134,8 @@ export function planSlots<T>(leads: T[], opts: { perHour?: number | null; perDay
   return slots;
 }
 
-/** Campos do sistema que podem entrar no meio de um texto livre: "{primeiro_nome}". */
-export const TOKEN_DEFAULTS: Record<string, string> = { primeiro_nome: 'colega' };
-
-/** Troca {campo} pelo valor do lead (campo vazio → padrão do campo ou nada) e limpa espaços duplos. */
-export function fillTokens(text: string, valueOf: (key: string) => string | null): string {
-  const out = String(text ?? '').replace(/\{([a-z_]+)\}/g, (m, key: string) => {
-    const v = valueOf(key);
-    if (v == null) return m; // não é campo do sistema: fica como foi digitado
-    return v || TOKEN_DEFAULTS[key] || '';
-  });
-  return out.replace(/ {2,}/g, ' ').replace(/ +([,.!?;:])/g, '$1').trim();
-}
+export { fillTokens, TOKEN_DEFAULTS } from '../_shared/wa-template-vars.ts';
+import { TOKEN_DEFAULTS } from '../_shared/wa-template-vars.ts';
 
 /** Valida o limite diário e o custo por mensagem vindos do navegador. */
 export function validateDailyAndCost(perDay: unknown, cost: unknown): string | null {

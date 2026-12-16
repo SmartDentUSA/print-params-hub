@@ -8,7 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import {
   MAX_TEST_PHONES, MEDIA_HEADERS, TEST_LEAD_ID, broadcastKeepsHeaderMedia, checkHeaderImage, isPublicHttpsUrl,
-  chunk, contactNameFor, fillTokens, groupKeyValues, namesToPatch, phoneVariants, RECIPIENTS_PER_BROADCAST, wantedNameMap, pickNameVarIndex, planSlots, resolveButtons,
+  chunk, contactNameFor, groupKeyValues, namesToPatch, phoneVariants, RECIPIENTS_PER_BROADCAST, wantedNameMap, pickNameVarIndex, planSlots, pushIntoWindow, resolveButtons,
   templateMeta, validateDailyAndCost, validateSchedule,
 } from './plan.ts';
 import { buildButtonReplies, resolveFormIdForLink } from '../_shared/wa-button-replies.ts';
@@ -16,6 +16,8 @@ import { type PendingAttempt, recordFailedAttempt, shouldRecordFailure } from '.
 import { controlCampaign, CONTROL_STATES } from './control.ts';
 import { isAdminUser } from '../_shared/admin-role.ts';
 import { z as schema } from 'npm:zod@3';
+import { FIELDS, LEAD_COLS, resolveVar, type VarSpec } from '../_shared/wa-template-vars.ts';
+import { crmRuleButtons, crmTemplateProblem, renderTemplateBody } from '../_shared/crm-wa-dispatch.ts';
 
 const ZERNIO = 'https://zernio.com/api/v1';
 const json = (b: unknown, s = 200) =>
@@ -59,31 +61,6 @@ function e164(p: string | null | undefined): string | null {
   return d.length >= 12 && d.length <= 13 ? d : null;
 }
 
-type VarSpec = { source: 'field' | 'literal'; value: string; fallback?: string };
-const firstName = (n: any) => String(n ?? '').trim().split(/\s+/)[0] ?? '';
-const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
-const FIELDS: Record<string, (l: any) => string> = {
-  primeiro_nome: (l) => titleCase(firstName(l.nome)),
-  nome: (l) => String(l.nome ?? '').trim(),
-  empresa: (l) => String(l.empresa_nome ?? '').trim(),
-  cidade: (l) => String(l.cidade ?? l.empresa_cidade ?? '').trim(),
-  uf: (l) => String(l.uf ?? l.empresa_uf ?? '').trim(),
-  especialidade: (l) => String(l.especialidade ?? '').trim(),
-  produto_interesse: (l) => String(l.produto_interesse ?? '').trim(),
-  vendedor: (l) => String(l.proprietario_lead_crm ?? '').trim(),
-  ultimo_formulario: (l) => String(l.form_name ?? '').trim(),
-  cupom: (l) => String(l.lojaintegrada_cupom_desconto ?? '').trim(),
-  email: (l) => String(l.email ?? '').trim(),
-};
-const LEAD_COLS = 'nome,email,empresa_nome,cidade,empresa_cidade,uf,empresa_uf,especialidade,produto_interesse,proprietario_lead_crm,form_name,lojaintegrada_cupom_desconto';
-function resolveVar(v: VarSpec, l: any): string {
-  // Texto livre aceita campos do sistema no meio da frase: "Oi {primeiro_nome}, ...".
-  const raw = v.source === 'literal'
-    ? fillTokens(String(v.value ?? ''), (k) => (FIELDS[k] ? FIELDS[k](l) : null))
-    : FIELDS[v.value](l);
-  const out = raw || String(v.fallback ?? '').trim();
-  return (out || '-').replace(/[\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 1000);
-}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -93,10 +70,16 @@ Deno.serve(async (req) => {
 
   // Auth: somente equipe interna
   const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
-  const { data: u } = await admin.auth.getUser(token);
-  if (!u?.user) return json({ error: 'unauthorized' }, 401);
-  const { data: isStaff } = await admin.rpc('fn_is_internal_staff', { _user_id: u.user.id });
-  if (!isStaff) return json({ error: 'forbidden' }, 403);
+  // Chamada interna do CRM (crm-actions, com a chave de serviço): o CRM já conferiu o vendedor e montou o público.
+  const internal = !!token && token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  let u: { user: { id: string } } | null = null;
+  if (!internal) {
+    const { data } = await admin.auth.getUser(token);
+    if (!data?.user) return json({ error: 'unauthorized' }, 401);
+    const { data: isStaff } = await admin.rpc('fn_is_internal_staff', { _user_id: data.user.id });
+    if (!isStaff) return json({ error: 'forbidden' }, 403);
+    u = { user: { id: data.user.id } };
+  }
 
   // A Zernio limita pedidos por minuto (600 nesta conta): espera quando a cota está acabando e,
   // se mesmo assim vier 429, aguarda o Retry-After e tenta de novo, em vez de derrubar o grupo.
@@ -126,6 +109,15 @@ Deno.serve(async (req) => {
   let p: any = {};
   try { p = await req.json(); } catch { /* */ }
   const action = String(p.action ?? '');
+  if (internal) {
+    if (action !== 'send' || !UUID_RE.test(String(p.actingUserId ?? ''))) return json({ error: 'forbidden' }, 403);
+    u = { user: { id: String(p.actingUserId) } };
+  }
+  if (!u) return json({ error: 'unauthorized' }, 401);
+  const CrmCtx = schema.object({
+    template_id: schema.string().uuid(), seller_member_id: schema.string().uuid(), seller_name: schema.string().min(1).max(200),
+    seller_phone: schema.string().regex(/^\d{12,15}$/), seller_photo_url: schema.string().url().startsWith('https://').nullable(),
+  });
 
   // Disparo real que falhar antes de existir a sessão da campanha é registrado no histórico com o motivo.
   let attempt: PendingAttempt | null = null;
@@ -162,8 +154,75 @@ Deno.serve(async (req) => {
       return json({ templates: list });
     }
 
+    if (action === 'save_crm_template') {
+      if (!(await isAdminUser(admin, u.user.id))) return json({ error: 'Somente administradores liberam modelos para o CRM' }, 403);
+      const parsed = schema.object({
+        name: schema.string().trim().min(1).max(200), description: schema.string().max(2000).nullish(),
+        accountId: schema.string().min(1).max(100), profileId: schema.string().min(1).max(100), accountLabel: schema.string().max(200).nullish(),
+        templateName: schema.string().min(1).max(200), language: schema.string().min(1).max(20),
+        variableMap: schema.array(schema.object({ source: schema.enum(['field', 'literal']), value: schema.string().max(1000), fallback: schema.string().max(1000).optional() })).max(30),
+        headerMediaUrl: schema.string().max(2000).nullish(),
+        buttonLinks: schema.record(schema.string().max(2000)).nullish(), buttonReplies: schema.record(schema.string().max(1000)).nullish(),
+        perHour: schema.union([schema.number(), schema.string()]).nullish(), perDay: schema.union([schema.number(), schema.string()]).nullish(),
+        costPerMessage: schema.union([schema.number(), schema.string()]).nullish(), eventId: schema.string().uuid().nullish(),
+      }).safeParse(p);
+      if (!parsed.success) return json({ error: 'Dados do modelo inválidos', fields: parsed.error.flatten().fieldErrors }, 400);
+      const d = parsed.data;
+      const tb = await z(`/whatsapp/templates?accountId=${encodeURIComponent(d.accountId)}&status=APPROVED`);
+      const tplRaw = (tb.templates ?? tb.data ?? []).find((t: any) => t.name === d.templateName && t.language === d.language
+        && String(t.status ?? '').toUpperCase() === 'APPROVED');
+      if (!tplRaw) return json({ error: `Template ${d.templateName} (${d.language}) não está aprovado nesta conta` }, 400);
+      const meta = templateMeta(tplRaw);
+      if (meta.headerType === 'LOCATION') return json({ error: 'Templates com cabeçalho de localização não são suportados' }, 400);
+      const crmProblem = crmTemplateProblem(meta.buttons);
+      if (crmProblem) return json({ error: crmProblem }, 400);
+      const headerMediaUrl = String(d.headerMediaUrl ?? '').trim();
+      const mediaHeader = MEDIA_HEADERS.includes(meta.headerType);
+      if (mediaHeader && !isPublicHttpsUrl(headerMediaUrl)) return json({ error: 'Imagem da campanha obrigatória (link público https)' }, 400);
+      if (meta.headerType === 'IMAGE') {
+        const mediaErr = await checkRemoteImage(headerMediaUrl);
+        if (mediaErr) return json({ error: mediaErr }, 400);
+      }
+      const btn = resolveButtons(meta.buttons, d.buttonLinks ?? null);
+      if ('error' in btn) return json({ error: btn.error }, 400);
+      const br = buildButtonReplies(meta.buttons, d.buttonLinks ?? null, d.buttonReplies ?? null);
+      if ('error' in br) return json({ error: br.error }, 400);
+      if (d.variableMap.length < meta.vars) return json({ error: 'Preencha todas as variáveis do modelo' }, 400);
+      for (const v of d.variableMap) {
+        if (v.source === 'field' && !FIELDS[v.value]) return json({ error: `campo inválido: ${v.value}` }, 400);
+        if (v.source === 'literal' ? !v.value.trim() : !String(v.fallback ?? '').trim()) return json({ error: 'Toda variável precisa de um valor ou de um texto alternativo' }, 400);
+      }
+      const limitErr = validateDailyAndCost(d.perDay, d.costPerMessage);
+      if (limitErr) return json({ error: limitErr }, 400);
+      const perHour = d.perHour == null || d.perHour === '' ? null : Number(d.perHour);
+      if (perHour != null && (!Number.isInteger(perHour) || perHour < 1 || perHour > 100000)) return json({ error: 'Máximo por hora inválido' }, 400);
+      if (d.eventId) {
+        const { data: event } = await admin.from('smartops_events').select('id').eq('id', d.eventId).maybeSingle();
+        if (!event) return json({ error: 'Evento não encontrado' }, 400);
+      }
+      const { data: who } = await admin.auth.admin.getUserById(u.user.id);
+      const { data: saved, error: saveErr } = await admin.from('crm_wa_templates').insert({
+        name: d.name, description: d.description?.trim() || null, account_id: d.accountId, profile_id: d.profileId, account_label: d.accountLabel ?? null,
+        template_name: d.templateName, language: d.language, variable_map: d.variableMap,
+        header_type: meta.headerType, header_media_url: mediaHeader ? headerMediaUrl : null,
+        body_text: meta.body, footer_text: meta.footer || null, buttons: meta.buttons.map((b) => ({ type: b.type, text: b.text })),
+        // Os dois primeiros botões têm função fixa no CRM (SDR e vendedor); links e respostas valem do terceiro em diante.
+        button_links: Object.fromEntries(Object.entries(btn.stored).filter(([k]) => Number(k) >= 2)),
+        button_replies: Object.fromEntries(Object.entries(d.buttonReplies ?? {}).filter(([k, v]) => Number(k) >= 2 && String(v).trim())),
+        per_hour: perHour, per_day: d.perDay == null || d.perDay === '' ? null : Number(d.perDay),
+        cost_per_message: d.costPerMessage == null || d.costPerMessage === '' ? null : Number(d.costPerMessage),
+        event_id: d.eventId ?? null, created_by: u.user.id, created_by_name: who?.user?.email ?? null,
+      }).select('id, name').single();
+      if (saveErr) throw saveErr;
+      return json({ ok: true, template: saved });
+    }
+
     if (action === 'send' || action === 'test') {
       const isTest = action === 'test';
+      // Disparo pelo CRM: só aceito na chamada interna; o vendedor e o modelo vêm do servidor do CRM.
+      const crmParsed = internal && !isTest ? CrmCtx.safeParse(p.crm) : null;
+      if (internal && !crmParsed?.success) return json({ error: 'Disparo do CRM sem vendedor ou modelo válido' }, 400);
+      const crm = crmParsed?.success ? crmParsed.data : null;
       const { accountId, profileId, templateName, language, name, variableMap, description } = p;
       const eventId = !isTest && p.eventId ? String(p.eventId) : null;
       if (eventId) {
@@ -197,7 +256,12 @@ Deno.serve(async (req) => {
       if (leadIds.length > 10000) return json({ error: 'máximo 10.000 leads por disparo' }, 400);
       const nowDate = new Date();
       const perHour = isTest || p.perHour == null || p.perHour === '' ? null : Number(p.perHour);
-      const scheduledAt = !isTest && p.scheduledAt ? new Date(String(p.scheduledAt)).toISOString() : null;
+      let scheduledAt = !isTest && p.scheduledAt ? new Date(String(p.scheduledAt)).toISOString() : null;
+      // Disparo do CRM nunca sai fora da janela: à noite, fica programado para o início da próxima janela.
+      if (crm && !scheduledAt) {
+        const inWindow = pushIntoWindow(nowDate, SEND_WINDOW[0], SEND_WINDOW[1]);
+        if (inWindow.getTime() !== nowDate.getTime()) scheduledAt = inWindow.toISOString();
+      }
       if (!isTest) {
         const schedErr = validateSchedule(p.perHour, p.scheduledAt, nowDate) ?? validateDailyAndCost(p.perDay, p.costPerMessage);
         if (schedErr) return json({ error: schedErr }, 400);
@@ -229,7 +293,14 @@ Deno.serve(async (req) => {
       // Resposta automática dos botões de resposta rápida (rótulo, link, texto e formulário do link).
       const br = buildButtonReplies(meta.buttons, p.buttonLinks, p.buttonReplies && typeof p.buttonReplies === 'object' ? p.buttonReplies : null);
       if ('error' in br) return json({ error: br.error }, 400);
-      const buttonReplies = await Promise.all(br.replies.map(async (r) => ({ ...r, form_id: await resolveFormIdForLink(admin, r.link).catch(() => null) })));
+      if (crm) {
+        const crmProblem = crmTemplateProblem(meta.buttons);
+        if (crmProblem) return json({ error: crmProblem }, 400);
+      }
+      const buttonReplies = [
+        ...(crm ? crmRuleButtons(meta.buttons) : []),
+        ...await Promise.all(br.replies.filter((r) => !crm || r.index >= 2).map(async (r) => ({ ...r, form_id: await resolveFormIdForLink(admin, r.link).catch(() => null) }))),
+      ];
       const vmap: VarSpec[] = Array.isArray(variableMap) ? variableMap : [];
       for (const v of vmap) {
         if (v?.source === 'field' && !FIELDS[v.value]) return json({ error: `campo inválido: ${v?.value}` }, 400);
@@ -393,6 +464,11 @@ Deno.serve(async (req) => {
         return (vals.length ? `template:${templateName} | ${vals.join(' | ')}` : `template:${templateName}`)
           + (mediaHeader ? ` | ${meta.headerType.toLowerCase()}:${headerMediaUrl}` : '');
       };
+      // No disparo do CRM a timeline do lead mostra a mensagem inteira, os botões e quem enviou.
+      const renderedFor = (g: { values: string[] }, l: any) => !crm ? {} : { mensagem_rendered:
+        (renderTemplateBody(meta.body, g.values.map((v, i) => (i === nameIdx ? l.contactName : v))).slice(0, 3500)
+        + `\n\nBotões: ${meta.buttons.map((b) => b.text).join(' | ')}`
+        + `\nEnviado por ${crm.seller_name} pelo CRM (número oficial).`) };
 
       if (isTest) {
         try {
@@ -432,6 +508,7 @@ Deno.serve(async (req) => {
         cost_per_message: costPerMessage, estimated_cost: estimatedCost,
         audience_snapshot: leadFilters != null, segment_name: segmentName,
         template_buttons: meta.buttons.map((b) => ({ type: b.type, text: b.text })),
+        ...(crm ? { crm_dispatch: { template_id: crm.template_id, seller_member_id: crm.seller_member_id, seller_name: crm.seller_name } } : {}),
       };
 
       if (campaignId) {
@@ -444,7 +521,8 @@ Deno.serve(async (req) => {
         nome: name, descricao: description ?? null, canal: 'whatsapp_oficial', status: isScheduled ? 'scheduled' : 'sending',
         mensagem_template: `template:${templateName}`, total_leads: valid.length, lead_filter: leadFilters,
         send_window_start: SEND_WINDOW[0], send_window_end: SEND_WINDOW[1],
-        metadata: { button_links: btn.stored, button_replies: buttonReplies, per_day: perDay, cost_per_message: costPerMessage, estimated_cost: estimatedCost, segment_name: segmentName },
+        metadata: { button_links: btn.stored, button_replies: buttonReplies, per_day: perDay, cost_per_message: costPerMessage, estimated_cost: estimatedCost, segment_name: segmentName,
+          ...(crm ? { crm_dispatch: { template_id: crm.template_id, seller_member_id: crm.seller_member_id, seller_name: crm.seller_name } } : {}) },
         ...(isScheduled ? { scheduled_at: startAt } : { started_at: nowDate.toISOString() }),
         created_by: u.user.id,
       }).select('id').maybeSingle();
@@ -480,7 +558,7 @@ Deno.serve(async (req) => {
             for (let i = 0; i < g.leads.length; i += 500) {
               await admin.from('campaign_send_log').insert(g.leads.slice(i, i + 500).map((l) => ({
                 campaign_id: session.id, source_campaign_id: camp?.id ?? null, lead_id: l.id, nome: l.nome, telefone: l.phone,
-                provider: 'zernio_cloud_api', provider_message_id: bid, content_sent: textFor(g, l),
+                provider: 'zernio_cloud_api', provider_message_id: bid, content_sent: textFor(g, l), ...renderedFor(g, l),
                 ...(sl.at ? { status: 'scheduled', scheduled_at: sl.at } : { status: 'sent', sent_at: nowDate.toISOString() }),
               })));
             }
@@ -501,6 +579,7 @@ Deno.serve(async (req) => {
         const lastAt = slotLog.reduce((m, sl) => Math.max(m, sl.at ? new Date(sl.at).getTime() : nowDate.getTime()), nowDate.getTime());
         const { error: rErr } = await admin.from('wa_button_reply_rules').insert({
           campaign_id: camp?.id ?? null, session_id: session.id, account_id: accountId, broadcast_ids: broadcasts,
+          ...(crm ? { crm } : {}),
           buttons: buttonReplies, expires_at: new Date(lastAt + 30 * 86_400_000).toISOString(),
         });
         if (rErr) console.error('[zernio-wa-broadcast] regra de resposta falhou', rErr);

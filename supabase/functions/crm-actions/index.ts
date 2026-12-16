@@ -38,6 +38,7 @@ import { voiceNoteProblem, voiceNoteExtension, VOICE_NOTE_MAX_BASE64 } from "./v
 import { responsibleForCall, accountForCall, callAllowed, zernioCallRequest, type CallOwner, type CallAccount } from "./whatsapp-call.ts";
 import type {} from "../_shared/ai-gateway/models.d.ts";
 import { RI_SYSTEM_CTX, revenueIntelActions } from "./revenue-intel-actions.ts";
+import { waDispatchActions } from "./wa-dispatch.ts";
 import { BUILDER_TEXT_FIELDS, BUILDER_TEXT_LIMITS, GROUP_URL_PREFIX, PLAYBOOK_ACTIONS, STORE_URL_PREFIX, builderInstructions, builderSchema, describePlaybook, describeResources, emptyResources, parseTeamMarker, playbookProblems, scheduleFromPreset, type AgentPlaybook, type AgentResources } from "../_shared/crm-agent-playbooks.ts";
 import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { alreadyForwarded, impliedAction, isSupply, buildOptions, confirmationMessage, directHandoffMessage, offerMessage, parseSchedMarker, schedulingBlock, SCHED_RULES_VERSION, slotLabel, type SchedMark, type SchedOption } from "../_shared/smart-scheduling.ts";
@@ -1772,6 +1773,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   lead_summary: (ctx, data) => leadSummaryActions({ sb, HttpError, parse, aiFail, loadDeal, canonicalLeadId })(ctx, data),
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
   agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_sim_sellers: (ctx) => actionAgentSimSellers(ctx), agent_builder: actionAgentBuilder,  ...revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline }),
+  ...waDispatchActions({ sb, HttpError, parse, loadDeal, canonicalLeadId, ownerScope, pipelinesWithStages, supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY }),
 };
 
 Deno.serve(async (req) => {

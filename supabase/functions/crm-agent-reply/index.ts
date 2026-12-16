@@ -20,6 +20,7 @@ import { loadLinkedResinPhoto, sendResinPhoto, echoContents, isPhotoCaption } fr
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { cardProfile, saveChatAnswers } from "../_shared/sdr-answers.ts";
+import { crmButtonRole } from "../_shared/crm-wa-dispatch.ts";
 import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, phoneVariants, pickContactLead, usableName, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -295,6 +296,7 @@ async function process(inboxId: string, wantDry: boolean) {
         },
       };
     }
+    let crmDispatch: { bid: string; sessionId: string | null } | null = null;
     // No número oficial, qualquer número pode falar com o SDR, inclusive a equipe.
     // AUTO e respostas de campanhas mantêm seus fluxos próprios e prioridade.
     if (official && row.direction === "inbound" && !dry) {
@@ -310,7 +312,25 @@ async function process(inboxId: string, wantDry: boolean) {
       }
       const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
       const { data: sent } = await sb.from("whatsapp_inbox").select("raw_payload").eq("instance_name", row.instance_name).eq("remote_jid", jid).eq("direction", "outbound").gte("created_at", since).order("created_at", { ascending: false }).limit(20);
-      if ((sent ?? []).some((m) => automatedOutbound(m.raw_payload, "broadcast"))) { await finish(runId, "skipped", { reason: "resposta_de_campanha" }); return; }
+      const lastBroadcast = (sent ?? []).find((m) => automatedOutbound(m.raw_payload, "broadcast"));
+      // A mensagem respondida (botão ou citação) decide de qual disparo é a resposta; sem ela, vale o disparo mais recente.
+      const inMeta = (row.raw_payload as { metadata?: { quotedMessage?: { platformMessageId?: unknown }; quotedMessageId?: unknown } } | null)?.metadata;
+      const quotedId = String(inMeta?.quotedMessage?.platformMessageId ?? inMeta?.quotedMessageId ?? "");
+      let quotedBid = "";
+      if (quotedId) {
+        const { data: quotedRow } = await sb.from("whatsapp_inbox").select("raw_payload").eq("wa_message_id", quotedId).maybeSingle();
+        quotedBid = String((quotedRow?.raw_payload as { message?: { broadcastId?: unknown } } | null)?.message?.broadcastId ?? "");
+      }
+      if (lastBroadcast || quotedBid) {
+        // Disparo feito por um vendedor no CRM: o SDR assume a resposta; só o toque no botão do vendedor fica de fora.
+        const bid = quotedBid || String((lastBroadcast?.raw_payload as { message?: { broadcastId?: unknown } } | null)?.message?.broadcastId ?? "");
+        const { data: crmRules } = bid ? await sb.from("wa_button_reply_rules").select("id, crm, buttons, session_id").contains("broadcast_ids", [bid]).not("crm", "is", null).limit(1) : { data: null };
+        const crmRule = crmRules?.[0];
+        if (!crmRule) { await finish(runId, "skipped", { reason: "resposta_de_campanha" }); return; }
+        const pressedButton = (row.raw_payload as { metadata?: { buttonPayload?: unknown } } | null)?.metadata?.buttonPayload;
+        if (crmButtonRole(crmRule.buttons, pressedButton) === "seller") { await finish(runId, "skipped", { reason: "botao_do_vendedor" }); return; }
+        crmDispatch = { bid, sessionId: crmRule.session_id ?? null };
+      }
     }
     const origin = agent.conversion_origin?.trim() || null;
     const now = new Date();
@@ -323,6 +343,23 @@ async function process(inboxId: string, wantDry: boolean) {
       conv = data as Conv | null;
       if (!conv) throw new Error("conversa não criada");
       await sb.from("crm_agent_runs").update({ conversation_id: conv.id }).eq("id", runId);
+    }
+    // Resposta a um disparo do CRM: a conversa fica ligada ao lead que recebeu o envio e o SDR vê a mensagem enviada.
+    if (crmDispatch?.sessionId && conv && row.direction === "inbound") {
+      try {
+        const { data: sentRows } = await sb.from("campaign_send_log").select("lead_id, mensagem_rendered").eq("campaign_id", crmDispatch.sessionId)
+          .eq("provider_message_id", crmDispatch.bid).in("telefone", phoneVariants(digits(row.phone))).limit(1);
+        const sentRow = sentRows?.[0];
+        if (sentRow?.lead_id && !conv.lead_id) {
+          await sb.from("crm_agent_conversations").update({ lead_id: sentRow.lead_id }).eq("id", conv.id).is("lead_id", null);
+          conv.lead_id = sentRow.lead_id;
+        }
+        const sentText = String(sentRow?.mensagem_rendered ?? "").trim();
+        if (sentText) {
+          const { data: known } = await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv.id).eq("role", "assistant").eq("content", sentText).limit(1);
+          if (!known?.length) await sb.from("crm_agent_messages").insert({ conversation_id: conv.id, role: "assistant", content: sentText });
+        }
+      } catch (e) { console.error("[crm-agent-reply] contexto do disparo do CRM", e); }
     }
     const convKey = () => `${conv!.id}:${conv!.cycle}`;
     const base = () => ({ agent_id: agent!.id, conversation_id: convKey(), instance_id: inst.id, lead_id: conv!.lead_id, origin });

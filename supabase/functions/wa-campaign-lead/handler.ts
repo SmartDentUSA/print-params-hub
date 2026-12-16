@@ -89,6 +89,8 @@ export async function processCampaignReply(db: any, inboxId: string, dryRun: boo
     const { data: s, error } = await db.from('campaign_sessions').select('id,name,results').eq('id', send.campaign_id).maybeSingle();
     if (error) throw error;
     if (s?.results?.account_id !== accountId || !send.source_campaign_id) continue;
+    // Disparo feito por um vendedor no CRM: a resposta é do SDR - Para reuniões, nunca uma nova conversão de campanha.
+    if (s?.results?.crm_dispatch) return { inbox_id: inboxId, skipped: 'crm_dispatch' };
     reached = send; session = s; break;
   }
   if (!reached) return { inbox_id: inboxId, skipped: 'no_prior_official_campaign' };

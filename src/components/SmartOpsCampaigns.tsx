@@ -471,6 +471,8 @@ function CreateCampaign({
   onDraftConsumed?: () => void;
 }) {
   const [step, setStep] = useState(1);
+  // WhatsApp Oficial: "segment" segue o fluxo com público; "crm" pula o público e libera o modelo aos vendedores.
+  const [waRoute, setWaRoute] = useState<"segment" | "crm">("segment");
   const [waAccounts, setWaAccounts] = useState<WaAccount[]>([]);
   const [waAccountId, setWaAccountId] = useState("");
   const [creating, setCreating] = useState(false);
@@ -1299,18 +1301,19 @@ function CreateCampaign({
     }
   };
 
+  const crmRoute = sendChannel === "whatsapp_oficial" && waRoute === "crm";
   return (
     <div className={`space-y-6 ${step === 3 ? "max-w-none" : "max-w-3xl"}`}>
       {/* Steps indicator */}
       <div className="flex items-center gap-2">
-        {[1, 2, 3].map(s => (
+        {(crmRoute ? [1, 3] : [1, 2, 3]).map((s, i) => (
           <div key={s} className="flex items-center gap-2">
             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
               step === s ? "bg-primary text-primary-foreground" : step > s ? "bg-green-500 text-white" : "bg-muted text-muted-foreground"
             }`}>
-              {step > s ? <Check className="w-4 h-4" /> : s}
+              {step > s ? <Check className="w-4 h-4" /> : crmRoute ? i + 1 : s}
             </div>
-            <span className="text-sm hidden sm:inline">{s === 1 ? "Conteúdo" : s === 2 ? "Segmentação" : "Revisar"}</span>
+            <span className="text-sm hidden sm:inline">{s === 1 ? "Conteúdo" : s === 2 ? "Segmentação" : crmRoute ? "Modelo" : "Revisar"}</span>
             {s < 3 && <div className="w-8 h-px bg-border" />}
           </div>
         ))}
@@ -1400,7 +1403,22 @@ function CreateCampaign({
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground mt-1">Envia somente templates aprovados pela Meta (escolhidos na etapa 3).</p>
+                <p className="text-xs text-muted-foreground mt-1">Envia somente templates aprovados pela Meta (escolhidos na próxima etapa de modelo).</p>
+                <div className="mt-3" role="radiogroup" aria-label="Destino da campanha">
+                  <label className="text-sm font-medium">Como esta campanha será usada *</label>
+                  <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                    {([
+                      { id: "segment", title: "Segmentação de leads", text: "Você escolhe o público e agenda ou dispara a campanha." },
+                      { id: "crm", title: "Disparo CRM", text: "Sem público: o modelo preenchido fica disponível para os vendedores enviarem pelo CRM." },
+                    ] as const).map((o) => (
+                      <button key={o.id} type="button" role="radio" aria-checked={waRoute === o.id} onClick={() => setWaRoute(o.id)}
+                        className={`rounded-md border p-3 text-left transition-colors ${waRoute === o.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
+                        <span className="block text-sm font-medium">{o.title}</span>
+                        <span className="block text-xs text-muted-foreground">{o.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
             {sendChannel === "evolution" && (
@@ -1532,9 +1550,10 @@ function CreateCampaign({
 
             <div className="flex justify-end">
               <Button
-                onClick={() => setStep(2)}
+                onClick={() => setStep(crmRoute ? 3 : 2)}
                 disabled={
                   !campaignName.trim() ||
+                  (crmRoute && !waAccountId) ||
                   (sendChannel === "evolution" && !evolutionInstance) ||
                   (sendChannel === "sms" && !smsMessage.trim())
                 }
@@ -2140,7 +2159,8 @@ function CreateCampaign({
           leadFilters={currentFilters}
           segmentName={savedSegments.find((s) => s.id === selectedSegmentId && JSON.stringify(s.filters ?? {}) === JSON.stringify(currentFilters))?.name ?? null}
           resolveLeadIds={resolveWaLeadIds}
-          onBack={() => setStep(2)}
+          crmOnly={crmRoute}
+          onBack={() => setStep(crmRoute ? 1 : 2)}
           onSent={() => setStep(1)}
         />
       )}

@@ -5,11 +5,14 @@ import { ACTIVITY_LABEL, type CrmCard, type CrmStage } from "@/lib/crm/api";
 import { daysSinceCreation, initials, formatBRL, formatDate, formatDateTime, isOverdue, phoneDigits } from "@/lib/crm/format";
 import { CrmContactHeader } from "./CrmContactHeader";
 import { cn } from "@/lib/utils";
+import { WhatsAppGlyph } from "./CrmWaSendDialog";
 
 export type CardActions = {
   onOpen: (card: CrmCard) => void;
   onCall: (card: CrmCard) => void;
   onConversation: (card: CrmCard) => void;
+  /** Disparo de um modelo liberado pelo número oficial, só para este lead. */
+  onOfficial?: (card: CrmCard) => void;
   onActivity: (card: CrmCard) => void;
   onNote: (card: CrmCard) => void;
 };
@@ -48,6 +51,10 @@ export function CrmDealCardView({ card, stage, actions, dragging = false }: {
             )}
             <button type="button" aria-label={`Abrir conversa com ${card.nome}`} onClick={() => actions.onConversation(card)}
               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><MessageCircle className="h-3.5 w-3.5" /></button>
+            {actions.onOfficial && (
+              <button type="button" aria-label={`Disparar modelo do WhatsApp oficial para ${card.nome}`} title="Disparo pelo WhatsApp oficial" onClick={() => actions.onOfficial?.(card)}
+                className="crm-wa-official-icon rounded-md p-1.5 hover:bg-muted"><WhatsAppGlyph className="h-3.5 w-3.5" /></button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label={`Mais ações de ${card.nome}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">

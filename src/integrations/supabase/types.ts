@@ -7639,6 +7639,91 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_wa_templates: {
+        Row: {
+          account_id: string
+          account_label: string | null
+          body_text: string
+          button_links: NonNullable<Json>
+          button_replies: NonNullable<Json>
+          buttons: NonNullable<Json>
+          cost_per_message: number | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          description: string | null
+          event_id: string | null
+          footer_text: string | null
+          header_media_url: string | null
+          header_type: string
+          id: string
+          is_active: boolean
+          language: string
+          name: string
+          per_day: number | null
+          per_hour: number | null
+          profile_id: string
+          template_name: string
+          updated_at: string
+          variable_map: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          account_label?: string | null
+          body_text?: string
+          button_links?: NonNullable<Json>
+          button_replies?: NonNullable<Json>
+          buttons?: NonNullable<Json>
+          cost_per_message?: number | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          description?: string | null
+          event_id?: string | null
+          footer_text?: string | null
+          header_media_url?: string | null
+          header_type?: string
+          id?: string
+          is_active?: boolean
+          language: string
+          name: string
+          per_day?: number | null
+          per_hour?: number | null
+          profile_id: string
+          template_name: string
+          updated_at?: string
+          variable_map?: NonNullable<Json>
+        }
+        Update: {
+          account_id?: string
+          account_label?: string | null
+          body_text?: string
+          button_links?: NonNullable<Json>
+          button_replies?: NonNullable<Json>
+          buttons?: NonNullable<Json>
+          cost_per_message?: number | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          description?: string | null
+          event_id?: string | null
+          footer_text?: string | null
+          header_media_url?: string | null
+          header_type?: string
+          id?: string
+          is_active?: boolean
+          language?: string
+          name?: string
+          per_day?: number | null
+          per_hour?: number | null
+          profile_id?: string
+          template_name?: string
+          updated_at?: string
+          variable_map?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       cron_state: {
         Row: {
           key: string
@@ -36967,6 +37052,7 @@ export type Database = {
           buttons: NonNullable<Json>
           campaign_id: string | null
           created_at: string
+          crm: Json | null
           expires_at: string
           id: string
           is_test: boolean
@@ -36980,6 +37066,7 @@ export type Database = {
           buttons?: NonNullable<Json>
           campaign_id?: string | null
           created_at?: string
+          crm?: Json | null
           expires_at?: string
           id?: string
           is_test?: boolean
@@ -36992,6 +37079,7 @@ export type Database = {
           buttons?: NonNullable<Json>
           campaign_id?: string | null
           created_at?: string
+          crm?: Json | null
           expires_at?: string
           id?: string
           is_test?: boolean
@@ -44784,6 +44872,28 @@ export type Database = {
       fn_crm_training_scope_leads: {
         Args: { p_lead_ids: string[] }
         Returns: string[]
+      }
+      fn_crm_wa_dispatch_audience: {
+        Args: {
+          p_all: boolean
+          p_owner_id: number
+          p_owner_name: string
+          p_pipeline: number
+          p_stage_uuids: string[]
+        }
+        Returns: {
+          lead_id: string
+        }[]
+      }
+      fn_crm_wa_template_stats: {
+        Args: { p_seller?: string }
+        Returns: {
+          read_count: number
+          sdr_clicks: number
+          seller_clicks: number
+          sent: number
+          template_id: string
+        }[]
       }
       fn_daily_sales_report: { Args: { p_day?: string }; Returns: Json }
       fn_deal_closed_mes: { Args: { closed_at: string }; Returns: string }

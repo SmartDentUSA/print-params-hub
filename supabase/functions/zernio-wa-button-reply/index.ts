@@ -9,6 +9,7 @@ import {
   type ButtonReply, buttonKey, firstNameOf, isOptOutText, matchReply, renderReply, resolveFormIdForLink, withWhatsappOrigin,
 } from '../_shared/wa-button-replies.ts';
 import { campaignIntent } from '../_shared/wa-campaign-intent.ts';
+import { CRM_SDR_KEY, CRM_SELLER_KEY, crmButtonRole, sellerCta, sellerWaLink } from '../_shared/crm-wa-dispatch.ts';
 
 const ZERNIO = 'https://zernio.com/api/v1';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,7 +104,18 @@ Deno.serve(async (req) => {
     lead = data ?? null;
   }
 
-  const key = reply.key || buttonKey(reply.label);
+  // Disparo feito por um vendedor no CRM: o lead é o do envio, o botão 1 vai ao SDR e o botão 2 ao vendedor.
+  const crmRole = rule.crm ? crmButtonRole(rule.buttons, pressed) : null;
+  if (crmRole && rule.session_id) {
+    const { data: sl } = await db.from('campaign_send_log').select('lead_id').eq('campaign_id', rule.session_id)
+      .in('telefone', variants).not('lead_id', 'is', null).limit(1);
+    if (sl?.[0]?.lead_id) {
+      const { data } = await db.from('lia_attendances').select('id, nome, do_not_contact, whatsapp_opt_out')
+        .eq('id', sl[0].lead_id).is('merged_into', null).maybeSingle();
+      if (data) lead = data;
+    }
+  }
+  const key = crmRole === 'sdr' ? CRM_SDR_KEY : crmRole === 'seller' ? CRM_SELLER_KEY : (reply.key || buttonKey(reply.label));
   // Registro do clique (único por mensagem recebida: reentrega do webhook não duplica)
   const { data: claim, error: claimErr } = await db.from('wa_button_reply_log').insert({
     inbox_id: msg.id, rule_id: rule.id, campaign_id: rule.campaign_id, lead_id: lead?.id ?? null, phone,
@@ -128,6 +140,72 @@ Deno.serve(async (req) => {
   if (lead?.do_not_contact || lead?.whatsapp_opt_out) {
     await finish({ status: 'skipped', skip_reason: 'opt_out' });
     return json({ ok: true, skipped: 'opt_out' });
+  }
+  if (crmRole) {
+    const crm = rule.crm as { template_id: string; seller_member_id: string; seller_name: string; seller_phone: string; seller_photo_url: string | null };
+    const timeline = async (type: string, data: Record<string, unknown>) => {
+      if (!lead?.id) return;
+      const { error } = await db.from('lead_activity_log').insert({
+        lead_id: lead.id, event_type: type, event_timestamp: msg.created_at, source_channel: 'whatsapp',
+        event_data: { botao: reply!.label, vendedor: crm.seller_name, modelo_id: crm.template_id, campaign_id: rule.campaign_id, conta: accountId, ...data },
+        dedupe_hash: `crmwa:${type}:${msg.id}`,
+      });
+      if (error) console.error('timeline failed', error);
+    };
+    if (crmRole === 'sdr') {
+      // Quem responde é o SDR - Para reuniões (crm-agent-reply), acionado pela mesma mensagem.
+      await finish({ status: 'skipped', skip_reason: 'crm_sdr' });
+      await timeline('whatsapp_crm_disparo_botao_sdr', { acao: 'Atendimento iniciado com o SDR - Para reuniões' });
+      return json({ ok: true, crm: 'sdr' });
+    }
+    const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const { data: prev } = await db.from('wa_button_reply_log').select('id')
+      .eq('rule_id', rule.id).in('phone', variants).eq('button_key', CRM_SELLER_KEY).in('status', ['sent', 'sending'])
+      .gt('created_at', since).neq('id', claim.id).limit(1);
+    if (prev?.length) {
+      await finish({ status: 'skipped', skip_reason: 'already_replied_24h' });
+      await timeline('whatsapp_crm_disparo_botao_vendedor', { acao: 'Tocou de novo no botão; o link do vendedor já tinha sido enviado' });
+      return json({ ok: true, skipped: 'already_replied_24h' });
+    }
+    if (!conversationId) {
+      await finish({ status: 'failed', error: 'conversa da Zernio não informada' });
+      return json({ error: 'no_conversation' }, 422);
+    }
+    const leadName = lead?.nome ?? msg.sender_name ?? p?.message?.sender?.name ?? '';
+    const waLink = sellerWaLink(crm.seller_phone, crm.seller_name, leadName);
+    // O botão abre um endereço próprio que registra a abertura na timeline e segue para o WhatsApp do vendedor.
+    const tracked = `${Deno.env.get('SUPABASE_URL')}/functions/v1/wa-seller-link?c=${claim.id}`;
+    await finish({ link: waLink });
+    const post = async (payload: Record<string, unknown>) => {
+      const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId, ...payload }), signal: AbortSignal.timeout(60_000),
+      }).catch((e) => new Response(String(e), { status: 599 }));
+      const t = await r.text();
+      if (!r.ok) console.error(`[zernio-wa-button-reply] crm envio falhou [${r.status}]: ${t.slice(0, 500)}`);
+      return { ok: r.ok, status: r.status, text: t };
+    };
+    const full = sellerCta(crm, leadName, tracked, true);
+    let how = 'foto_e_botao';
+    let res = await post({ interactive: full });
+    if (!res.ok && crm.seller_photo_url) {
+      // Sem cabeçalho com imagem: envia a foto e, em seguida, o botão.
+      how = 'foto_depois_botao';
+      await post({ message: `${crm.seller_name}`, attachmentUrl: crm.seller_photo_url, attachmentType: 'image' });
+      res = await post({ interactive: sellerCta(crm, leadName, tracked, false) });
+    }
+    if (!res.ok) {
+      how = 'texto';
+      res = await post({ message: `${full.body.text.replace(' É só tocar no botão abaixo. 👇', '')}\n${tracked}` });
+    }
+    if (!res.ok) {
+      await finish({ status: 'failed', reply_text: full.body.text, error: `${res.status}: ${res.text.slice(0, 500)}` });
+      await timeline('whatsapp_crm_disparo_botao_vendedor', { acao: 'Tocou no botão, mas o link do vendedor não pôde ser enviado' });
+      return json({ error: 'Provider request failed', status: res.status }, 502);
+    }
+    await finish({ status: 'sent', reply_text: full.body.text, sent_at: new Date().toISOString() });
+    await timeline('whatsapp_crm_disparo_botao_vendedor', { acao: 'Recebeu a foto e o botão para falar com o vendedor', resposta: full.body.text, formato: how });
+    return json({ ok: true, crm: 'seller', sent: true });
   }
   // Interest clicks now get the category menu from wa-campaign-lead. Keep the
   // click metric, but never send the old link in parallel with qualification.

@@ -18,6 +18,7 @@ import { CrmConversationPanel } from "./CrmConversationPanel";
 import { CrmDealCard, CrmDealCardView, type CardActions } from "./CrmDealCard";
 import { CrmDealDialog } from "./CrmDealDialog";
 import { ActivityDialog, NoteDialog, type DealRef } from "./CrmQuickDialogs";
+import { CrmWaSendDialog } from "./CrmWaSendDialog";
 import { CrmStageSettings } from "./CrmStageSettings";
 import { CrmBoardFilters, EMPTY_FILTERS, type ContactFilters } from "./CrmBoardFilters";
 import { CrmClientLegend } from "./CrmClientLegend";
@@ -81,6 +82,7 @@ export function CrmBoard() {
   const [conversation, setConversation] = useState<DealRef | null>(null);
   const [activityFor, setActivityFor] = useState<{ deal: DealRef; done: boolean } | null>(null);
   const [noteFor, setNoteFor] = useState<DealRef | null>(null);
+  const [officialFor, setOfficialFor] = useState<DealRef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const queryKey = ["crm-board", pipelineId, owner, search, sort, period, limit, status, ...Object.values(filters)];
@@ -135,6 +137,7 @@ export function CrmBoard() {
     onOpen: (c) => setParam("crm_deal", c.id),
     onCall: (c) => setActivityFor({ deal: refOf(c), done: true }),
     onConversation: (c) => setConversation(refOf(c)),
+    onOfficial: (c) => setOfficialFor(refOf(c)),
     onActivity: (c) => setActivityFor({ deal: refOf(c), done: false }),
     onNote: (c) => setNoteFor(refOf(c)),
   };
@@ -277,6 +280,7 @@ export function CrmBoard() {
       <CrmConversationPanel deal={conversation} onClose={() => setConversation(null)} />
       <ActivityDialog deal={activityFor?.deal ?? null} defaultDone={activityFor?.done ?? false} onClose={() => setActivityFor(null)} />
       <NoteDialog deal={noteFor} onClose={() => setNoteFor(null)} />
+      <CrmWaSendDialog open={!!officialFor} deal={officialFor} onClose={() => setOfficialFor(null)} />
       {data.me.is_admin && <CrmStageSettings open={settingsOpen} pipeline={data.pipeline} stages={data.stages} onClose={() => setSettingsOpen(false)} />}
     </div>
   );

@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarClock, Coins, FlaskConical, ImageIcon, Link2, Plus, Send, Upload } from "lucide-react";
+import { ArrowLeft, CalendarClock, Coins, FlaskConical, ImageIcon, Link2, Plus, Send, Share2, Upload } from "lucide-react";
 import { META_NEW_NUMBER_DAILY_LIMIT, estimateCost, fillTokens, fmtSaoPaulo, planBroadcast, saoPauloLocalToIso } from "@/lib/waBroadcastSchedule";
 import { CampaignLinkPicker } from "@/components/smartops/CampaignLinkPicker";
 import { BUTTON_LINK_SECTIONS } from "@/lib/social/groupLinkSections";
@@ -67,9 +67,12 @@ interface Props {
   resolveLeadIds: () => Promise<string[]>;
   onBack: () => void;
   onSent: () => void;
+  /** Rota "Disparo CRM": sem público; o modelo preenchido só é liberado para os vendedores. */
+  crmOnly?: boolean;
 }
 
-export default function WhatsAppTemplateMapper({ account, campaignName, eventId, description, audienceCount, leadFilters, segmentName, resolveLeadIds, onBack, onSent }: Props) {
+export default function WhatsAppTemplateMapper({ account, campaignName, eventId, description, audienceCount, leadFilters, segmentName, resolveLeadIds, onBack, onSent, crmOnly = false }: Props) {
+  const [publishing, setPublishing] = useState(false);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loadingTpl, setLoadingTpl] = useState(false);
   const [tplKey, setTplKey] = useState("");
@@ -192,7 +195,14 @@ export default function WhatsAppTemplateMapper({ account, campaignName, eventId,
 
   const contentReady = !!account && !!tpl && !!campaignName.trim() && headerType !== "LOCATION" &&
     mediaValid && buttonsValid && vars.every((v) => (v.source === "literal" ? v.value.trim() : v.fallback.trim()));
-  const canSend = contentReady && audienceCount > 0 && perHourValid && scheduleValid && perDayValid && costValid && !tooFar;
+  // Mesma regra do servidor: no CRM o 1º botão inicia o SDR e o 2º chama o vendedor.
+  const firstTwo = (tpl?.buttons ?? []).slice(0, 2);
+  const crmProblem = !tpl ? null
+    : firstTwo.length < 2 ? "Para liberar ao CRM, o modelo precisa ter dois botões: o primeiro inicia o atendimento e o segundo chama o vendedor no WhatsApp."
+    : firstTwo.some((b) => b.type !== "QUICK_REPLY") ? "Para liberar ao CRM, os dois primeiros botões do modelo precisam ser de resposta rápida."
+    : null;
+  const canPublish = contentReady && !crmProblem && perHourValid && perDayValid && costValid;
+  const canSend = !crmOnly && contentReady && audienceCount > 0 && perHourValid && scheduleValid && perDayValid && costValid && !tooFar;
   const perActive = !!perHour && perHourValid;
   const endAtHour = new Date(plan.lastAt.getTime() + 3_600_000);
   const endAt = perActive ? endAtHour : plan.lastAt;
@@ -243,6 +253,30 @@ export default function WhatsAppTemplateMapper({ account, campaignName, eventId,
     } finally { setTesting(false); }
   };
 
+  const publishToCrm = async () => {
+    if (!canPublish) return;
+    if (!confirm(`Disponibilizar "${campaignName.trim()}" para os vendedores no CRM?\n\nNada é enviado agora. Cada vendedor escolhe o funil, as etapas ou o lead; o 1º botão inicia o SDR - Para reuniões e o 2º abre o WhatsApp do vendedor que disparar.`)) return;
+    setPublishing(true);
+    const t = toast.loading("Disponibilizando para o CRM...");
+    try {
+      await callWaBroadcast({
+        action: "save_crm_template", name: campaignName.trim(), description,
+        accountId: account!.accountId, profileId: account!.profileId,
+        accountLabel: [account!.name, account!.phone].filter(Boolean).join(" — ") || null,
+        templateName: tpl!.name, language: tpl!.language, variableMap: vars,
+        buttonLinks: cleanButtonLinks(), buttonReplies: cleanReplyTexts(), eventId: campaignEventId(eventId) ?? null,
+        ...(needsMedia ? { headerMediaUrl: headerMediaUrl.trim() } : {}),
+        ...(perHour && perHourValid ? { perHour } : {}),
+        ...(perDay && perDayValid ? { perDay } : {}),
+        ...(costPerMessage != null && costValid ? { costPerMessage } : {}),
+      });
+      toast.success("Modelo disponível no CRM, na aba Disparo WhatsApp.", { id: t });
+      if (crmOnly) onSent();
+    } catch (e: any) {
+      toast.error(e.message, { id: t });
+    } finally { setPublishing(false); }
+  };
+
   const send = async () => {
     if (!canSend) return;
     if (!confirm(plan.scheduled
@@ -277,9 +311,9 @@ export default function WhatsAppTemplateMapper({ account, campaignName, eventId,
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">3. Template aprovado e variáveis</CardTitle>
+        <CardTitle className="text-base">{crmOnly ? "2" : "3"}. Template aprovado e variáveis</CardTitle>
         <CardDescription>
-          Número: <b>{account ? `${account.name ?? ""}${account.phone ? ` — ${account.phone}` : ""}` : "não selecionado"}</b> • Público: <b>{audienceCount}</b> leads.
+          Número: <b>{account ? `${account.name ?? ""}${account.phone ? ` — ${account.phone}` : ""}` : "não selecionado"}</b> • Público: {crmOnly ? <b>escolhido pelo vendedor no CRM</b> : <><b>{audienceCount}</b> leads</>}.
           Números novos na Meta começam com limite de 250 contatos por dia.
         </CardDescription>
       </CardHeader>
@@ -539,10 +573,21 @@ export default function WhatsAppTemplateMapper({ account, campaignName, eventId,
           </div>
         )}
 
+        {tpl && (crmOnly || crmProblem === null) && (
+          <p className="text-xs text-muted-foreground">
+            {crmProblem ?? "Ao disponibilizar para o CRM, o 1º botão do modelo inicia o SDR - Para reuniões e o 2º envia ao lead a foto e o WhatsApp do vendedor que disparar. Os demais dados ficam como preenchidos aqui."}
+            {crmOnly && !crmProblem ? " Neste caminho não há público: o vendedor escolhe o funil, as etapas ou o lead." : ""}
+          </p>
+        )}
         <div className="flex justify-between">
           <Button variant="outline" onClick={onBack}><ArrowLeft className="w-4 h-4 mr-1" /> Voltar</Button>
           <div className="flex flex-wrap gap-2 justify-end">
-          <Button onClick={send} disabled={!canSend || sending || testing}>
+          <Button type="button" variant="outline" onClick={publishToCrm} disabled={!canPublish || publishing || sending || testing}
+            title={crmProblem ?? undefined}>
+            <Share2 className="w-4 h-4 mr-1" /> {publishing ? "Disponibilizando..." : "Disponibilizar para o CRM"}
+          </Button>
+          <Button onClick={send} disabled={!canSend || sending || testing || publishing}
+            title={crmOnly ? "Sem público selecionado: no Disparo CRM o vendedor escolhe os leads" : undefined}>
             {plan.scheduled ? <CalendarClock className="w-4 h-4 mr-1" /> : <Send className="w-4 h-4 mr-1" />}
             {sending ? (plan.scheduled ? "Agendando..." : "Enviando...") : plan.scheduled ? "Agendar campanha" : `Disparar para ${audienceCount} leads`}
           </Button>

@@ -796,3 +796,6 @@ verify_jwt = false
 
 [functions.wa-lead-photo]
 verify_jwt = false
+
+[functions.wa-seller-link]
+verify_jwt = false

@@ -17,6 +17,10 @@
   --crm-client-warm: 45 93% 47%;
   --crm-client-old: 0 78% 56%;
 }
+/* Ícone do disparo pelo WhatsApp oficial (azul), também usado nas janelas abertas fora do CRM. */
+:root { --crm-wa-official: 211 96% 44%; }
+.dark { --crm-wa-official: 211 100% 68%; }
+.crm-wa-official-icon { color: hsl(var(--crm-wa-official)); }
 .dark .crm-premium, .crm-premium.dark {
   --primary: 225 43% 78%;
   --primary-foreground: 225 23% 15%;
