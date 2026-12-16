@@ -26,7 +26,7 @@ Na frente de cada modelo liberado pelo administrador, na aba do CRM, aparecem qu
 - **Enviados**: mensagens enviadas com aquele modelo;
 - **Lidos**: mensagens lidas pelo lead;
 - **Saiba mais**: leads que tocaram no botão 1 (inicia o SDR - Para reuniões);
-- **Ativados**: leads que tocaram no botão 2 e abriram o WhatsApp do vendedor.
+- **Ativados**: leads que tocaram no botão 2 ("Me chame no WhatsApp").
 
 O vendedor vê os números dos próprios envios; o administrador vê o total e pode filtrar por vendedor.
 
@@ -57,7 +57,6 @@ O vendedor vê os números dos próprios envios; o administrador vê o total e p
 ## Pontos para você confirmar ao aprovar
 - **Envio em massa pelo vendedor**: cada mensagem da API oficial é cobrada. O plano libera funil/etapas para qualquer vendedor com acesso ao CRM, limitado aos próprios negócios. Se preferir que só administradores disparem para funil/etapas, eu restrinjo.
 - **Nome da aba**: "Disparo WhatsApp".
-- **Significado de "Saiba mais" e "Ativados"**: considerei Saiba mais = toque no botão 1 e Ativados = toque no botão 2. Se "Ativados" for outra coisa (por exemplo, lead que virou negócio ou reunião agendada), me diga ao revisar.
 - **Foto do vendedor**: ela vai na resposta do botão 2, junto com o botão "Fale agora com o [vendedor]"; a imagem da campanha continua sendo a que o administrador escolheu.
 - **Conversa no WhatsApp do vendedor**: depois que o lead toca no botão 2, a conversa acontece no número do vendedor; ela entra na timeline pelos vendedores cujo WhatsApp já está conectado ao sistema.
 
