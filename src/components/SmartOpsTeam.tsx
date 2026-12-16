@@ -24,7 +24,6 @@ interface TeamMember {
   email: string;
   whatsapp_number: string;
   piperun_owner_id: string | null;
-  manychat_api_key: string | null;
   evolution_instance_name: string | null;
   evolution_api_key: string | null;
   evolution_phone: string | null;
@@ -58,7 +57,6 @@ const EMPTY_FORM = {
   whatsapp_number: "",
   role: "vendedor",
   piperun_owner_id: "",
-  manychat_api_key: "",
   evolution_instance_name: "",
   evolution_api_key: "",
   evolution_phone: "",
@@ -392,7 +390,6 @@ export function SmartOpsTeam() {
       whatsapp_number: m.whatsapp_number,
       role: m.role,
       piperun_owner_id: m.piperun_owner_id || "",
-      manychat_api_key: m.manychat_api_key || "",
       evolution_instance_name: m.evolution_instance_name || "",
       evolution_api_key: m.evolution_api_key || "",
       evolution_phone: m.evolution_phone || "",
@@ -691,7 +688,6 @@ export function SmartOpsTeam() {
       evo_go_base_url: evoGoBaseUrl,
       photo_url: nullify(form.photo_url) as any,
       piperun_owner_id: nullify(form.piperun_owner_id) as any,
-      manychat_api_key: nullify(form.manychat_api_key) as any,
       evolution_instance_name: nullify(form.evolution_instance_name) as any,
       evolution_api_key: nullify(form.evolution_api_key) as any,
       evolution_phone: nullify(form.evolution_phone) as any,
@@ -841,9 +837,6 @@ export function SmartOpsTeam() {
                   </SelectContent>
                 </Select>
               </div>
-              <Separator className="my-2" />
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Configurações ManyChat</p>
-              <div><Label>API Key ManyChat</Label><Input type="password" value={form.manychat_api_key} onChange={(e) => setForm({ ...form, manychat_api_key: e.target.value })} placeholder="Bearer token do ManyChat" /></div>
               </TabsContent>
 
               <TabsContent value="wa" className="space-y-4 pt-2">
@@ -923,7 +916,6 @@ export function SmartOpsTeam() {
                   <SelectContent>
                     <SelectItem value="evolution">Evolution API</SelectItem>
                     <SelectItem value="evolution_go">Evolution GO</SelectItem>
-                    <SelectItem value="manychat">ManyChat</SelectItem>
                     <SelectItem value="none">Manual</SelectItem>
                   </SelectContent>
                 </Select>

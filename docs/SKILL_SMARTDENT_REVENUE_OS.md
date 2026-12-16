@@ -304,7 +304,6 @@ Regra de prioridade ao escrever:
 | Sistema | Uso |
 |---------|-----|
 | **PipeRun** | CRM principal — Pessoa → Empresa → Deal |
-| **SellFlux** | Automação de marketing |
 | **WhatsApp (WaLeads)** | Mensagens automáticas para lead e vendedor |
 | **Meta Ads** | Webhook de leads de anúncios |
 | **Loja Integrada** | E-commerce — webhooks de vendas |
@@ -325,7 +324,7 @@ POST payload
   → Fire-and-forget:
       smart-ops-lia-assign (CRM)
       cognitive-lead-analysis (DeepSeek)
-      SellFlux webhooks
+      (SellFlux/ManyChat removidos)
   → Resposta: { success, lead_id, is_existing, fields_updated }
 ```
 
@@ -346,7 +345,7 @@ POST payload
 
 - `LeadDetailPanel.tsx` — não tocar sem pedido explícito
 - `lead_activity_log` — não alterar schema
-- Integrações PipeRun / SellFlux / Meta Ads existentes — não modificar
+- Integrações PipeRun / Meta Ads existentes — não modificar
 - Sistema A (repositório separado) — não relacionado
 - RLS de tabelas já existentes — não modificar sem pedido explícito
 - Golden Rule do PipeRun — nunca violar

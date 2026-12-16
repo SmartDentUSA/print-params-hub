@@ -53,8 +53,6 @@ interface Rule {
   produto_interesse: string | null;
   delay_days: number | null;
   tipo: string | null;
-  template_manychat: string | null;
-  manychat_ativo: boolean;
   wa_ativo: boolean;
   wa_tipo: string | null;
   mensagem_wa: string | null;
@@ -127,8 +125,6 @@ const defaultForm = {
   produto_interesse: "",
   delay_days: "0",
   tipo: "text",
-  template_manychat: "",
-  manychat_ativo: true,
   wa_ativo: false,
   wa_tipo: "text",
   mensagem_wa: "",
@@ -184,8 +180,6 @@ export function SmartOpsCSRules() {
       produto_interesse: r.produto_interesse || "",
       delay_days: String(r.delay_days ?? 0),
       tipo: r.tipo || "text",
-      template_manychat: r.template_manychat || "",
-      manychat_ativo: r.manychat_ativo ?? true,
       wa_ativo: r.wa_ativo ?? false,
       wa_tipo: r.wa_tipo || "text",
       mensagem_wa: r.mensagem_wa || "",
@@ -275,8 +269,6 @@ export function SmartOpsCSRules() {
       produto_interesse: form.produto_interesse || null,
       delay_days: parseInt(form.delay_days),
       tipo: form.tipo,
-      template_manychat: form.template_manychat || null,
-      manychat_ativo: form.manychat_ativo,
       wa_ativo: form.wa_ativo,
       wa_tipo: form.wa_tipo,
       mensagem_wa: form.mensagem_wa || null,
@@ -354,9 +346,6 @@ export function SmartOpsCSRules() {
           </div>
         )}
         <div className="flex gap-4 text-[11px]">
-          {r.manychat_ativo && (
-            <span className="text-primary">✓ ManyChat: <span className="font-mono">{r.template_manychat || "—"}</span></span>
-          )}
           {r.wa_ativo && (
             <div className="flex items-start gap-2">
               {r.wa_tipo !== "text" && r.wa_media_url && (
@@ -382,7 +371,7 @@ export function SmartOpsCSRules() {
           {r.evolution_ativo && (
             <span className="text-primary">✓ Evolution</span>
           )}
-          {!r.manychat_ativo && !r.wa_ativo && !r.evolution_ativo && (
+          {!r.wa_ativo && !r.evolution_ativo && (
             <span className="text-muted-foreground">Nenhum canal ativo</span>
           )}
         </div>
@@ -636,22 +625,6 @@ export function SmartOpsCSRules() {
               <p className="text-[10px] text-muted-foreground">
                 Quando o toggle está desligado, mensagens fora do horário ficam enfileiradas para a próxima abertura.
               </p>
-            </div>
-
-            <Separator />
-
-            {/* ManyChat */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="font-semibold">ManyChat</Label>
-                <Switch checked={form.manychat_ativo} onCheckedChange={(v) => setForm({ ...form, manychat_ativo: v })} />
-              </div>
-              {form.manychat_ativo && (
-                <div>
-                  <Label className="text-xs">Template ManyChat</Label>
-                  <Input value={form.template_manychat} onChange={(e) => setForm({ ...form, template_manychat: e.target.value })} placeholder="vitality_boas_vindas" />
-                </div>
-              )}
             </div>
 
             <Separator />

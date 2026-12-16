@@ -20,20 +20,19 @@ export const TEAM_ROLE_OPTIONS: WizardOption[] = [
 const PROVIDER_OPTIONS: WizardOption[] = [
   { value: "evolution", label: "Evolution API" },
   { value: "evolution_go", label: "Evolution GO" },
-  { value: "manychat", label: "ManyChat" },
   { value: "none", label: "Manual" },
 ];
 const EVO_URL = "http://82.25.75.61:8080";
 const GO_URL = "http://82.25.75.61:8081";
 
 export type TeamStep =
-  | "nome" | "email" | "whatsapp" | "piperun" | "role" | "manychat"
+  | "nome" | "email" | "whatsapp" | "piperun" | "role"
   | "evo_enabled" | "evo_instance" | "evo_apikey" | "evo_phone" | "evo_lid" | "evo_base" | "provider"
   | "go_enabled" | "go_id" | "go_token" | "go_base" | "review";
 
 export type TeamData = {
   nome_completo: string; email: string; whatsapp_number: string; piperun_owner_id: string | null;
-  role: string; manychat_api_key: string | null;
+  role: string;
   evolution_enabled: boolean; evolution_instance_name: string | null; evolution_api_key: string | null;
   evolution_phone: string | null; evolution_lid: string | null; evolution_base_url: string | null;
   messaging_provider: string;
@@ -99,7 +98,6 @@ export function teamQuestion(s: TeamState): WizardQuestion {
     case "whatsapp": return { where: `${D} › WhatsApp (+55...)`, input: "text", ask: "Qual é o **WhatsApp** do membro, com DDD?", help: "É com esse celular que ele entra na Agenda. Pode digitar com ou sem 55, ex.: (16) 99750-1531.", quick: s.seed.phone ? [{ value: s.seed.phone, label: `Usar ${s.seed.phone}` }] : undefined, placeholder: "(16) 99999-9999" };
     case "piperun": return { where: `${D} › ID Vendedor Piperun`, input: "text", ask: "Qual é o **ID de vendedor no PipeRun**?", help: d.role === "vendedor" || s.seed.role === "vendedor" ? "Vendedores só entram no rodízio de leads com esse ID. Ele fica no PipeRun, em Usuários." : "Só é necessário para quem recebe negócios no CRM. Se não tiver, clique em Pular.", quick: [SKIP], placeholder: "Ex.: 104356" };
     case "role": return { where: `${D} › Função`, input: "choice", ask: "Qual é a **função** do membro?", help: s.seed.role ? `Pelo seu pedido: ${roleLabel(s.seed.role)}.` : "Define em qual grupo ele aparece na equipe.", options: s.seed.role ? [...TEAM_ROLE_OPTIONS.filter((o) => o.value === s.seed.role), ...TEAM_ROLE_OPTIONS.filter((o) => o.value !== s.seed.role)] : TEAM_ROLE_OPTIONS };
-    case "manychat": return { where: `${D} › API Key ManyChat`, input: "text", ask: "Tem **API Key do ManyChat** para este membro?", help: "Só para quem envia pelo ManyChat. Quase sempre fica em branco.", quick: [SKIP] };
     case "evo_enabled": return { where: `${W} › Integração ativada`, input: "choice", ask: "Ativar a integração de **WhatsApp individual** (Evolution API) para este membro?", help: "É o que permite o sistema enviar mensagens pelo WhatsApp dele. A conexão por QR Code é feita depois, na tela Equipe.", options: YESNO };
     case "evo_instance": return { where: `${W} › Nome da Instância`, input: "text", ask: "Qual o **nome da instância**?", help: "Use letras minúsculas e _ . A tela sugere o nome do membro.", quick: suggested ? [{ value: suggested, label: `Usar ${suggested}` }] : undefined, placeholder: "maria_souza" };
     case "evo_apikey": return { where: `${W} › API Key da Instância`, input: "text", ask: "Qual a **API Key da instância**?", help: "Cada instância tem a sua. Se ainda não tem, pule: ela é gerada quando você clica em Conectar WhatsApp na tela.", quick: [SKIP] };
@@ -145,9 +143,8 @@ export async function teamAnswer(s: TeamState, raw: string): Promise<WizardAnswe
     case "role": {
       const o = matchOption(r, TEAM_ROLE_OPTIONS);
       if (!o) return err("Escolha uma das funções.");
-      return set({ role: o.value }, "manychat");
+      return set({ role: o.value }, "evo_enabled");
     }
-    case "manychat": return set({ manychat_api_key: val(r) }, "evo_enabled");
     case "evo_enabled": {
       const y = yesNo(r);
       if (y === null) return err("Responda Sim ou Não.");
@@ -193,7 +190,6 @@ export function teamSummary(s: TeamState): string {
     `- WhatsApp: ${d.whatsapp_number}`,
     `- Função: ${roleLabel(d.role)}`,
     `- ID Vendedor PipeRun: ${d.piperun_owner_id || "—"}`,
-    `- API Key ManyChat: ${secret(d.manychat_api_key)}`,
     `- WhatsApp individual: ${d.evolution_enabled ? `ativado · instância ${d.evolution_instance_name} · API Key ${secret(d.evolution_api_key)} · telefone ${d.evolution_phone || "—"} · LID ${d.evolution_lid || "—"} · ${d.evolution_base_url || EVO_URL}` : "não"}`,
     `- Provedor de mensagens: ${providerLabel(d.messaging_provider)}`,
     `- Grupos (EvoGo): ${d.evo_go_enabled ? `ativado · Instance ID ${d.evo_go_instance_id || "—"} · token ${secret(d.evo_go_instance_token)} · ${d.evo_go_base_url || GO_URL}` : "não"}`,
@@ -213,7 +209,7 @@ export const teamMemberWizard: WizardScript<TeamState, TeamDeps> = {
       step: "nome", members, seed,
       data: {
         nome_completo: "", email: "", whatsapp_number: "", piperun_owner_id: null, role: seed.role || "vendedor",
-        manychat_api_key: null, evolution_enabled: false, evolution_instance_name: null, evolution_api_key: null,
+        evolution_enabled: false, evolution_instance_name: null, evolution_api_key: null,
         evolution_phone: null, evolution_lid: null, evolution_base_url: null, messaging_provider: "evolution",
         evo_go_enabled: false, evo_go_instance_id: null, evo_go_instance_token: null, evo_go_base_url: null,
       },
