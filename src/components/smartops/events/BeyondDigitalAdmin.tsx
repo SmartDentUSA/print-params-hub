@@ -214,7 +214,7 @@ function Body({ eventId, workspace = false }: { eventId: string; workspace?: boo
                   </div>
                   {professional.page_slug && (
                     <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5">
-                      <span className="min-w-0 flex-1 truncate text-xs" title={beyondPageUrl(professional.page_slug)}>www.smartdent.com.br/beyond/{professional.page_slug}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs" title={beyondPageUrl(professional.page_slug)}>{beyondPageUrl(professional.page_slug).replace("https://", "")}</span>
                       <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => copy(beyondPageUrl(professional.page_slug!))}><Copy className="h-3 w-3" />Copiar página</Button>
                     </div>
                   )}

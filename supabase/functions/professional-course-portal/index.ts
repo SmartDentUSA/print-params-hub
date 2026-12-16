@@ -12,6 +12,7 @@ import { kolPerformance } from "./performance.ts";
 import { syncProfessionalToCrm } from "./piperun-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { ensureReferralForm } from "../_shared/kol-referral-form.ts";
+import { beyondPageStoredSlug } from "../_shared/beyond-page.ts";
 
 // Pasta principal dos KOLs no Google Drive (contratos assinados)
 const KOL_DRIVE_PARENT_FOLDER = "16jeyfsU5dhzbYvYpk0d7d8_HFe_HnC9S";
@@ -149,8 +150,8 @@ Deno.serve(async (req) => {
       const { data: l } = await admin.from("lia_attendances").select("is_kol").eq("id", leadId).maybeSingle();
       if (!l?.is_kol && KOL_ONLY_ACTIONS.has(action)) return json({ error: "forbidden" }, 403);
     }
-    // O endereço /beyond/<nome> só abre para o próprio profissional daquele endereço.
-    const beyondSlug = String(body?.beyond_slug ?? "");
+    // O endereço /kol/<nome.inicial> só abre para o próprio profissional daquele endereço.
+    const beyondSlug = beyondPageStoredSlug(body?.beyond_slug);
     if (beyondSlug) {
       const { data: m } = await admin.from("beyond_digital_members").select("page_slug").eq("lead_id", leadId).maybeSingle();
       if (!m?.page_slug || m.page_slug !== beyondSlug.toLowerCase()) return json({ error: "invalid_token" }, 401);

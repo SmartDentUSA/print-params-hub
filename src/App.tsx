@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Routes, Route, useLocation, Navigate, useParams } from "react-router-dom";
 import Index from "./pages/Index";
 import { isInstitutionalHost } from './utils/institutionalHost';
+import { beyondPagePublicSlug } from "@/lib/beyondPage";
 import NotFound from "./pages/NotFound";
 import { Footer } from "./components/Footer";
 import { usePageTracking } from "./hooks/usePageTracking";
@@ -84,6 +85,27 @@ function RootSlugGate() {
   const { brandSlug } = useParams();
   if (/^turma\d+$/i.test(String(brandSlug || ""))) return <TurmaWelcome />;
   return <Index />;
+}
+
+function LegacyProfessionalPageRedirect() {
+  const { slug = "" } = useParams();
+  const location = useLocation();
+  return (
+    <Navigate
+      replace
+      to={{ pathname: `/kol/${beyondPagePublicSlug(slug)}`, search: location.search, hash: location.hash }}
+    />
+  );
+}
+
+function CanonicalProfessionalPageRoute() {
+  const { slug = "" } = useParams();
+  const location = useLocation();
+  const canonicalSlug = beyondPagePublicSlug(slug);
+  if (slug.toLowerCase() !== canonicalSlug) {
+    return <Navigate replace to={{ pathname: `/kol/${canonicalSlug}`, search: location.search, hash: location.hash }} />;
+  }
+  return <ProfessionalCoursePortal variant="beyond" />;
 }
 
 function RouteFallback() {
@@ -178,7 +200,8 @@ const App = () => (
       {/* Portal do profissional para cadastrar/editar seus cursos (link por token, sem login) */}
       <Route path="/portal-cursos/:token" element={<ProfessionalCoursePortal />} />
       <Route path="/portal-profissional" element={<ProfessionalCoursePortal />} />
-      <Route path="/beyond/:slug" element={<ProfessionalCoursePortal variant="beyond" />} />
+      <Route path="/kol/:slug" element={<CanonicalProfessionalPageRoute />} />
+      <Route path="/beyond/:slug" element={<LegacyProfessionalPageRedirect />} />
       <Route path="/portal-kol" element={<KolTransparencyPortal />} />
       
       {/* English routes */}

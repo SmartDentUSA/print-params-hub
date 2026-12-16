@@ -37,7 +37,7 @@ import PortalMaterials from "@/components/smartops/courses/portal/PortalMaterial
 import { QrCode, Receipt, Stethoscope } from "lucide-react";
 import { ClinicalCasesPanel } from "@/components/clinical-cases/ClinicalCasesPanel";
 import PortalSpecialistCard, { type PortalSpecialist } from "@/components/smartops/courses/portal/PortalSpecialistCard";
-import { BEYOND_HIDDEN_SECTIONS } from "@/lib/beyondPage";
+import { BEYOND_HIDDEN_SECTIONS, beyondPageStoredSlug } from "@/lib/beyondPage";
 import { useClientPresence } from "@/hooks/useClientPresence";
 import { PushOptInBanner } from "@/components/PushOptInBanner";
 import {
@@ -72,9 +72,10 @@ const SECTIONS: { key: SectionKey; label: string; icon: typeof BarChart3 }[] = [
 
 export default function ProfessionalCoursePortal({ variant }: { variant?: "beyond" } = {}) {
   const { token: routeToken = "", slug: routeSlug = "" } = useParams();
-  // Página da Comunidade BEYOND DIGITAL (/beyond/<nome>): mesmo portal, sem as abas da parceria KOL.
+  // Página pública do profissional (/kol/<nome.inicial>): mesmo portal, sem as abas da parceria KOL.
   const beyond = variant === "beyond";
-  const beyondSlug = beyond ? routeSlug.toLowerCase() : "";
+  // O identificador estável mantém as sessões criadas pelos endereços antigos.
+  const beyondSlug = beyond ? beyondPageStoredSlug(routeSlug) : "";
   const storageKey = beyond ? `beyond_portal_session:${beyondSlug}` : "kol_portal_session";
   const portalName = beyond ? "Comunidade BEYOND DIGITAL" : "Portal Profissional Parceiro";
   const sections = beyond ? SECTIONS.filter((s) => !(BEYOND_HIDDEN_SECTIONS as readonly string[]).includes(s.key)) : SECTIONS;

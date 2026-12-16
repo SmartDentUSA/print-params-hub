@@ -3,6 +3,7 @@
 // A agenda pública de eventos NÃO usa esta função (continua só com celular).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { beyondPageStoredSlug, beyondPageUrl } from "../_shared/beyond-page.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action ?? "");
     const ipHash = await sha(`kolportal:${ipOf(req)}`);
-    const beyondSlug = String(body?.beyond_slug ?? "").toLowerCase();
+    const beyondSlug = beyondPageStoredSlug(body?.beyond_slug);
     const find = (phone: string): Promise<any> => (beyondSlug ? findBeyond(beyondSlug, phone) : findKol(phone));
 
     if (action === "request_otp") {
@@ -124,7 +125,7 @@ Deno.serve(async (req) => {
           if (tErr) throw tErr;
         }
       }
-      const portalUrl = beyondSlug ? `${base}/beyond/${beyondSlug}` : `${base}/portal-cursos/${portalToken}`;
+      const portalUrl = beyondSlug ? beyondPageUrl(beyondSlug, base) : `${base}/portal-cursos/${portalToken}`;
       const code = String(Math.floor(100000 + Math.random() * 900000));
       // Sessões anteriores não verificadas são revogadas para valer só o código novo
       await admin.from("kol_access_sessions").update({ revoked_at: nowIso })

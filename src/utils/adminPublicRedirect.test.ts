@@ -10,6 +10,13 @@ test("keeps internal tools on admin", () => {
   assert.equal(publicRedirectTarget("admin.smartdent.com.br", "/smartops", "", ""), null);
   assert.equal(publicRedirectTarget("admin.smartdent.com.br", "/portal-cursos/abc", "", ""), null);
 });
+test("moves professional pages to the new /kol/nome.inicial address on www", () => {
+  assert.equal(publicRedirectTarget("admin.smartdent.com.br", "/beyond/danilo_h", "?origem=whatsapp", "#dados"),
+    "https://www.smartdent.com.br/kol/danilo.h?origem=whatsapp#dados");
+  assert.equal(publicRedirectTarget("admin.smartdent.com.br", "/kol/danilo.h", "", ""),
+    "https://www.smartdent.com.br/kol/danilo.h");
+});
 test("does nothing on www", () => {
   assert.equal(publicRedirectTarget("www.smartdent.com.br", "/base-conhecimento", "", ""), null);
+  assert.equal(publicRedirectTarget("www.smartdent.com.br", "/beyond/danilo_h", "", ""), null);
 });

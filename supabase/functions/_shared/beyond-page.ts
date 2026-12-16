@@ -1,5 +1,5 @@
-// Endereço da página de cada profissional da Comunidade BEYOND DIGITAL:
-// /beyond/<primeiro nome>_<inicial do sobrenome>. O endereço é gravado uma vez e não muda mais.
+// Endereço público: /kol/<primeiro nome>.<inicial do sobrenome>.
+// O identificador antigo com "_" permanece gravado para preservar sessões e links existentes.
 const TITLES = new Set(["dr", "dra", "prof", "profa", "sr", "sra"]);
 
 /** "Dra. Érika de Souza Lima" → "erika_l"; nome único → só o primeiro nome. */
@@ -14,4 +14,11 @@ export function beyondPageSlugBase(name: string | null | undefined): string {
 /** Homônimos recebem um número no fim: danilo_h, danilo_h2, danilo_h3… */
 export const beyondPageSlugCandidate = (base: string, attempt: number) => (attempt <= 1 ? base : `${base}${attempt}`);
 
-export const beyondPageUrl = (slug: string, origin = "https://www.smartdent.com.br") => `${origin}/beyond/${slug}`;
+/** Converte o endereço público novo ou antigo para o identificador estável gravado no cadastro. */
+export const beyondPageStoredSlug = (slug: unknown) => String(slug ?? "").trim().toLowerCase().replace(".", "_");
+
+/** O endereço público usa ponto; o cadastro e as sessões continuam usando o identificador original. */
+export const beyondPagePublicSlug = (slug: unknown) => String(slug ?? "").trim().toLowerCase().replace("_", ".");
+
+export const beyondPageUrl = (slug: string, origin = "https://www.smartdent.com.br") =>
+  `${origin.replace(/\/$/, "")}/kol/${beyondPagePublicSlug(slug)}`;

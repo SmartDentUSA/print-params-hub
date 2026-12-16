@@ -272,7 +272,7 @@ async function uploadChunk(req: Request) {
   }
 }
 
-/** Garante o endereço /beyond/<nome> de cada membro; grava uma única vez e nunca troca o que já existe. */
+/** Garante o identificador da página /kol/<nome.inicial>; grava uma única vez e nunca troca o que já existe. */
 async function ensurePageSlugs(leadIds: string[]) {
   const out = new Map<string, string>();
   if (!leadIds.length) return out;
