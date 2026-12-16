@@ -160,6 +160,17 @@ Deno.serve(async (req) => {
     }
   } catch (e) { console.error('social_contacts upsert failed', e); }
 
+  // Foto de perfil do lead para o card do CRM: consulta em segundo plano, nunca atrasa nem bloqueia a entrada da mensagem.
+  if (inbound && lead?.id && stored?.id) {
+    const photo = fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/wa-lead-photo`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}` },
+      body: JSON.stringify({ inbox_id: stored.id }),
+    }).then((r) => r.text()).catch((e) => console.warn('lead photo dispatch failed', String(e).slice(0, 120)));
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(photo);
+  }
+
   try { if (stored?.id) await forwardInterest(stored.id); }
   catch (error) { console.error('campaign forwarding failed', error); return json({ error: 'campaign forwarding failed' }, 500); }
 

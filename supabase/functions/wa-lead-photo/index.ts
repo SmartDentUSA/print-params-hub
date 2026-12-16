@@ -92,7 +92,8 @@ Deno.serve(async (req) => {
     if (row?.storage_path && row.storage_path !== path) await db.storage.from(PHOTO_BUCKET).remove([row.storage_path]);
     const { error } = await db.from("lead_wa_photos").upsert({ lead_id, storage_path: path, found: !!path, source_instance: source, checked_at: stamp, failed_at: null, updated_at: stamp }, { onConflict: "lead_id" });
     if (error) throw new Error(error.message);
-    return json({ ok: true, found: !!path, source, detail, shape });
+    console.log(JSON.stringify({ event: "wa_lead_photo", found: !!path, detail, tried: shape }));
+    return json({ ok: true, found: !!path, detail });
   } catch (e) {
     console.error("[wa-lead-photo]", e);
     return json({ error: "internal error" }, 500);

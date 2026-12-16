@@ -1,4 +1,5 @@
 import { Briefcase, Gauge, GraduationCap, Megaphone, Phone, Printer, ScanLine, Stethoscope } from "lucide-react";
+import { useState } from "react";
 import { formatDate, initials } from "@/lib/crm/format";
 import { csNpsLabel, csTrainingLabel, declaredEquipment, plainValue, type CsSignals } from "@/lib/crm/contactHeader";
 import { resolveClientDot } from "@/hooks/useLeadCardSignals";
@@ -10,7 +11,17 @@ type HeaderContact = {
   scanner_marca?: string | null; equip_scanner?: string | null; tem_scanner?: string | boolean | null;
   impressora_modelo?: string | null; equip_impressora?: string | null; tem_impressora?: string | boolean | null;
   lead_status?: string | null; omie_ultima_compra?: string | null; ltv_total?: number | null;
+  lead_photo?: string | null;
 };
+
+/** Foto de perfil do WhatsApp quando existe; sem foto (ou se ela não carregar), as iniciais de sempre. */
+function ContactAvatar({ name, photo, className }: { name: string; photo?: string | null; className: string }) {
+  const [failed, setFailed] = useState(false);
+  if (photo && !failed) {
+    return <img src={photo} alt={`Foto de ${name}`} loading="lazy" onError={() => setFailed(true)} className={`${className} object-cover`} />;
+  }
+  return <div className={`${className} flex items-center justify-center text-xs font-semibold`}>{initials(name)}</div>;
+}
 
 export function CrmContactHeader({ contact, compact = false, company, dealNumber, cs }: { contact: HeaderContact; compact?: boolean; company?: string | null; dealNumber?: string | null; cs?: CsSignals }) {
   const dot = resolveClientDot(contact.omie_ultima_compra ?? null,
@@ -33,7 +44,7 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
     return (
       <section aria-label="Identificação do contato" className="min-w-0 text-left">
         <div className="flex items-center gap-2.5">
-          <div className="crm-contact-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold">{initials(contact.nome)}</div>
+          <ContactAvatar name={contact.nome} photo={contact.lead_photo} className="crm-contact-avatar h-9 w-9 shrink-0 rounded-lg" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span role="img" aria-label={clientColor.label} className={`h-2 w-2 shrink-0 rounded-full ${clientColor.color}`} title={clientColor.label} />
@@ -66,7 +77,7 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
   return (
     <section aria-label="Identificação do contato" className="min-w-0 text-left">
       <div className="flex items-start gap-2.5">
-        <div className="crm-contact-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-xs font-semibold text-muted-foreground">{initials(contact.nome)}</div>
+        <ContactAvatar name={contact.nome} photo={contact.lead_photo} className="crm-contact-avatar h-10 w-10 shrink-0 rounded-xl bg-muted text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span role="img" aria-label={clientColor.label} className={`h-2 w-2 shrink-0 rounded-full ${clientColor.color}`} title={clientColor.label} />

@@ -3,7 +3,7 @@ export const RECHECK_DAYS = 30;
 export const RETRY_AFTER_FAILURE_MINUTES = 60;
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 /** WhatsApps institucionais consultados primeiro; os demais conectados entram depois. */
-export const PREFERRED_INSTANCES = ["evo_cel_comercial_5516981596947", "smartdent_marketing", "cs_principal"];
+export const PREFERRED_INSTANCES = ["cs_principal", "evo_cel_comercial_5516981596947", "smartdent_marketing"];
 
 type PhotoRow = { checked_at?: string | null; failed_at?: string | null } | null | undefined;
 /** A foto é consultada uma vez e revista a cada 30 dias; depois de uma falha de conexão, só tenta de novo após 1 hora. */

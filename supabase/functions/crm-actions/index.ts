@@ -20,6 +20,7 @@ import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { leadSummaryActions } from "./lead-summary.ts";
 import { sellerPhotoIndex } from "./seller-photo.ts";
+import { leadPhotoUrls } from "./lead-photo.ts";
 import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
 import { isStatementTimeout, readWithTimeoutRetry } from "./read-retry.ts";
 import { loadCompanyHistory } from "./company-history.ts";
@@ -413,7 +414,8 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
   const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), ...(csSignals ? { cs: csSignals(card.lead_id) } : {}) })) };
+  const leadPhotos = await leadPhotoUrls(sb, leadIds);
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}) })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,
@@ -492,11 +494,13 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     for (const n of notes as any[]) n.audio = byNote.get(n.id) ?? null;
   }
   const entity = defaultContractEntity(deal.crm_contract_entity, deal.billing_entity);
+  const leadPhoto = leadId ? (await leadPhotoUrls(sb, [leadId])).get(leadId) ?? null : null;
   return {
     deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null, contract_entity: entity },
     contract: { pf: contractParty("pf", lead as any), pj: contractParty("pj", lead as any) },
     proposals,
-    lead, person, company, activities, notes, files, events, media,
+    // deno-lint-ignore no-explicit-any
+    lead: lead ? { ...(lead as any), lead_photo: leadPhoto } : lead, person, company, activities, notes, files, events, media,
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
     pipelines,
     can_edit_owner: ctx.actor.isAdmin,

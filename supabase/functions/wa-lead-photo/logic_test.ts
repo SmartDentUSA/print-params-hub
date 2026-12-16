@@ -12,7 +12,7 @@ Deno.test("foto do lead: consulta uma vez, revê após 30 dias e espera 1 hora d
 });
 Deno.test("foto do lead: WhatsApps institucionais primeiro e só endereço https", () => {
   const order = orderInstances([{ evolution_instance_name: "x" }, { evolution_instance_name: "cs_principal" }, { evolution_instance_name: "y" }, { evolution_instance_name: "smartdent_marketing" }]);
-  assertEquals(order.map((o) => o.evolution_instance_name), ["smartdent_marketing", "cs_principal", "x", "y"]);
+  assertEquals(order.map((o) => o.evolution_instance_name), ["cs_principal", "smartdent_marketing", "x", "y"]);
   assertEquals(photoUrlOf({ profilePictureUrl: "https://pps.whatsapp.net/a.jpg" }), "https://pps.whatsapp.net/a.jpg");
   assertEquals(photoUrlOf({ profilePictureUrl: "http://x/a.jpg" }), null);
   assertEquals(photoUrlOf({ profilePictureUrl: null }), null);
