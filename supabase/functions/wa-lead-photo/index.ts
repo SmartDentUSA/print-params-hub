@@ -62,12 +62,12 @@ Deno.serve(async (req) => {
           method: "POST", headers: { "Content-Type": "application/json", apikey: inst.evolution_api_key },
           body: JSON.stringify({ number: phone }), signal: AbortSignal.timeout(12_000),
         });
-        if (!r.ok) { await r.text().catch(() => ""); continue; }
+        if (!r.ok) { await r.text().catch(() => ""); shape += `${inst.evolution_instance_name}=http${r.status};`; continue; }
         const payload = await r.json().catch(() => null);
-        shape = payload && typeof payload === "object" ? Object.entries(payload).map(([k, v]) => `${k}:${v === null ? "null" : typeof v}`).join(",").slice(0, 200) : typeof payload;
-        photoUrl = photoUrlOf(payload);
-        answered = true; source = inst.evolution_instance_name;
-        break;
+        answered = true;
+        shape += `${inst.evolution_instance_name}=${photoUrlOf(payload) ? "foto" : "sem"};`;
+        // Quem deixa a foto só para "meus contatos" aparece apenas para o WhatsApp que ele salvou: tenta os próximos.
+        if (photoUrlOf(payload)) { photoUrl = photoUrlOf(payload); source = inst.evolution_instance_name; break; }
       } catch (e) { console.warn("[wa-lead-photo] instance failed", inst.evolution_instance_name, String(e).slice(0, 120)); }
     }
     const stamp = now.toISOString();

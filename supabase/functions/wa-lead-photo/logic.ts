@@ -13,10 +13,11 @@ export function shouldCheck(row: PhotoRow, now: Date, force = false): boolean {
   if (age(row?.failed_at) < RETRY_AFTER_FAILURE_MINUTES * 60_000) return false;
   return age(row?.checked_at) >= RECHECK_DAYS * 86_400_000;
 }
-/** Ordena as instâncias: institucionais primeiro, no máximo três tentativas. */
+export const MAX_INSTANCES = 6;
+/** Ordena as instâncias: institucionais primeiro, com limite de tentativas por consulta. */
 export function orderInstances<T extends { evolution_instance_name: string }>(rows: T[]): T[] {
   const rank = (n: string) => { const i = PREFERRED_INSTANCES.indexOf(n); return i < 0 ? PREFERRED_INSTANCES.length : i; };
-  return [...rows].sort((a, b) => rank(a.evolution_instance_name) - rank(b.evolution_instance_name)).slice(0, 3);
+  return [...rows].sort((a, b) => rank(a.evolution_instance_name) - rank(b.evolution_instance_name)).slice(0, MAX_INSTANCES);
 }
 /** Só aceita endereço https de imagem devolvido pelo WhatsApp. */
 export function photoUrlOf(payload: unknown): string | null {
