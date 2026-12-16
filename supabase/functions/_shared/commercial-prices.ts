@@ -49,6 +49,26 @@ export type PriceProduct = { name: string; price?: unknown; product_category?: u
 export type PriceVariation = { presentation_qty?: unknown; unidade?: unknown; color?: unknown; sku?: unknown; price_brl?: unknown };
 export type TableOffer = { name: string; quantity?: unknown; market_unit_price?: unknown; promotional_unit_price?: unknown };
 export type BottleYield = { grams: number; application: string; count: number };
+/** Only a verified, product-eligible coupon may be passed by the caller. */
+export type SdrCoupon = { code: string; discount_type: "percentage" | "fixed"; discount_value: number; valid_from: string | null; valid_until: string | null; verified: boolean; eligible: boolean };
+
+export function sdrCouponOffer(fullPrice: number, coupon: SdrCoupon | null, now = Date.now()): { price: number; text: string } | null {
+  if (!coupon?.verified || !coupon.eligible || !coupon.code.trim() || !Number.isFinite(fullPrice) || fullPrice <= 0) return null;
+  const start = coupon.valid_from ? Date.parse(`${coupon.valid_from}T00:00:00-03:00`) : -Infinity;
+  const end = coupon.valid_until ? Date.parse(`${coupon.valid_until}T23:59:59.999-03:00`) : Infinity;
+  if (Number.isNaN(start) || Number.isNaN(end) || now < start || now > end) return null;
+  const discount = coupon.discount_value;
+  if (!Number.isFinite(discount) || discount <= 0 || (coupon.discount_type === "percentage" ? discount >= 100 : discount >= fullPrice)) return null;
+  const full = Math.round(fullPrice * 100);
+  const reduction = Math.round(coupon.discount_type === "percentage" ? full * discount / 100 : discount * 100);
+  if (reduction <= 0 || reduction >= full) return null;
+  const price = (full - reduction) / 100;
+  return { price, text: [
+    `De ${brl(full / 100)}`, `Por ${brl(price)}`, `Economize ${brl(reduction / 100)}`,
+    "", "🌐 https://loja.smartdent.com.br/", `🎟️ Utilizando o cupom: ${coupon.code.trim()}`,
+    ...(coupon.valid_until ? [`📅 Cupom válido até: ${ddmm(coupon.valid_until)}`] : []),
+  ].join("\n") };
+}
 
 const grams = (value: unknown, unit: unknown = "g") => {
   const text = `${String(value ?? "").trim()} ${String(unit ?? "g").trim()}`.trim();
@@ -68,7 +88,7 @@ export function sdrBottleYields(knowledge: string[]): BottleYield[] {
 }
 
 /** Linhas de preço do produto para o SDR: preço da Tabela vigente pelo SKU, senão o do catálogo; ofertas da tabela à parte. */
-export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], table: any | null, bySku: Map<string, TablePrice>, offers: TableOffer[] = [], yields: BottleYield[] = []): string[] {
+export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], table: any | null, bySku: Map<string, TablePrice>, offers: TableOffer[] = [], yields: BottleYield[] = [], coupon: SdrCoupon | null = null, now = Date.now()): string[] {
   const tableLabel = table ? `Tabela vigente "${String(table.name ?? "").trim()}"${ddmm(table.valid_until) ? `, válida até ${ddmm(table.valid_until)}` : ""}` : "";
   const out: string[] = [];
   const line = (label: string, unit: number, list: number, fromTable: boolean) =>
@@ -85,13 +105,17 @@ export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], tab
     const hit = v.sku ? bySku.get(String(v.sku).trim()) : undefined;
     const unit = hit ? hit.unit : base;
     if (unit > 0) {
-      out.push(line(label, unit, hit ? Math.max(hit.list, base) : base, !!hit));
+      const full = hit ? Math.max(hit.list, base) : base;
+      out.push(line(label, unit, full, !!hit));
+      const couponOffer = sdrCouponOffer(full, coupon, now);
+      if (couponOffer) out.push(`Oferta com cupom para ${label}:\n${couponOffer.text}`);
+      const materialPrice = couponOffer?.price ?? unit;
       const weight = grams(v.presentation_qty, v.unidade);
       const matches = yields.filter((y) => weight > 0 && y.grams === weight);
       for (const y of matches) {
         // Conflicting counts for one application must not produce a fabricated estimate.
         if (matches.some((other) => other.application === y.application && other.count !== y.count)) continue;
-        out.push(`Custo de material já calculado: ${label} — ${brl(unit)} ÷ ${y.count} = aproximadamente ${brl(unit / y.count)} por peça (${y.application}). Rendimento aproximado: ${y.count} peças por frasco. Somente resina; não inclui mão de obra, acabamento, outros materiais ou frete.`);
+        out.push(`Custo de material já calculado: ${label} — ${brl(materialPrice)} ÷ ${y.count} = aproximadamente ${brl(materialPrice / y.count)} por peça (${y.application})${couponOffer ? ` usando o cupom ${coupon!.code}` : ""}. Rendimento aproximado: ${y.count} peças por frasco. Somente resina; não inclui mão de obra, acabamento, outros materiais ou frete.`);
       }
     }
   }

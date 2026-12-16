@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] SDR: formato De/Por/Economize e custo por peça com cupom preparado; ativação do cupom depende de código, desconto, validade e elegibilidade confirmados pelo usuário. Sem isso, mostrar preço e convidar à loja sem prometer desconto.
 - [x] BEYOND DIGITAL: WhatsApp primeiro, confirmação por código e preenchimento seguro; área/especialidade editáveis; foto para o mosaico e convite a caso real. Testes e navegador com serviço simulado passaram; função atualizada e pedido anônimo bloqueado antes da abertura pública.
 - [ ] BEYOND DIGITAL: entrega real do código no WhatsApp e recuperação de cadastro real aguardam teste de um participante pela prévia com administrador; nenhum código real foi enviado nesta alteração.
 - [x] BEYOND DIGITAL: Instagram obrigatório nos dados, validado e registrado na atividade da participação; novos cadastros usam o campo existente, sem sobrescrever clientes. Dez testes da função e sete de arquivos passaram; campo e envio conferidos com serviço simulado. Função atualizada, sem participação real.
