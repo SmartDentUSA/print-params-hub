@@ -16,6 +16,8 @@ import { aiComplete } from "../_shared/ai-router.ts";
 import { searchKnowledge } from "../_shared/lia-rag.ts";
 import { generateEmbedding } from "../_shared/generate-embedding.ts";
 import { isPromptInjection } from "../_shared/lia-guards.ts";
+import { pickSeller } from "../_shared/assignment-run.ts";
+import { VENDAS_PIPELINE } from "../_shared/sdr-seller.ts";
 import { cleanPersonName } from "../_shared/piperun-field-map.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -331,18 +333,30 @@ async function sellerCard(leadId: string, body: any) {
     .eq("id", leadId).is("merged_into", null).maybeSingle();
   if (!lead) return { ready: false };
   const ctx = await resolveContext(body ?? {}).catch(() => null);
-  const { data: deal } = await sb.from("deals").select("piperun_deal_id, owner_name")
-    .eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  // Vendedor confirmado NESTA conversão: enquanto a distribuição roda, o cartão aguarda;
+  // o dono antigo do cadastro nunca é mostrado no lugar do vendedor do novo negócio.
+  const [{ data: run }, { data: vendasDeal }, { data: lastDeal }] = await Promise.all([
+    sb.from("lead_assignment_runs").select("started_at, finished_at, owner_name, owner_id, deal_id")
+      .eq("lead_id", leadId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("deals").select("piperun_deal_id, owner_id, owner_name")
+      .eq("lead_id", leadId).eq("status", "aberta").eq("pipeline_id", VENDAS_PIPELINE).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("deals").select("piperun_deal_id")
+      .eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const pick = pickSeller({ now: Date.now(), run: run ?? null, vendasDeal: vendasDeal ?? null, lead });
+  if (!pick || pick.wait) return { ready: false };
+  const memberCols = "nome_completo, photo_url, whatsapp_number";
   let member: any = null;
-  if (lead.piperun_owner_id) {
-    const { data } = await sb.from("team_members").select("nome_completo, photo_url, whatsapp_number").eq("piperun_owner_id", lead.piperun_owner_id).limit(1).maybeSingle();
+  if (pick.ownerId) {
+    const { data } = await sb.from("team_members").select(memberCols).eq("piperun_owner_id", Number(pick.ownerId)).limit(1).maybeSingle();
     member = data;
   }
-  const ownerName = member?.nome_completo || lead.proprietario_lead_crm || deal?.owner_name || "";
-  if (!member && ownerName) {
-    const { data } = await sb.from("team_members").select("nome_completo, photo_url, whatsapp_number").ilike("nome_completo", ownerName).limit(1).maybeSingle();
+  if (!member && pick.ownerName) {
+    const { data } = await sb.from("team_members").select(memberCols).ilike("nome_completo", pick.ownerName).limit(1).maybeSingle();
     member = data;
   }
+  const ownerName = member?.nome_completo || pick.ownerName || "";
+  const deal = { piperun_deal_id: pick.dealId || lastDeal?.piperun_deal_id || null };
   if (!ownerName || /distribuidor/i.test(ownerName)) return { ready: false };
   const first = ownerName.split(" ")[0];
   // Campanha comercial: o item é a escolha validada do lead (card da landing, produto do botão ou categoria).

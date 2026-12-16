@@ -14361,6 +14361,43 @@ export type Database = {
           },
         ]
       }
+      lead_assignment_runs: {
+        Row: {
+          deal_id: string | null
+          finished_at: string | null
+          flow: string | null
+          http_status: number | null
+          id: string
+          lead_id: string
+          owner_id: string | null
+          owner_name: string | null
+          started_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          deal_id?: string | null
+          finished_at?: string | null
+          flow?: string | null
+          http_status?: number | null
+          id?: string
+          lead_id: string
+          owner_id?: string | null
+          owner_name?: string | null
+          started_at?: string
+        }
+        Update: {
+          deal_id?: string | null
+          finished_at?: string | null
+          flow?: string | null
+          http_status?: number | null
+          id?: string
+          lead_id?: string
+          owner_id?: string | null
+          owner_name?: string | null
+          started_at?: string
+        }
+        Relationships: []
+      }
       lead_cart_history: {
         Row: {
           abandoned_at: string | null

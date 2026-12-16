@@ -6,6 +6,7 @@ import { validateLeadIdentity, logRejectedLead, sanitizeDisplayName } from "../_
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
 import { resolveFormProduct } from "../_shared/form-product.ts";
 import { pickPhoneMatch, escapeLike } from "./phone-match.ts";
+import { finishAssignmentRun, recordAssignmentRun, startAssignmentRun } from "../_shared/assignment-run.ts";
 import {
   canonicalizeArea,
   canonicalizeSpecialty,
@@ -829,6 +830,7 @@ Deno.serve(async (req) => {
                 form_responses: payload.form_responses || [],
               },
             });
+            await recordAssignmentRun(supabase, canon.id, convErr ? 500 : 200, convData);
             return new Response(
               JSON.stringify({
                 success: true,
@@ -918,6 +920,7 @@ Deno.serve(async (req) => {
                   },
                 },
               );
+              await recordAssignmentRun(supabase, canon.id, reactErr ? 500 : 200, reactData);
               return new Response(
                 JSON.stringify({
                   success: true,
@@ -1785,6 +1788,7 @@ Deno.serve(async (req) => {
                 },
               },
             );
+            await recordAssignmentRun(supabase, existingLead.id, reactErr ? 500 : 200, reactData);
             if (reactErr) {
               console.warn("[ingest-lead] estagnados reactivation (enrichment_merge) invoke error:", reactErr);
             } else {
@@ -1960,7 +1964,7 @@ Deno.serve(async (req) => {
     const dispatchAsync = async (
       fnName: string,
       body: Record<string, unknown>,
-    ) => {
+    ): Promise<{ status: number; json: unknown }> => {
       try {
         const r = await fetch(`${SUPABASE_URL}/functions/v1/${fnName}`, {
           method: "POST",
@@ -1970,8 +1974,8 @@ Deno.serve(async (req) => {
           },
           body: JSON.stringify(body),
         });
+        const text = await r.text().catch(() => "");
         if (!r.ok) {
-          const text = await r.text().catch(() => "");
           console.warn(`[ingest-lead] ${fnName} returned ${r.status}: ${text.slice(0, 200)}`);
           try {
             await supabase.from("system_health_logs").insert({
@@ -1983,6 +1987,9 @@ Deno.serve(async (req) => {
             });
           } catch {}
         }
+        let parsed: unknown = null;
+        try { parsed = JSON.parse(text); } catch { /* resposta sem JSON */ }
+        return { status: r.status, json: parsed };
       } catch (e) {
         console.error(`[ingest-lead] ${fnName} dispatch error:`, e);
         try {
@@ -1994,6 +2001,7 @@ Deno.serve(async (req) => {
             details: { lead_id: leadId, target: fnName, error: String(e) },
           });
         } catch {}
+        return { status: 0, json: null };
       }
     };
 
@@ -2015,7 +2023,12 @@ Deno.serve(async (req) => {
     // Interessados em ser KOL (evento): funil KOL Expansão 109840, fora da Golden Rule.
     // Oportunidade do evento (captura WhatsApp) usa a mesma rota, no funil 109841.
     const isKolExpansaoForm = formPurpose === "kol_expansao" || formPurpose === "oportunidade_evento";
-    const liaAssignPromise = isKolExpansaoForm
+    // Marca a distribuição em curso ANTES de responder: o atendimento só mostra o
+    // vendedor confirmado nesta conversão, nunca o dono antigo do cadastro.
+    const assignRunId = (!isKolExpansaoForm && !isDistribuicaoForm && shouldDispatchLiaAssign)
+      ? await startAssignmentRun(supabase, leadId)
+      : null;
+    const liaAssignPromise: Promise<unknown> = isKolExpansaoForm
       ? dispatchAsync("kol-expansao-crm-sync", {
           lead_id: leadId,
           form_id: payload.form_id || null,
@@ -2051,7 +2064,7 @@ Deno.serve(async (req) => {
           // Apenas orçamento explícito de e-commerce pode forçar novo Deal.
           // Re-entrega Meta/form de lead existente fica CDP-only e não chama lia-assign.
           force_new_deal: explicitEcomQuote,
-        })
+        }).then((res) => finishAssignmentRun(supabase, assignRunId, res.status, res.json))
       : Promise.resolve(
           console.log(
             `[ingest-lead] CDP_ONLY_EXISTING_LEAD: lead=${leadId} source=${source} form="${formName ?? "n/a"}" sem nova conversion_key confirmada — sem lia-assign/PipeRun`,
