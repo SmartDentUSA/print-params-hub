@@ -577,6 +577,10 @@
       "destination": "https://okeogjgqijbfkudfjadz.supabase.co/functions/v1/short-link-redirect?c=:code"
     },
     {
+      "source": "/kol/:slug",
+      "destination": "/index.html"
+    },
+    {
       "source": "/:path*",
       "has": [
         {

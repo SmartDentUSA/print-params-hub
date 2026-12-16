@@ -30,3 +30,4 @@
 - Partner portal Performance reads the same course-lead rule through the service-only `fn_professional_course_lead_stats_portal` (called by `professional-course-portal` after token validation, with period filter: leads by first enrollment date, sales by won date); the staff-only function stays guarded by auth.uid().
 
 - The partner/community portal reads `prof_display_name` and uses `professionalPublicName` only for presentation; keep `nome` intact for profile and legal data, so public aliases never overwrite registered company/person names.
+- `/kol/:slug` has its own rewrite to index.html in vercel.json before the catch-all, because the catch-all skips paths ending in `.xxx` and the public slug contains a dot; without it every professional link returns 404 on www.
