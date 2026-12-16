@@ -4,7 +4,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
 import { loadSdrPrices, type SdrCouponResource } from "./commercial-prices.ts";
-import { fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { portfolioLines, fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
@@ -261,7 +261,7 @@ const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de 
 
 /** Dados brutos usados para montar o contexto: servem para gravar na ficha o que o contato respondeu na conversa. */
 export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string> };
-export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean; coupons?: SdrCouponResource[] }): Promise<AdaptiveContext & { source: AdaptiveSource }> {
+export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean; coupons?: SdrCouponResource[] }): Promise<AdaptiveContext & { source: AdaptiveSource; catalog: CatalogProduct[] }> {
   const [catalog, lead] = await Promise.all([
     safe("catálogo", () => loadCatalog(sb), [] as CatalogProduct[]),
     input.leadId ? safe("lead", async () => (await sb.from("lia_attendances").select("*").eq("id", input.leadId).is("merged_into", null).maybeSingle()).data as Record<string, unknown> | null, null) : Promise.resolve(null),
@@ -307,6 +307,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, values) : null,
     lead: { known: !!lead, facts, history }, knowledge, page, playbook, insights, prices,
+    portfolio: portfolioLines(catalog), catalog,
     source: { lead, form, values },
   };
 }

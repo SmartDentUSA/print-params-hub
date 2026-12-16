@@ -97,3 +97,46 @@ export function sdrPhoneAllowed(phone: unknown): boolean {
   const d = String(phone ?? "").replace(/\D/g, "");
   return d.length >= 10 && d.length <= 15;
 }
+
+const flat = (t: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Último e-mail escrito pelo contato na conversa. */
+export function findEmail(userMessages: string[]): string | null {
+  for (let i = userMessages.length - 1; i >= 0; i--) {
+    const m = String(userMessages[i] ?? "").match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i);
+    if (m) return m[0].toLowerCase().replace(/\.+$/, "");
+  }
+  return null;
+}
+export const EMAIL_ASK = "Antes de registrar seu atendimento, qual é o seu melhor e-mail? 📧";
+export const EMAIL_ASK_AGAIN = "Para registrar seu atendimento eu preciso do seu e-mail. Pode me informar? 📧";
+/** O e-mail já foi pedido nesta conversa? Muda só o texto do pedido: sem e-mail o atendimento nunca é registrado. */
+export function emailAsked(assistantMessages: string[]): boolean {
+  return assistantMessages.some((m) => /\be-?mail\b/.test(flat(m)));
+}
+/** A última mensagem do agente foi um pedido de e-mail: quando o contato informa o e-mail, o registro prometido acontece. */
+export function emailAnswerPending(history: { role: string; content: string }[]): boolean {
+  const last = [...history].reverse().find((m) => m.role === "assistant");
+  return !!last && [EMAIL_ASK, EMAIL_ASK_AGAIN].some((t) => flat(last.content).includes(flat(t).slice(0, 40)));
+}
+/** Resposta que promete "verificar se a gente vende/comercializa/tem": sinal de produto que não está no portfólio. */
+export function doubtsPortfolio(reply: string): boolean {
+  return /\b(verificar|confirmar|checar|conferir|saber)\b[^.?!]{0,60}\b(comercializ\w*|vend\w*|trabalh\w*|temos|tem|disponib\w*)\b/.test(flat(reply));
+}
+export type TeamGate = "off_catalog" | "ask_email" | "register";
+/**
+ * Antes de passar o contato ao time comercial: produto que não é do portfólio não vira lead nem negócio;
+ * e-mail é obrigatório: sem ele o SDR pede (e volta a pedir) e nada é registrado.
+ */
+export function teamGate(o: { product: string | null; catalogLoaded: boolean; productInCatalog: boolean; conversationHasCatalogProduct: boolean; replyDoubtsPortfolio: boolean; email: string | null }): TeamGate {
+  if (o.catalogLoaded && o.product && !o.productInCatalog) return "off_catalog";
+  if (o.catalogLoaded && !o.product && !o.conversationHasCatalogProduct && o.replyDoubtsPortfolio) return "off_catalog";
+  if (!o.email) return "ask_email";
+  return "register";
+}
+/** Aviso ao contato quando o produto pedido não é do portfólio. */
+export function offCatalogMessage(name: string | null, product: string | null, portfolio: string[]): string {
+  const lines = [`${name ? `${name.split(" ")[0]}, a` : "A"} Smart Dent não trabalha com ${product || "esse produto"}. 🙏`];
+  if (portfolio.length) lines.push(`A gente é especializada em odontologia digital: ${portfolio.join(", ")}.`);
+  lines.push("Posso te ajudar com algum desses?");
+  return lines.join("\n\n");
+}

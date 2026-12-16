@@ -51,6 +51,21 @@ export function matchProduct(text: string, catalog: CatalogProduct[]): ProductMa
   return { product: top.p, candidates: [] };
 }
 
+/** O nome dito pertence ao catálogo oficial (produto identificado ou empate entre produtos)? */
+export function inCatalog(name: string | null | undefined, catalog: CatalogProduct[]): boolean {
+  const m = matchProduct(String(name ?? ""), catalog);
+  return !!m.product || m.candidates.length > 0;
+}
+/** Linhas do portfólio (categorias do catálogo, sem numeração), para o SDR dizer o que a Smart Dent vende. */
+export function portfolioLines(catalog: CatalogProduct[]): string[] {
+  const seen = new Map<string, string>();
+  for (const p of catalog) {
+    const label = String(p.category ?? "").replace(/^\s*\d+\s*[.\-]\s*/, "").trim().toLowerCase();
+    if (label && !seen.has(normText(label))) seen.set(normText(label), label);
+  }
+  return [...seen.values()].slice(0, 12);
+}
+
 export type Interest = { original: CatalogProduct | null; additional: CatalogProduct[]; ambiguous: CatalogProduct[]; /** Último produto citado: é sobre ele que a conversa está agora. */ current?: CatalogProduct | null };
 /** O primeiro produto identificado na conversa fica como interesse original; os seguintes entram como adicionais. O último citado é o assunto atual. */
 export function trackInterest(userMessages: string[], catalog: CatalogProduct[]): Interest {
@@ -141,6 +156,8 @@ export type AdaptiveContext = {
   qualification: Qualification | null;
   lead: { known: boolean; facts: string[]; history: string[] };
   knowledge: string[];
+  /** Categorias do catálogo oficial: o que a Smart Dent vende. */
+  portfolio?: string[];
   /** Preço de hoje do produto em conversa: Tabela vigente (mesma das propostas do CRM), senão o do catálogo. */
   prices?: string[];
   /** Trechos da landing page publicada do formulário do produto (benefícios, como funciona, perguntas frequentes). */
@@ -242,6 +259,11 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   } else if (ambiguous.length) {
     out.push(`## Produto de interesse\nAinda não está claro. O contato pode estar falando de: ${ambiguous.map((p) => p.name).join("; ")}. Confirme com naturalidade qual deles, sem listar opções numeradas.`);
   } else out.push("## Produto de interesse\nNão identificado no catálogo oficial. Descubra com naturalidade o que o contato procura.");
+  out.push("## Produto fora do portfólio — regra obrigatória\n" +
+    (c.portfolio?.length ? `A Smart Dent vende somente odontologia digital: ${c.portfolio.join("; ")}.\n` : "") +
+    "Se o contato pedir um produto, marca ou item que não é desse portfólio (por exemplo anestésico, medicamento, instrumental, descartável ou produto de outro fabricante que a gente não vende), diga já na primeira resposta, com clareza e simpatia, que a Smart Dent não trabalha com esse produto, conte em uma frase o que a gente vende e pergunte se pode ajudar com isso.\n" +
+    "Nesse caso é proibido: dizer que vai verificar ou confirmar se a gente vende, oferecer especialista, encaminhar ou registrar o atendimento, usar qualquer marca de encaminhamento ou agendamento, e mandar o link da loja ou cupom para esse produto. Produto fora do portfólio nunca vira lead nem negócio.");
+  out.push("## E-mail obrigatório antes de encaminhar\nAntes de passar o contato ao time comercial ou marcar demonstração, o e-mail é obrigatório. Se ele não estiver no bloco Contato nem na conversa, peça o melhor e-mail antes de encaminhar ou oferecer horários. Sem e-mail não diga que vai encaminhar, registrar ou agendar: explique com simpatia que precisa do e-mail para registrar o atendimento e continue ajudando com as dúvidas. Assim que o contato informar o e-mail, agradeça em uma frase curta e siga com o encaminhamento ou o agendamento que estava pendente.");
 
   out.push(`## Contato\n${c.lead.known ? "Já está cadastrado. Não peça de novo o que está abaixo; se parecer antigo ou contraditório, confirme com naturalidade." : "Ainda não está cadastrado."}` +
     (c.lead.facts.length ? `\n${c.lead.facts.map((f) => `- ${f}`).join("\n")}` : "") +

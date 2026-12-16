@@ -12,7 +12,7 @@ import type {} from "../_shared/ai-gateway/models.d.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { AGENT_MODEL, agentSystemPrompt, defaultAgent, segmentReply, type AgentConfig } from "../_shared/crm-agents.ts";
 import { parseTeamMarker } from "../_shared/crm-agent-playbooks.ts";
-import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
+import { adaptiveBlock, inCatalog, portfolioLines, type CatalogProduct } from "../_shared/sdr-adaptive.ts";
 import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { sendActionLink } from "./link-button.ts";
@@ -20,7 +20,7 @@ import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -122,15 +122,15 @@ async function ensureOriginForm(origin: string): Promise<string> {
  * Passa o contato ao time comercial pela regra dos simuladores de WhatsApp: entra pelo caminho oficial dos formulários
  * (Regra de Ouro e vendedor definido pelo CRM) e devolve o vendedor designado, quando já houver um.
  */
-async function registerTeamLead(o: { origin: string; name: string; phone: string; product: string | null; key: string; onlyRegister?: boolean }) {
+async function registerTeamLead(o: { origin: string; name: string; phone: string; email?: string | null; product: string | null; key: string; onlyRegister?: boolean }) {
   const formId = await ensureOriginForm(o.origin);
   const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
     body: JSON.stringify({
-      source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone: `+${o.phone}`, telefone_raw: o.phone,
+      source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone: `+${o.phone}`, telefone_raw: o.phone, ...(o.email ? { email: o.email } : {}),
       ...(o.product ? { produto_interesse: o.product } : {}),
       utm_source: "crm_agente", utm_medium: "whatsapp_agente", utm_campaign: o.origin, submission_id: o.key,
-      form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : [])],
+      form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, ...(o.email ? [{ label: "E-mail", value: o.email }] : []), { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : [])],
     }),
   });
   const out = await r.json().catch(() => ({}));
@@ -156,7 +156,7 @@ const finish = (runId: string, status: string, patch: Record<string, unknown> = 
 
 /** Lead canônico do contato: o que a caixa de entrada já vinculou, senão o identificador oculto do WhatsApp quando aponta para um lead só. */
 async function resolveLead(inboxLeadId: string | null, remoteJid: string) {
-  const cols = "id, nome, empresa_nome, pessoa_cargo, whatsapp_opt_out, do_not_contact, merged_into";
+  const cols = "id, nome, email, empresa_nome, pessoa_cargo, whatsapp_opt_out, do_not_contact, merged_into";
   let id = inboxLeadId;
   for (let i = 0; i < 5 && id; i++) {
     const { data } = await sb.from("lia_attendances").select(cols).eq("id", id).maybeSingle();
@@ -408,11 +408,15 @@ async function process(inboxId: string, wantDry: boolean) {
     let adaptiveSource: AdaptiveSource | null = null;
     let adaptiveProduct: string | null = null;
     let adaptiveProductId: string | null = null;
+    let adaptiveCatalog: CatalogProduct[] = [];
+    let adaptiveAmbiguous = false;
     if (agent.settings?.adaptive?.enabled) {
       try {
         const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook, coupons: agent.settings?.resources?.coupons });
         adaptive = "\n\n" + adaptiveBlock(ctx);
         adaptiveSource = ctx.source;
+        adaptiveCatalog = ctx.catalog;
+        adaptiveAmbiguous = ctx.interest.ambiguous.length > 0;
         adaptiveProduct = (ctx.interest.current ?? ctx.interest.original)?.name ?? null;
         adaptiveProductId = (ctx.interest.current ?? ctx.interest.original)?.id ?? null;
         await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${(ctx.interest.current ?? ctx.interest.original)?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
@@ -445,6 +449,33 @@ async function process(inboxId: string, wantDry: boolean) {
       // Suporte pós-venda: vira chamado no Suporte Técnico, sem negócio novo no Funil de vendas.
       else if (implied === "support") marked = { text: reply, hit: { kind: "support", equipment: null } };
       if (implied) console.log("[crm-agent-reply] promessa sem marca →", implied);
+    }
+    // O contato informou o e-mail pedido: o encaminhamento prometido acontece agora (demonstração com agenda ligada, senão time comercial).
+    const userTexts = history.filter((m) => m.role === "user").map((m) => m.content);
+    const assistantTexts = history.filter((m) => m.role === "assistant").map((m) => m.content);
+    const knownEmail = String((lead as { email?: string | null } | null)?.email ?? "").trim() || findEmail(userTexts);
+    const askEmail = emailAsked(assistantTexts) ? EMAIL_ASK_AGAIN : EMAIL_ASK;
+    if (!marked.hit && !schedMark.hit && knownEmail && emailAnswerPending(history)) {
+      if (schedOn && adaptiveProduct && !supply && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product: adaptiveProduct, preference: null } };
+      else marked = { text: marked.text, hit: { kind: "team", group: null, product: adaptiveProduct } };
+    }
+    // Demonstração de produto fora do portfólio não existe: avisa e não oferece horários.
+    if (schedMark.hit?.kind === "offer" && adaptiveCatalog.length && schedMark.hit.product && !inCatalog(schedMark.hit.product, adaptiveCatalog)) {
+      marked = { text: offCatalogMessage(contactName, schedMark.hit.product, portfolioLines(adaptiveCatalog)), hit: null };
+      schedMark = { text: schedMark.text, hit: null };
+    }
+    // Demonstração também abre negócio: sem e-mail não há oferta de horários.
+    if (schedMark.hit?.kind === "offer" && !knownEmail) { schedMark = { text: schedMark.text, hit: null }; marked = { text: askEmail, hit: null }; }
+    // Antes de passar ao time comercial: produto fora do portfólio não vira lead; e-mail é obrigatório.
+    if (marked.hit?.kind === "team") {
+      const gate = teamGate({
+        product: marked.hit.product, catalogLoaded: adaptiveCatalog.length > 0, productInCatalog: inCatalog(marked.hit.product, adaptiveCatalog),
+        conversationHasCatalogProduct: !!adaptiveProduct || adaptiveAmbiguous, replyDoubtsPortfolio: doubtsPortfolio(reply),
+        email: knownEmail || null,
+      });
+      if (gate !== "register") console.log("[crm-agent-reply] encaminhamento retido →", gate, marked.hit.product);
+      if (gate === "off_catalog") marked = { text: offCatalogMessage(contactName, marked.hit.product, portfolioLines(adaptiveCatalog)), hit: null };
+      else if (gate === "ask_email") marked = { text: askEmail, hit: null };
     }
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
     if (!segments.length) { await finish(runId, dry ? "dry_run_done" : "failed", { reason: "ia_sem_resposta" }); return; }
@@ -509,7 +540,7 @@ async function process(inboxId: string, wantDry: boolean) {
           conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, sendButtons, sendLink, aiText,
           register: async (product) => {
             const first = !conv!.lead_id;
-            const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, product, key: `crmagent:${convKey()}`, onlyRegister: true });
+            const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product, key: `crmagent:${convKey()}`, onlyRegister: true });
             conv!.lead_id = r.leadId;
             await sb.from("crm_agent_conversations").update({ lead_id: r.leadId }).eq("id", conv!.id);
             if (first) await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: product });
@@ -562,7 +593,7 @@ async function process(inboxId: string, wantDry: boolean) {
       let seller: { first: string; phone: string; ticket: string } | null = null;
       try {
         if (phone.length >= 10) {
-          const out = await registerTeamLead({ origin: origin || `Agente IA - ${agent.name}`, name: contactName || "Contato WhatsApp", phone, product: hit.product, key: `crmagent:${convKey()}` });
+          const out = await registerTeamLead({ origin: origin || `Agente IA - ${agent.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product: hit.product, key: `crmagent:${convKey()}` });
           conv!.lead_id = out.leadId; seller = out.seller;
           await sb.from("crm_agent_conversations").update({ lead_id: out.leadId }).eq("id", conv!.id);
           await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: hit.product });
