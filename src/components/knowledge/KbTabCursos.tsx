@@ -28,6 +28,7 @@ import { CourseCountdown, CourseSeats, CoursePrice, CourseInstructor, MiniCv, Sy
 import { shortenUrl } from '@/utils/shortLink';
 import { buildLiaUrl } from '@/lib/attendanceChannel';
 import { toast } from 'sonner';
+import { courseToday, isCurrentPublicCourse } from '@/lib/publicCourseDates';
 
 /** Converte URL de vídeo (YouTube, PandaVideo, mp4) em embed. */
 function videoEmbed(url: string): { type: 'iframe' | 'video'; src: string } | null {
@@ -169,6 +170,7 @@ export default function KbTabCursos() {
   const { data: courses = [], isLoading } = useQuery({
     queryKey: ['kb_professional_courses'],
     staleTime: 60_000,
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from('professional_courses')
@@ -190,7 +192,8 @@ export default function KbTabCursos() {
       const approved = ((recs ?? []) as any[]).filter((c) => (c.recommend_professional_ids ?? []).length > 0);
       const linkedIds = own.map((o: any) => o.source_smartops_course_id).filter(Boolean);
       const turmaCourseIds = Array.from(new Set([...approved.map((c) => c.id), ...linkedIds]));
-      if (turmaCourseIds.length === 0) return own;
+      const today = courseToday();
+      if (turmaCourseIds.length === 0) return own.filter((c) => isCurrentPublicCourse(c, today));
 
       const { data: turmas } = await (supabase as any)
         .from('v_turmas_com_vagas')
@@ -198,11 +201,10 @@ export default function KbTabCursos() {
         .in('course_id', turmaCourseIds)
         .eq('active', true)
         .order('start_date', { ascending: true });
-      const today = new Date().toISOString().slice(0, 10);
       const nextTurma: Record<string, any> = {};
       for (const t of (turmas ?? []) as any[]) {
         if (nextTurma[t.course_id]) continue;
-        if (!t.start_date || (t.end_date ?? t.start_date) >= today) nextTurma[t.course_id] = t;
+        if (isCurrentPublicCourse(t, today)) nextTurma[t.course_id] = t;
       }
       // Cópias editáveis de treinamentos Smart Dent usam as vagas ao vivo da turma de origem
       for (const o of own as any[]) {
@@ -215,6 +217,8 @@ export default function KbTabCursos() {
       const smartDent: ProfCourse[] = [];
       for (const c of approved) {
         const t = nextTurma[c.id];
+        // A training with only past classes must not reappear as an undated course.
+        if (!t && (turmas ?? []).some((row: any) => row.course_id === c.id)) continue;
         const registration = c.public_enrollment_enabled && c.slug ? `/inscricao/${c.slug}` : c.signup_form_url ?? null;
         for (const profId of c.recommend_professional_ids as string[]) {
           if (own.some((o: any) => o.source_smartops_course_id === c.id && o.producer_lead_id === profId)) continue;
@@ -263,7 +267,7 @@ export default function KbTabCursos() {
           });
         }
       }
-      return [...smartDent, ...own];
+      return [...smartDent, ...own].filter((c) => isCurrentPublicCourse(c, today));
     },
   });
 
