@@ -126,6 +126,11 @@ function digits(s?: string | null): string {
   return (s ?? "").replace(/\D/g, "");
 }
 
+function toLeadPhone(raw: string): string {
+  const d = raw.replace(/\D/g, "");
+  return `+${d.startsWith("55") ? d : "55" + d}`;
+}
+
 function extractText(message: any): { text: string | null; mediaType: string; mediaUrl: string | null } {
   if (!message) return { text: null, mediaType: "text", mediaUrl: null };
   if (message.conversation) return { text: message.conversation, mediaType: "text", mediaUrl: null };
@@ -154,7 +159,7 @@ async function resolveLeadId(phone: string | null): Promise<string | null> {
   const { data } = await sb
     .from("lia_attendances")
     .select("id")
-    .eq("telefone_normalized", phone)
+    .eq("telefone_normalized", toLeadPhone(phone))
     .is("merged_into", null)
     .limit(1);
   return data?.[0]?.id ?? null;
@@ -195,7 +200,18 @@ async function handleMessage(cfg: InstanceCfg, raw: any) {
   const participant: string | undefined =
     key?.participant ?? raw?.participant ?? key?.participantPn ?? raw?.senderPn;
   const senderJid = (isGroup ? participant : (participant ?? String(remoteJid))) ?? null;
-  const senderPhone = senderJid && senderJid.includes("@s.whatsapp.net") ? digits(senderJid) : null;
+  let senderPhone: string | null = null;
+  if (senderJid?.includes("@s.whatsapp.net")) {
+    senderPhone = digits(senderJid);
+  } else if (senderJid?.toLowerCase().endsWith("@lid")) {
+    // O WhatsApp entrega o participante de grupo como @lid; o telefone está no mapa.
+    const { data: map } = await sb
+      .from("wa_lid_phone_map")
+      .select("phone_digits")
+      .eq("lid_id", digits(senderJid))
+      .maybeSingle();
+    if (map?.phone_digits) senderPhone = digits(String(map.phone_digits));
+  }
   const senderName = raw?.pushName ?? raw?.notifyName ?? null;
 
   const messageObj = raw?.message ?? raw?.msgContent ?? raw?.messageStubParameters ?? null;
