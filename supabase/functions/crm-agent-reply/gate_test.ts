@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, EMAIL_IDENTIFY, findEmail, identityAnswerPending, identityDue, identityMessage, phoneVariants, needsIdentityEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, EMAIL_IDENTIFY, findEmail, phoneVariants, needsIdentityEmail, offCatalogMessage, teamGate } from "./logic.ts";
 import { inCatalog, portfolioLines, type CatalogProduct } from "../_shared/sdr-adaptive.ts";
 
 const catalog: CatalogProduct[] = [
@@ -70,21 +70,4 @@ Deno.test("identificação pelo telefone: procura o cadastro com e sem 55, + e n
   assertEquals(phoneVariants("551692909800").includes("+5516992909800"), true);
   assertEquals(phoneVariants("14155551234"), ["14155551234", "+14155551234"]);
   assertEquals(phoneVariants("123"), []);
-});
-
-Deno.test("antes de mais nada o SDR identifica o contato e confirma o e-mail", () => {
-  assertEquals(identityDue({ firstReply: true, emailAsked: false }), true);
-  assertEquals(identityDue({ firstReply: false, emailAsked: false }), false);
-  assertEquals(identityDue({ firstReply: true, emailAsked: true }), false);
-  const found = identityMessage({ name: "Amanda Souza", matches: 1, maskedEmail: "am***@g***.com", hints: [] });
-  assertEquals(found.startsWith("Olá, Amanda! 👋"), true);
-  assertEquals(found.includes("Seu e-mail continua sendo am***@g***.com?"), true);
-  assertEquals(identityMessage({ name: null, matches: 1, maskedEmail: null, hints: [] }).includes("está sem e-mail"), true);
-  assertEquals(identityMessage({ name: null, matches: 2, maskedEmail: null, hints: ["a***@g***.com"] }).includes("mais de um cadastro"), true);
-  assertEquals(identityMessage({ name: "5516992909800", matches: 0, maskedEmail: null, hints: [] }), `Olá! 👋\n\n${EMAIL_IDENTIFY}`);
-  for (const m of [found, identityMessage({ name: null, matches: 0, maskedEmail: null, hints: [] })]) {
-    assertEquals(emailAsked([m]), true);
-    assertEquals(identityAnswerPending([{ role: "assistant", content: m }, { role: "user", content: "sim" }]), true);
-    assertEquals(emailAnswerPending([{ role: "assistant", content: m }, { role: "user", content: "a@b.com" }]), false);
-  }
 });

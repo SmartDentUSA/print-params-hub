@@ -183,28 +183,3 @@ export function phoneVariants(phone: unknown): string[] {
   }
   return [...out];
 }
-const firstName = (name: string | null) => {
-  const n = String(name ?? "").trim().split(/\s+/)[0] ?? "";
-  return /^[\p{L}]{2,}$/u.test(n) ? n : "";
-};
-/**
- * Primeira resposta de cada atendimento: identificar o contato pelo telefone e confirmar o e-mail, como nos simuladores de WhatsApp.
- * `matches` = cadastros encontrados para o telefone; `maskedEmail` = e-mail do cadastro já mascarado; `hints` = e-mails mascarados dos cadastros em disputa.
- */
-export function identityMessage(o: { name: string | null; matches: number; maskedEmail: string | null; hints: string[] }): string {
-  const hi = firstName(o.name) ? `Olá, ${firstName(o.name)}! 👋` : "Olá! 👋";
-  if (o.matches > 1) return `${hi}\n\nEncontrei mais de um cadastro com este número.${o.hints.length ? ` (${o.hints.join(" · ")})` : ""}\n\nPara eu saber qual é o seu, qual é o seu e-mail? 📧`;
-  if (o.matches === 1 && o.maskedEmail) return `${hi}\n\nEncontrei seu cadastro aqui na Smart Dent. ✅\n\nSeu e-mail continua sendo ${o.maskedEmail}? 📧`;
-  if (o.matches === 1) return `${hi}\n\nEncontrei seu cadastro aqui na Smart Dent, mas ele está sem e-mail.\n\nQual é o seu melhor e-mail? 📧`;
-  return `${hi}\n\n${EMAIL_IDENTIFY}`;
-}
-/** A identificação abre o atendimento: só na primeira resposta dele e se o e-mail ainda não foi tratado na conversa guardada. */
-export function identityDue(o: { firstReply: boolean; emailAsked: boolean }): boolean {
-  return o.firstReply && !o.emailAsked;
-}
-/** A última mensagem do agente foi a identificação: a resposta seguinte retoma o pedido original do contato. */
-export function identityAnswerPending(history: { role: string; content: string }[]): boolean {
-  const last = [...history].reverse().find((m) => m.role === "assistant");
-  return !!last && /(encontrei seu cadastro|mais de um cadastro|localizar seu cadastro)/.test(flat(last.content));
-}
-export const IDENTITY_DONE = "## Identificação concluída\nO contato acabou de responder à identificação do cadastro. Não peça o e-mail de novo nem volte a se apresentar. Agradeça em uma frase curta e responda agora ao que ele pediu antes da identificação; se ele ainda não pediu nada, pergunte como pode ajudar.";
