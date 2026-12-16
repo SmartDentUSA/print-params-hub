@@ -28251,6 +28251,43 @@ export type Database = {
           },
         ]
       }
+      sentinela_drive_archive_queue: {
+        Row: {
+          attempts: number
+          batch_key: string
+          completed_at: string | null
+          id: number
+          last_sent_at: string | null
+          local_day: string
+          month_key: string
+          payload: NonNullable<Json>
+          result: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          batch_key: string
+          completed_at?: string | null
+          id?: never
+          last_sent_at?: string | null
+          local_day: string
+          month_key: string
+          payload: NonNullable<Json>
+          result?: Json | null
+        }
+        Update: {
+          attempts?: number
+          batch_key?: string
+          completed_at?: string | null
+          id?: never
+          last_sent_at?: string | null
+          local_day?: string
+          month_key?: string
+          payload?: NonNullable<Json>
+          result?: Json | null
+        }
+        Relationships: []
+      }
       sentinela_group_messages: {
         Row: {
           ai_batch_id: string | null
@@ -47179,6 +47216,22 @@ export type Database = {
           og_image_url: string
           slug: string
           title: string
+        }[]
+      }
+      sentinela_archive_daily_text: { Args: { p_day: string }; Returns: Json }
+      sentinela_archive_original_fragment: {
+        Args: { p_chars: number; p_id: string; p_offset: number }
+        Returns: {
+          characters: number
+          finished: boolean
+          piece: string
+        }[]
+      }
+      sentinela_archive_original_rows: {
+        Args: { p_ids: string[] }
+        Returns: {
+          original: string
+          row_id: string
         }[]
       }
       set_origin_acquisition_type: {
