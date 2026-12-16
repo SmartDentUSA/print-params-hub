@@ -4,6 +4,7 @@
 // cada linha é tratada uma única vez (`crm_agent_runs.inbox_id` único), então chamar de novo
 // nunca gera outro envio. Lê imagens, transcreve áudios, responde como o agente configurado,
 // guarda a conversa e registra os acontecimentos do Dashboard Agentes.
+import { maskEmail } from "../_shared/mask-email.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
@@ -20,7 +21,7 @@ import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { cardProfile, saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, identityAnswerPending, identityDue, identityMessage, IDENTITY_DONE, phoneVariants, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -169,6 +170,15 @@ async function resolveLead(inboxLeadId: string | null, remoteJid: string) {
     if (data?.length === 1) return data[0];
   }
   return null;
+}
+
+/** Cadastros canônicos do telefone do WhatsApp, como a busca dos simuladores: um só identifica o contato; vários pedem o e-mail para desempatar. */
+async function leadsByPhone(phone: string) {
+  const variants = phoneVariants(phone);
+  if (!variants.length) return [];
+  const { data } = await sb.from("lia_attendances").select("id, nome, email, empresa_nome, pessoa_cargo, whatsapp_opt_out, do_not_contact, merged_into")
+    .is("merged_into", null).in("telefone_normalized", variants).limit(20);
+  return data ?? [];
 }
 
 /**
@@ -332,8 +342,12 @@ async function process(inboxId: string, wantDry: boolean) {
       return;
     }
 
-    const lead = await resolveLead(row.lead_id ?? conv?.lead_id ?? null, jid);
-    const contactName = lead?.nome || row.sender_name || null;
+    let lead = await resolveLead(row.lead_id ?? conv?.lead_id ?? null, jid);
+    // Identificação pelo telefone na base de leads, antes de qualquer resposta.
+    const contactPhone = jid.endsWith("@s.whatsapp.net") ? digits(jid.split("@")[0]) : digits(realPhone(row.phone, jid));
+    const phoneLeads = lead ? [] : await leadsByPhone(contactPhone);
+    if (!lead && phoneLeads.length === 1) lead = phoneLeads[0];
+    let contactName = lead?.nome || row.sender_name || null;
     const outside = !withinSchedule(agent.settings?.hours, now);
 
     if (!dry) {
@@ -353,6 +367,7 @@ async function process(inboxId: string, wantDry: boolean) {
     }
 
     // Imagem e áudio: baixa da instância e transforma em texto.
+    let openedAt: string | null = null;
     const kind = String(row.media_type ?? "text");
     let mediaText = "";
     if (kind === "image" || kind === "audio") {
@@ -393,7 +408,8 @@ async function process(inboxId: string, wantDry: boolean) {
       if (wait) await sleep(wait * 1000);
       const { data: newer } = await sb.from("whatsapp_inbox").select("id, direction").eq("instance_name", row.instance_name).eq("remote_jid", jid).gt("created_at", row.created_at).limit(5);
       if (newer?.some((n) => n.direction === "inbound")) { await finish(runId, "skipped", { reason: "mensagem_mais_nova" }); return; }
-      const { data: fresh } = await sb.from("crm_agent_conversations").select("status, human_last_at").eq("id", conv!.id).maybeSingle();
+      const { data: fresh } = await sb.from("crm_agent_conversations").select("status, human_last_at, opened_at").eq("id", conv!.id).maybeSingle();
+      openedAt = fresh?.opened_at ?? null;
       if (fresh?.status === "human" && humanPauseActive(fresh.human_last_at, new Date())) { await finish(runId, "skipped", { reason: "pessoa_atendendo" }); return; }
     }
 
@@ -403,6 +419,34 @@ async function process(inboxId: string, wantDry: boolean) {
       const { data: msgs } = await sb.from("crm_agent_messages").select("role, content").eq("conversation_id", conv!.id).order("created_at", { ascending: false }).limit(Math.min(Number(agent.settings?.history_max ?? 30), 200));
       history = (msgs ?? []).reverse();
     }
+    // Telefone com mais de um cadastro: o e-mail que o contato escreveu escolhe o cadastro dele (só entre os do próprio número).
+    if (!lead && phoneLeads.length > 1) {
+      const typed = findEmail(history.filter((m) => m.role === "user").map((m) => m.content));
+      const mine = typed ? phoneLeads.filter((l) => String(l.email ?? "").trim().toLowerCase() === typed) : [];
+      if (mine.length === 1) {
+        lead = mine[0];
+        contactName = lead.nome || contactName;
+        if (!dry) { conv!.lead_id = lead.id; await sb.from("crm_agent_conversations").update({ lead_id: lead.id, contact_name: contactName }).eq("id", conv!.id); }
+      }
+    }
+    // Primeira resposta do atendimento: identificar o contato e confirmar o e-mail antes de mais nada.
+    let identity: string | null = null;
+    {
+      const said = history.filter((m) => m.role === "assistant").map((m) => m.content);
+      let firstReply = !said.length;
+      if (!firstReply && !dry && openedAt) {
+        const { data: since } = await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv!.id).eq("role", "assistant").gte("created_at", openedAt).limit(1);
+        firstReply = !since?.length;
+      }
+      if (identityDue({ firstReply, emailAsked: emailAsked(said) })) {
+        const leadEmail = String(lead?.email ?? "").trim();
+        identity = identityMessage({
+          name: contactName, matches: lead ? 1 : phoneLeads.length, maskedEmail: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(leadEmail) ? maskEmail(leadEmail) : null,
+          hints: [...new Set(phoneLeads.map((l) => String(l.email ?? "").trim()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)).map(maskEmail))].slice(0, 4),
+        });
+      }
+    }
+    const identityDone = !identity && identityAnswerPending(history) ? "\n\n" + IDENTITY_DONE : "";
     // SDR Adaptativo (ligado por agente): contexto de produto, formulário oficial, histórico do lead e base técnica. Só leitura.
     let adaptive = "";
     let adaptiveSource: AdaptiveSource | null = null;
@@ -429,7 +473,7 @@ async function process(inboxId: string, wantDry: boolean) {
     if (schedOn) sched = "\n\n" + schedulingBlock(openOffer);
     // Toque num botão de horário da oferta ativa: agenda direto, sem passar pela IA.
     const slotClick = schedOn && !dry ? parseSlotClick((row.raw_payload as { metadata?: { buttonPayload?: unknown; interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.buttonPayload ?? (row.raw_payload as { metadata?: { interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.interactiveId ?? (row.raw_payload as { metadata?: { postbackPayload?: unknown } } | null)?.metadata?.postbackPayload, row.message_text, openOffer) : null;
-    const raw = slotClick ? `Perfeito, vou confirmar esse horário. [[HORARIO|${slotClick}]]` : await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
+    const raw = slotClick ? `Perfeito, vou confirmar esse horário. [[HORARIO|${slotClick}]]` : identity ? identity : await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched + identityDone, history);
     let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
     const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
@@ -441,7 +485,7 @@ async function process(inboxId: string, wantDry: boolean) {
       schedMark = { text: schedMark.text, hit: null };
     }
     // Promessa sem marca ("vou encaminhar", "vou consultar a agenda"): o sistema cumpre, uma vez só por atendimento.
-    if (!schedMark.hit && !marked.hit && !alreadyForwarded(history.filter((m) => m.role === "assistant").map((m) => m.content))) {
+    if (!identity && !schedMark.hit && !marked.hit && !alreadyForwarded(history.filter((m) => m.role === "assistant").map((m) => m.content))) {
       const implied = impliedAction(reply, schedOn, supply);
       const product = mentionsProduct(reply, adaptiveProduct) ? adaptiveProduct : null;
       if (implied === "offer" && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product, preference: null } };
@@ -497,6 +541,12 @@ async function process(inboxId: string, wantDry: boolean) {
         if (schedOn && adaptiveProduct && !supply && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product: adaptiveProduct, preference: null } };
         else marked = { text: marked.text, hit: { kind: "team", group: null, product: adaptiveProduct } };
       }
+    }
+    // O contato corrigiu o e-mail do cadastro: o cadastro não é sobrescrito; o vendedor recebe o e-mail informado na nota.
+    {
+      const typed = findEmail(userTexts);
+      const current = String(lead?.email ?? "").trim().toLowerCase();
+      if (typed && current && typed !== current) cardLabels = [...cardLabels, { label: "E-mail informado no WhatsApp", value: typed }];
     }
     // Contato fora da base de leads: o e-mail é pedido já no início, junto da resposta (uma vez; o encaminhamento continua exigindo o e-mail).
     if (!marked.hit && !schedMark.hit && needsIdentityEmail({ leadFound: !!lead, email: knownEmail || null, emailAsked: emailAsked(assistantTexts), reply: marked.text })) {

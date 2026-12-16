@@ -3,6 +3,7 @@
 // Fluxo roteirizado: identifica o lead (telefone → e-mail), cria no CRM pelo
 // mesmo caminho dos formulários (smart-ops-ingest-lead), grava as respostas de
 // qualificação e devolve o cartão do vendedor designado.
+import { maskEmail } from "../_shared/mask-email.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
@@ -259,11 +260,6 @@ async function pendingQuestions(leadId: string, body: any) {
     for (const s of snaps) for (const r of Array.isArray(s?.responses) ? s.responses : []) addLabel(r?.label, r?.value);
   }
   return filterPending(ctx.questions, buildKnownAnswers(ctx.fields, profile, history, labelAnswers));
-}
-function maskEmail(email: string) {
-  const [local, domain] = email.toLowerCase().split("@");
-  const dot = domain.lastIndexOf(".");
-  return `${local.slice(0, 2)}***@${domain.slice(0, 1)}***${dot >= 0 ? domain.slice(dot) : ""}`;
 }
 async function findLead(phone: string, email: string) {
   if (phone) {
