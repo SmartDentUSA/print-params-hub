@@ -16,7 +16,7 @@ type Question = { field_id: string | null; form_id: string | null; db_column: st
 type CommercialCampaign = { question: string; options: string[]; group_message: string | null; redirect_ms: number };
 type Ctx = { form_id: string | null; campaign: string | null; product: string; origin: string; opening: string; greeting?: string; questions: Question[]; product_summary?: string | null; modules_summary?: string | null; whatsapp_group_url?: string | null; commercial_campaign?: CommercialCampaign | null; commercial_preset?: { label: string; product_catalog_id: string | null; product_name: string | null } | null; item_label?: string | null };
 type Msg = { from: "lia" | "user"; text: string; createdAt?: number; question?: Question };
-type Seller = { seller_name: string; seller_first_name: string; lead_first_name?: string | null; photo_url: string | null; deal_id: string | null; wa_url: string; hook?: string | null };
+type Seller = { seller_name: string; seller_first_name: string; lead_first_name?: string | null; photo_url: string | null; deal_id: string | null; wa_url: string; hook?: string | null; kind?: "professional"; cta_label?: string; role_label?: string };
 type Step = "phone" | "email" | "name" | "interest" | "creating" | "qualify" | "done";
 const INTEREST_TYPE = "campaign_interest";
 const DEFAULT_GROUP_MESSAGE = "Se quiser tirar dúvidas com experts, assim como trocar experiências com os usuários, acesse o grupo de WhatsApp exclusivo.";
@@ -33,6 +33,7 @@ const messageDelay = (text: string) => Math.min(6500, 1800 + text.length * 24 + 
 
 function sellerInvitation(seller: Seller, leadName?: string) {
   const first = seller.lead_first_name || leadName?.trim().split(/\s+/)[0];
+  if (seller.kind === "professional") return `${first ? `${first}, seu` : "Seu"} cadastro foi registrado. Fale direto com ${seller.seller_name} pelo WhatsApp abaixo.`;
   return `${first ? `${first}, seu` : "Seu"} atendimento está com ${seller.seller_name}. Você pode continuar a conversa pelo WhatsApp abaixo.`;
 }
 
@@ -492,10 +493,10 @@ export default function LiaCaptureChat({ formId, campaign, product, productId = 
             )}
             <div>
               <p className="font-semibold text-foreground">{seller.seller_name}</p>
-              <p className="text-xs text-muted-foreground">Especialista de produto{seller.deal_id ? ` · Atendimento nº ${seller.deal_id}` : ""}</p>
+              <p className="text-xs text-muted-foreground">{seller.role_label || "Especialista de produto"}{seller.deal_id ? ` · Atendimento nº ${seller.deal_id}` : ""}</p>
             </div>
             <Button asChild variant="secondary" className="lia-send w-full">
-              <a href={seller.wa_url} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-2 h-4 w-4" /> Me chame agora no WhatsApp</a>
+              <a href={seller.wa_url} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-2 h-4 w-4" /> {seller.cta_label || "Me chame agora no WhatsApp"}</a>
             </Button>
           </div>
         )}

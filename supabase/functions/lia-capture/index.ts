@@ -18,6 +18,7 @@ import { searchKnowledge } from "../_shared/lia-rag.ts";
 import { generateEmbedding } from "../_shared/generate-embedding.ts";
 import { isPromptInjection } from "../_shared/lia-guards.ts";
 import { pickSeller } from "../_shared/assignment-run.ts";
+import { professionalCourseCard } from "./professional-course.ts";
 import { VENDAS_PIPELINE } from "../_shared/sdr-seller.ts";
 import { cleanPersonName } from "../_shared/piperun-field-map.ts";
 
@@ -329,6 +330,19 @@ async function sellerCard(leadId: string, body: any) {
     .eq("id", leadId).is("merged_into", null).maybeSingle();
   if (!lead) return { ready: false };
   const ctx = await resolveContext(body ?? {}).catch(() => null);
+  // Curso feito pelo próprio profissional: o contato final é o dele, sem esperar a distribuição.
+  if (ctx?.form_id) {
+    const { data: pc } = await sb.from("professional_courses")
+      .select("title, source_smartops_course_id, whatsapp_ddi, whatsapp_number, producer_lead_id")
+      .eq("credenciamento_form_id", ctx.form_id).limit(1).maybeSingle();
+    if (pc?.producer_lead_id && !pc.source_smartops_course_id) {
+      const { data: prof } = await sb.from("lia_attendances")
+        .select("nome, prof_display_name, prof_photo_url, prof_course_wa_ddi, prof_course_wa_number, prof_wa_ddi, prof_wa_number, telefone_normalized")
+        .eq("id", pc.producer_lead_id).is("merged_into", null).maybeSingle();
+      const card = professionalCourseCard(pc, prof);
+      if (card) return { ready: true, ...card, lead_first_name: realName(lead.nome).split(/\s+/)[0] || null };
+    }
+  }
   // Vendedor confirmado NESTA conversão: enquanto a distribuição roda, o cartão aguarda;
   // o dono antigo do cadastro nunca é mostrado no lugar do vendedor do novo negócio.
   const [{ data: run }, { data: vendasDeal }, { data: lastDeal }] = await Promise.all([
