@@ -793,3 +793,6 @@ verify_jwt = false
 
 [functions.clinical-cases]
 verify_jwt = false
+
+[functions.wa-lead-photo]
+verify_jwt = false
