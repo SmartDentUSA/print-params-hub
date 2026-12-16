@@ -140,3 +140,9 @@ export function offCatalogMessage(name: string | null, product: string | null, p
   lines.push("Posso te ajudar com algum desses?");
   return lines.join("\n\n");
 }
+
+export const EMAIL_IDENTIFY = "Para eu localizar seu cadastro, qual é o seu melhor e-mail? 📧";
+/** Contato que não está na base de leads: o SDR pede o e-mail logo no início, uma vez, junto da resposta. */
+export function needsIdentityEmail(o: { leadFound: boolean; email: string | null; emailAsked: boolean; reply: string }): boolean {
+  return !o.leadFound && !o.email && !o.emailAsked && !emailAsked([o.reply]);
+}

@@ -20,7 +20,7 @@ import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -476,6 +476,10 @@ async function process(inboxId: string, wantDry: boolean) {
       if (gate !== "register") console.log("[crm-agent-reply] encaminhamento retido →", gate, marked.hit.product);
       if (gate === "off_catalog") marked = { text: offCatalogMessage(contactName, marked.hit.product, portfolioLines(adaptiveCatalog)), hit: null };
       else if (gate === "ask_email") marked = { text: askEmail, hit: null };
+    }
+    // Contato fora da base de leads: o e-mail é pedido já no início, junto da resposta (uma vez; o encaminhamento continua exigindo o e-mail).
+    if (!marked.hit && !schedMark.hit && needsIdentityEmail({ leadFound: !!lead, email: knownEmail || null, emailAsked: emailAsked(assistantTexts), reply: marked.text })) {
+      marked = { text: `${marked.text.trim()}\n\n${EMAIL_IDENTIFY}`, hit: null };
     }
     const segments = segmentReply(marked.text, agent.settings?.segment_limit ?? 350, agent.settings?.segment_min ?? 20);
     if (!segments.length) { await finish(runId, dry ? "dry_run_done" : "failed", { reason: "ia_sem_resposta" }); return; }

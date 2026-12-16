@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, EMAIL_IDENTIFY, findEmail, needsIdentityEmail, offCatalogMessage, teamGate } from "./logic.ts";
 import { inCatalog, portfolioLines, type CatalogProduct } from "../_shared/sdr-adaptive.ts";
 
 const catalog: CatalogProduct[] = [
@@ -49,4 +49,17 @@ Deno.test("aviso de produto fora do portfólio apresenta o que a Smart Dent vend
   const text = offCatalogMessage("Amanda Souza", "Alphacaine 2% - DFL", portfolioLines(catalog));
   assertEquals(text.startsWith("Amanda, a Smart Dent não trabalha com Alphacaine 2% - DFL."), true);
   assertEquals(text.includes("impressão 3d, scan"), true);
+});
+
+Deno.test("contato fora da base de leads: o SDR pede o e-mail no início, uma vez só", () => {
+  const base2 = { leadFound: false, email: null, emailAsked: false, reply: "Bom dia! Como posso ajudar?" };
+  assertEquals(needsIdentityEmail(base2), true);
+  assertEquals(needsIdentityEmail({ ...base2, leadFound: true }), false);
+  assertEquals(needsIdentityEmail({ ...base2, email: "a@b.com" }), false);
+  assertEquals(needsIdentityEmail({ ...base2, emailAsked: true }), false);
+  assertEquals(needsIdentityEmail({ ...base2, reply: "Me passa seu e-mail?" }), false);
+});
+
+Deno.test("resposta ao pedido inicial de e-mail não dispara encaminhamento sozinha", () => {
+  assertEquals(emailAnswerPending([{ role: "assistant", content: `Bom dia!\n\n${EMAIL_IDENTIFY}` }, { role: "user", content: "a@b.com" }]), false);
 });
