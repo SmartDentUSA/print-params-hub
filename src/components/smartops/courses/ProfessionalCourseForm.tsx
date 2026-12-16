@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,32 @@ const num = (v: string) => (v === "" ? null : Number(v.replace(",", ".")));
 
 export default function ProfessionalCourseForm({ value, onChange, onUploadCover, uploading, mode = "admin", portalToken }: Props) {
   const v = value;
+  const coverInput = useRef<HTMLInputElement>(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const uploadingCover = uploading || coverUploading;
+  const uploadCover = async (file: File) => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      toast.error("Envie uma capa JPG, PNG ou WebP de até 10 MB.");
+      return;
+    }
+    if (onUploadCover) { onUploadCover(file); return; }
+    if (!portalToken) return;
+    setCoverUploading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("professional-course-portal", {
+        body: { action: "cover_upload", token: portalToken, content_type: file.type, size: file.size },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message || "Não foi possível enviar a capa.");
+      const { error: uploadError } = await supabase.storage.from("catalog-images")
+        .uploadToSignedUrl(data.path, data.token, file, { contentType: file.type });
+      if (uploadError) throw uploadError;
+      const { data: image } = supabase.storage.from("catalog-images").getPublicUrl(data.path);
+      onChange({ cover_image_url: image.publicUrl });
+      toast.success("Capa enviada. Salve o curso para manter a alteração.");
+    } catch (e: any) {
+      toast.error(e.message || "Erro ao enviar a capa.");
+    } finally { setCoverUploading(false); }
+  };
   const isOnline = v.modality === "online_ao_vivo" || v.modality === "gravado" || v.modality === "hibrido";
   const isPresencial = v.modality === "presencial" || v.modality === "hibrido";
   const isCredenciamento = v.modality === "credenciamento";
@@ -210,19 +236,21 @@ export default function ProfessionalCourseForm({ value, onChange, onUploadCover,
               <Input value={v.prerequisites ?? ""} onChange={(e) => onChange({ prerequisites: e.target.value })} />
             </div>
             <div className="md:col-span-2">
-              <Label>Imagem de capa (URL)</Label>
-              <div className="flex gap-2">
-                <Input value={v.cover_image_url ?? ""} onChange={(e) => onChange({ cover_image_url: e.target.value })} placeholder="https://..." />
-                {onUploadCover && (
-                  <label>
-                    <input type="file" accept="image/*" className="hidden" disabled={uploading}
-                      onChange={(e) => e.target.files?.[0] && onUploadCover(e.target.files[0])} />
-                    <Button asChild variant="outline" disabled={uploading}>
-                      <span>{uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}</span>
+              <Label htmlFor="course-cover-url">Imagem de capa (URL)</Label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input id="course-cover-url" value={v.cover_image_url ?? ""} onChange={(e) => onChange({ cover_image_url: e.target.value })} placeholder="https://..." />
+                {(onUploadCover || portalToken) && (
+                  <>
+                    <input ref={coverInput} type="file" aria-label="Arquivo da capa do curso" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingCover}
+                      onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void uploadCover(file); }} />
+                    <Button type="button" variant="outline" className="shrink-0" disabled={uploadingCover} onClick={() => coverInput.current?.click()}>
+                      {uploadingCover ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}
+                      {uploadingCover ? "Enviando capa…" : "Enviar capa"}
                     </Button>
-                  </label>
+                  </>
                 )}
               </div>
+              <p className="mt-1 text-xs text-muted-foreground">JPG, PNG ou WebP de até 10 MB. Após enviar, salve o curso.</p>
               {v.cover_image_url ? (
                 <img src={v.cover_image_url} alt={v.title || "Capa do curso"} className="mt-2 h-28 w-full object-cover rounded-md border" />
               ) : null}

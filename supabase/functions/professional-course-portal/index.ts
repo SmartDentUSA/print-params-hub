@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { z } from "npm:zod@3";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import {
   getDriveAccessToken,
@@ -99,7 +100,7 @@ async function resolveToken(token: string) {
 }
 
 const KOL_ONLY_ACTIONS = new Set([
-  "save_course", "submit_course", "delete_course", "own_course_stats", "partnership_stats", "price_tables",
+  "save_course", "submit_course", "delete_course", "cover_upload", "own_course_stats", "partnership_stats", "price_tables",
   "contract_data", "save_contract_data", "contract", "request_adjust", "sign_contract", "performance",
 ]);
 
@@ -156,6 +157,19 @@ Deno.serve(async (req) => {
     if (beyondSlug) {
       const { data: m } = await admin.from("beyond_digital_members").select("page_slug").eq("lead_id", leadId).maybeSingle();
       if (!m?.page_slug || m.page_slug !== beyondSlug.toLowerCase()) return json({ error: "invalid_token" }, 401);
+    }
+
+    if (action === "cover_upload") {
+      const parsed = z.object({
+        content_type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+        size: z.number().int().positive().max(10 * 1024 * 1024),
+      }).safeParse(body);
+      if (!parsed.success) return json({ error: "Envie uma capa JPG, PNG ou WebP de até 10 MB." }, 400);
+      const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[parsed.data.content_type];
+      const path = `professional-courses/${leadId}/${crypto.randomUUID()}.${ext}`;
+      const { data, error } = await admin.storage.from("catalog-images").createSignedUploadUrl(path);
+      if (error) throw error;
+      return json({ path, token: data.token });
     }
 
     if (action === "bootstrap") {
