@@ -21,6 +21,15 @@
 2. **Novo botão no card do lead**: ícone de WhatsApp azul, ao lado do ícone de conversa que já existe. Abre a lista de modelos disponíveis, mostra a prévia já preenchida com os dados daquele lead e envia só para ele após confirmação.
 3. Cada envio aparece na timeline do lead e no "Histórico WhatsApp API" da Central de Campanhas, com o nome do modelo e do vendedor.
 
+### Indicadores em cada modelo
+Na frente de cada modelo liberado pelo administrador, na aba do CRM, aparecem quatro números:
+- **Enviados**: mensagens enviadas com aquele modelo;
+- **Lidos**: mensagens lidas pelo lead;
+- **Saiba mais**: leads que tocaram no botão 1 (inicia o SDR - Para reuniões);
+- **Ativados**: leads que tocaram no botão 2 e abriram o WhatsApp do vendedor.
+
+O vendedor vê os números dos próprios envios; o administrador vê o total e pode filtrar por vendedor.
+
 ### O que o lead recebe no disparo feito pelo vendedor
 1. **Foto do vendedor** que enviou, no topo da mensagem (a foto do cadastro da equipe).
 2. **Botão 1** (resposta rápida): ao tocar, o **SDR - Para reuniões** inicia a qualificação daquele lead no número oficial.
@@ -48,6 +57,7 @@
 ## Pontos para você confirmar ao aprovar
 - **Envio em massa pelo vendedor**: cada mensagem da API oficial é cobrada. O plano libera funil/etapas para qualquer vendedor com acesso ao CRM, limitado aos próprios negócios. Se preferir que só administradores disparem para funil/etapas, eu restrinjo.
 - **Nome da aba**: "Disparo WhatsApp".
+- **Significado de "Saiba mais" e "Ativados"**: considerei Saiba mais = toque no botão 1 e Ativados = toque no botão 2. Se "Ativados" for outra coisa (por exemplo, lead que virou negócio ou reunião agendada), me diga ao revisar.
 - **Modelo aprovado na Meta**: o modelo precisa estar aprovado com imagem no topo, botão de resposta rápida e botão de link com parte variável. Se ainda não existir um assim, ele precisa ser criado e aprovado na Meta antes do primeiro disparo.
 - **Conversa no WhatsApp do vendedor**: depois que o lead toca no botão 2, a conversa acontece no número do vendedor; ela entra na timeline pelos vendedores cujo WhatsApp já está conectado ao sistema.
 
@@ -60,5 +70,6 @@
 - Foto do vendedor: `team_members.photo_url` copiada para `wa-media` como JPG/PNG público e usada como imagem do cabeçalho.
 - Botão 1: `wa_button_reply_rules` do disparo marcado como `crm_sdr`; `zernio-wa-button-reply` não responde e `crm-agent-reply`/`trg_dispatch_crm_agent` assumem o contato mesmo dentro dos 7 dias pós-campanha, com a origem do agente.
 - Timeline: `lead_activity_log` com eventos `whatsapp_crm_disparo_enviado`, `..._botao_sdr`, `..._botao_vendedor`, além dos registros já existentes de status, respostas e conversa do agente.
+- Indicadores por modelo: agregados no servidor em `crm-actions` `wa_templates` a partir de `campaign_send_log` (enviados/lidos) e dos eventos de clique dos dois botões, com o mesmo escopo de dono do funil.
 - Testes: resolução de público (dono, negócios abertos, deduplicação por lead, exclusões) e validação do modelo salvo.
 - Regra registrada em `src/components/crm/AGENTS.md` e `src/components/campaigns/AGENTS.md`.
