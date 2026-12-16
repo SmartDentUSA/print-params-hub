@@ -103,8 +103,15 @@ Deno.serve(async (req) => {
   }
 
   const phoneNorm = `+${contactPhone}`;
-  const { data: lead } = await supabase.from('lia_attendances').select('id')
-    .eq('telefone_normalized', phoneNorm).is('merged_into', null).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  const { data: phoneLeads } = await supabase.from('lia_attendances').select('id')
+    .eq('telefone_normalized', phoneNorm).is('merged_into', null).order('created_at', { ascending: true }).limit(20);
+  let lead: { id: string } | null = phoneLeads?.[0] ?? null;
+  // Número com vários cadastros: mantém o cadastro que este contato já usa nesta conta, em vez de trocar de pessoa no meio da conversa.
+  if ((phoneLeads?.length ?? 0) > 1) {
+    const { data: last } = await supabase.from('whatsapp_inbox').select('lead_id').eq('instance_name', `zernio:${accountId}`).eq('phone', contactPhone)
+      .in('lead_id', phoneLeads!.map((l) => l.id)).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (last?.lead_id) lead = { id: last.lead_id as string };
+  }
 
   const att = Array.isArray(msg.attachments) ? msg.attachments[0] : null;
   const { data: stored, error } = await supabase.from('whatsapp_inbox').insert({

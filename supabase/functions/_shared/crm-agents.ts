@@ -107,7 +107,7 @@ export function greeting(now: Date, timeZone = "America/Sao_Paulo"): string {
   return hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
 }
 
-export type AgentVars = { leadName?: string | null; leadCompany?: string | null; leadRole?: string | null; company?: string | null; now?: Date; timeZone?: string };
+export type AgentVars = { leadName?: string | null; profileName?: string | null; leadCompany?: string | null; leadRole?: string | null; company?: string | null; now?: Date; timeZone?: string };
 /** Troca as variáveis das duas telas ({{LEAD_NAME}}, {{lead.nome}}…); variável desconhecida fica como está. */
 export function fillVariables(text: string | null | undefined, v: AgentVars): string {
   const now = v.now ?? new Date();
@@ -184,7 +184,12 @@ export function agentSystemPrompt(a: AgentConfig, vars: AgentVars, withTools: bo
   const parts = [`Você é ${a.assistant_name || a.name || "o assistente"}, assistente de IA${a.company_name ? ` da ${a.company_name}` : ""}, atendendo contatos pelo WhatsApp.`];
   if (a.company_description?.trim()) parts.push(`# Empresa\n${a.company_description.trim()}`);
   if (a.personality?.trim()) parts.push(`# Personalidade\n${a.personality.trim()}`);
-  if (vars.leadName?.trim()) parts.push(`# Contato\nNome do contato (cadastro ou perfil do WhatsApp): ${vars.leadName.replace(/\s+/g, " ").trim().slice(0, 60)}. Chame pelo primeiro nome se for nome de pessoa; se ele disser na conversa como prefere ser chamado, use esse.`);
+  {
+    const clean = (x?: string | null) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const lead = clean(vars.leadName), profile = clean(vars.profileName);
+    const differs = !!profile && profile.toLowerCase() !== lead.toLowerCase();
+    if (lead) parts.push(`# Contato\nNome do contato (cadastro ou perfil do WhatsApp): ${lead}. Chame pelo primeiro nome se for nome de pessoa; se ele disser na conversa como prefere ser chamado, use esse.${differs ? `\nNome no perfil do WhatsApp dele: ${profile}. Se ele estranhar ou negar o nome do cadastro, não insista nem pergunte o nome de novo: peça desculpas uma única vez, passe a usar o nome do perfil e continue respondendo ao que ele pediu.` : ""}`);
+  }
   if (a.instructions?.trim()) parts.push(`# Instruções\n${fillVariables(a.instructions, v).trim()}`);
   if (a.welcome_message?.trim()) parts.push(`# Mensagem de boas-vindas (já enviada ao contato; não repita)\n${fillVariables(a.welcome_message, v).trim()}`);
   const tz = vars.timeZone ?? "America/Sao_Paulo";

@@ -20,7 +20,7 @@ import { loadLinkedResinPhoto, sendResinPhoto, echoContents, isPhotoCaption } fr
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { cardProfile, saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, phoneVariants, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, phoneVariants, pickContactLead, usableName, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -345,12 +345,17 @@ async function process(inboxId: string, wantDry: boolean) {
       return;
     }
 
-    let lead = await resolveLead(row.lead_id ?? conv?.lead_id ?? null, jid);
     // Conferência silenciosa: o telefone é procurado na base de leads para saber se já há e-mail e dados de qualificação.
     const contactPhone = jid.endsWith("@s.whatsapp.net") ? digits(jid.split("@")[0]) : digits(realPhone(row.phone, jid));
-    const phoneLeads = lead ? [] : await leadsByPhone(contactPhone);
-    if (!lead && phoneLeads.length === 1) lead = phoneLeads[0];
-    let contactName = lead?.nome || row.sender_name || null;
+    const phoneLeads = await leadsByPhone(contactPhone);
+    // Quem é o contato: o cadastro que esta conversa já usa vem primeiro. Número com vários cadastros nunca adota o que a
+    // caixa de entrada escolheu sozinha (o mais antigo), porque isso troca a pessoa no meio do atendimento.
+    const convLead = conv?.lead_id ? await resolveLead(conv.lead_id, jid) : null;
+    const inboxLead = convLead ? null : await resolveLead(row.lead_id ?? null, jid);
+    const pickedId = pickContactLead({ convLeadId: convLead?.id ?? null, inboxLeadId: inboxLead?.id ?? null, phoneLeadIds: phoneLeads.map((l) => l.id) });
+    let lead = [convLead, inboxLead, ...phoneLeads].find((l) => !!l && l.id === pickedId) ?? null;
+    const profileName = usableName(row.sender_name);
+    let contactName = usableName(lead?.nome) || profileName;
     const outside = !withinSchedule(agent.settings?.hours, now);
 
     if (!dry) {
@@ -421,12 +426,12 @@ async function process(inboxId: string, wantDry: boolean) {
       history = (msgs ?? []).reverse();
     }
     // Telefone com mais de um cadastro: o e-mail que o contato escreveu escolhe o cadastro dele (só entre os do próprio número).
-    if (!lead && phoneLeads.length > 1) {
+    if (phoneLeads.length > 1) {
       const typed = findEmail(history.filter((m) => m.role === "user").map((m) => m.content));
       const mine = typed ? phoneLeads.filter((l) => String(l.email ?? "").trim().toLowerCase() === typed) : [];
-      if (mine.length === 1) {
+      if (mine.length === 1 && mine[0].id !== lead?.id) {
         lead = mine[0];
-        contactName = lead.nome || contactName;
+        contactName = usableName(lead.nome) || contactName;
         if (!dry) { conv!.lead_id = lead.id; await sb.from("crm_agent_conversations").update({ lead_id: lead.id, contact_name: contactName }).eq("id", conv!.id); }
       }
     }
@@ -456,7 +461,7 @@ async function process(inboxId: string, wantDry: boolean) {
     if (schedOn) sched = "\n\n" + schedulingBlock(openOffer);
     // Toque num botão de horário da oferta ativa: agenda direto, sem passar pela IA.
     const slotClick = schedOn && !dry ? parseSlotClick((row.raw_payload as { metadata?: { buttonPayload?: unknown; interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.buttonPayload ?? (row.raw_payload as { metadata?: { interactiveId?: unknown; postbackPayload?: unknown } } | null)?.metadata?.interactiveId ?? (row.raw_payload as { metadata?: { postbackPayload?: unknown } } | null)?.metadata?.postbackPayload, row.message_text, openOffer) : null;
-    const raw = slotClick ? `Perfeito, vou confirmar esse horário. [[HORARIO|${slotClick}]]` : await aiText(agentSystemPrompt(agent, { leadName: contactName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
+    const raw = slotClick ? `Perfeito, vou confirmar esse horário. [[HORARIO|${slotClick}]]` : await aiText(agentSystemPrompt(agent, { leadName: contactName, profileName, leadCompany: lead?.empresa_nome ?? null, leadRole: lead?.pessoa_cargo ?? null }, false) + adaptive + sched, history);
     let schedMark: { text: string; hit: SchedMark | null } = schedOn ? parseSchedMarker(raw) : { text: raw, hit: null };
     const reply = schedMark.text;
     // Marca do fluxo "time comercial": sai do texto e vira ação do sistema depois das mensagens.
@@ -625,7 +630,7 @@ async function process(inboxId: string, wantDry: boolean) {
       const phone = jid.endsWith("@s.whatsapp.net") ? digits(jid.split("@")[0]) : digits(row.phone);
       let ticket = "";
       try {
-        const leadId = lead?.id ?? await supportLead(contactName, phone);
+        const leadId = lead?.id ?? conv!.lead_id ?? await supportLead(contactName, phone);
         if (leadId !== conv!.lead_id) await sb.from("crm_agent_conversations").update({ lead_id: leadId }).eq("id", conv!.id);
         const r = await fetch(`${SUPABASE_URL}/functions/v1/create-technical-ticket`, {
           method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },

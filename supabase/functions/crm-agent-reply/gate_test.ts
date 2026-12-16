@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, EMAIL_IDENTIFY, findEmail, phoneVariants, needsIdentityEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, emailAnswerPending, emailAsked, EMAIL_IDENTIFY, findEmail, phoneVariants, pickContactLead, usableName, needsIdentityEmail, offCatalogMessage, teamGate } from "./logic.ts";
 import { inCatalog, portfolioLines, type CatalogProduct } from "../_shared/sdr-adaptive.ts";
 
 const catalog: CatalogProduct[] = [
@@ -70,4 +70,21 @@ Deno.test("identificação pelo telefone: procura o cadastro com e sem 55, + e n
   assertEquals(phoneVariants("551692909800").includes("+5516992909800"), true);
   assertEquals(phoneVariants("14155551234"), ["14155551234", "+14155551234"]);
   assertEquals(phoneVariants("123"), []);
+});
+
+Deno.test("número com vários cadastros: a conversa mantém o próprio cadastro e nunca adota um escolhido no escuro", () => {
+  const several = ["paula", "viegas", "zeze"];
+  assertEquals(pickContactLead({ convLeadId: "zeze", inboxLeadId: "paula", phoneLeadIds: several }), "zeze");
+  assertEquals(pickContactLead({ convLeadId: null, inboxLeadId: "paula", phoneLeadIds: several }), null);
+  assertEquals(pickContactLead({ convLeadId: null, inboxLeadId: "por-lid", phoneLeadIds: several }), "por-lid");
+  assertEquals(pickContactLead({ convLeadId: null, inboxLeadId: null, phoneLeadIds: ["unico"] }), "unico");
+  assertEquals(pickContactLead({ convLeadId: null, inboxLeadId: "a", phoneLeadIds: ["a"] }), "a");
+  assertEquals(pickContactLead({ convLeadId: null, inboxLeadId: null, phoneLeadIds: [] }), null);
+});
+
+Deno.test("nome de cadastro que é lixo de importação não é usado para chamar o contato", () => {
+  assertEquals(usableName("22/8/2023 6:52 Zapier: Smart Dent | Plug & Play"), null);
+  assertEquals(usableName("Nome não informado"), null);
+  assertEquals(usableName("5519992612348"), null);
+  assertEquals(usableName("  Danilo   Henrique "), "Danilo Henrique");
 });

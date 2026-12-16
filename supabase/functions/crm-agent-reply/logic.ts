@@ -183,3 +183,23 @@ export function phoneVariants(phone: unknown): string[] {
   }
   return [...out];
 }
+
+/** Nome que serve para chamar a pessoa: descarta lixo de importação ("22/8/2023 6:52 Zapier…"), "Nome não informado" e números. */
+export function usableName(name: unknown): string | null {
+  const n = String(name ?? "").replace(/\s+/g, " ").trim();
+  if (n.length < 2) return null;
+  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(n) || /zapier|plug\s*&\s*play/i.test(n)) return null;
+  if (/^(nome )?n[aã]o informado$/i.test(n) || /^contato whatsapp$/i.test(n)) return null;
+  if (!/\p{L}/u.test(n)) return null;
+  return n;
+}
+/**
+ * Cadastro do contato de uma conversa. O vínculo que a conversa já tem vem primeiro (não troca de pessoa no meio).
+ * Número com mais de um cadastro e sem vínculo: ninguém é escolhido no escuro; só o e-mail que o contato escrever decide.
+ * O cadastro apontado pela caixa de entrada vale quando o número tem um só, ou quando veio por outra identidade (não é um dos cadastros do número).
+ */
+export function pickContactLead(o: { convLeadId: string | null; inboxLeadId: string | null; phoneLeadIds: string[] }): string | null {
+  if (o.convLeadId) return o.convLeadId;
+  if (o.phoneLeadIds.length > 1) return o.inboxLeadId && !o.phoneLeadIds.includes(o.inboxLeadId) ? o.inboxLeadId : null;
+  return o.inboxLeadId ?? o.phoneLeadIds[0] ?? null;
+}
