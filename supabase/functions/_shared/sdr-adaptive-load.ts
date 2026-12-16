@@ -3,6 +3,7 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
+import { loadSdrPrices } from "./commercial-prices.ts";
 import { fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
@@ -281,11 +282,13 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     if (error) throw new Error(error.message);
     return meetingInsights((data ?? []) as MeetingRow[], product, catalog);
   }, null) : null;
-  const [form, knowledge, answers, timeline] = await Promise.all([
+  const [form, knowledge, answers, timeline, prices] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id, input.userMessages.slice(-3).join(" ")), [] as string[]) : Promise.resolve([] as string[]),
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
     lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
+    // Preço de hoje: Tabela vigente (mesma das propostas do CRM), senão o preço do catálogo.
+    product ? safe("preços", () => loadSdrPrices(sb, product.id), [] as string[]) : Promise.resolve([] as string[]),
   ]);
   // Landing page publicada do formulário do produto: só os trechos ligados ao que o contato falou por último.
   const page = form ? await safe("landing page", async () => {
@@ -303,7 +306,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   return {
     interest, form: form ? { name: form.name } : null,
     qualification: form ? qualification(form.fields, values) : null,
-    lead: { known: !!lead, facts, history }, knowledge, page, playbook, insights,
+    lead: { known: !!lead, facts, history }, knowledge, page, playbook, insights, prices,
     source: { lead, form, values },
   };
 }

@@ -9,7 +9,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { addDealNote, moveDealToStage, piperunGet, piperunPost, piperunPut, updateDealOwner } from "../_shared/piperun-field-map.ts";
 import { findTeamMemberByPhone } from "../_shared/team-phone-match.ts";
-import { pickCommercialTables } from "../_shared/commercial-price-table.ts";
+import { loadCurrentTablePrices, isFreeSample } from "../_shared/commercial-prices.ts";
 import { syncProfessionalToCrm } from "../_shared/professional-crm-sync.ts";
 import { lookupCnpj } from "../_shared/cnpj-lookup.ts";
 import { canEditProposal, proposalEditReset, proposalRevisionToken } from "../_shared/crm-proposal-edit.ts";
@@ -1126,42 +1126,16 @@ async function actionContractEntity(ctx: Ctx, raw: unknown) {
 // ── Proposta ──
 // Tipos do catálogo que são produto comercial (category_config, depoimentos e dados da empresa ficam de fora).
 const COMMERCIAL_TYPES = ["product", "resin", "Resinas", "consumables", "Serviços"];
-// Amostra grátis (100 g das resinas 3.1) não entra em proposta — mesma regra das propostas de distribuidores.
-const isFreeSample = (cat: unknown, sub: unknown, qty: unknown) =>
-  /^\s*3\./.test(String(cat ?? "")) && /^\s*3\.1\b/.test(String(sub ?? "")) && Number(String(qty ?? "").replace(",", ".").replace(/[^\d.]/g, "")) === 100;
+// Amostra grátis (100 g das resinas 3.1) não entra em proposta: isFreeSample em _shared/commercial-prices.ts.
 
 async function actionProposalCatalog(ctx: Ctx, raw: unknown) {
   // O catálogo é o mesmo para qualquer negócio; sem negócio (editor de templates) basta ser da equipe.
   const { deal_id } = parse(z.object({ deal_id: uuid.optional().nullable() }), raw);
   if (deal_id && !(await loadDeal(ctx, deal_id))) throw new HttpError("Negócio não encontrado.", 404);
   // Lista = catálogo completo com variações. Havendo "Tabela vigente" (mesma regra da Agenda), o preço dela vale para os SKUs que ela traz.
-  const { data: rows } = await sb.from("promotional_tables")
-    .select("id, name, status, commercial_active, valid_from, valid_until, updated_at, price_table_mode, price_table_distributor_id")
-    .eq("commercial_active", true).eq("status", "active");
-  const t = (pickCommercialTables((rows ?? []) as any[], Date.now()).current?.row ?? null) as any;
+  const { rows, table: t, bySku: promo } = await loadCurrentTablePrices(sb);
   const products: Array<Record<string, unknown>> = [];
-  const promo = new Map<string, { unit: number; list: number }>();
   if (t) {
-    const own = t.price_table_mode === "exclusive" || t.price_table_mode === "clone";
-    let list: any = null;
-    if (own) {
-      list = (await sb.from("dealer_price_lists").select("id").eq("promotional_table_id", t.id).maybeSingle()).data;
-    } else {
-      let distId: string | null = t.price_table_distributor_id ?? null;
-      if (!distId) distId = (await sb.from("distributors").select("id").ilike("nome_fantasia", "%Loja Oficial%").limit(1).maybeSingle()).data?.id ?? null;
-      if (distId) {
-        list = (await sb.from("dealer_price_lists").select("id").eq("distributor_id", distId).is("promotional_table_id", null)
-          .order("version", { ascending: false }).limit(1).maybeSingle()).data;
-      }
-    }
-    if (list) {
-      const { data: items } = await sb.from("dealer_price_items").select("sku, price_base, price_dealer, is_active").eq("price_list_id", list.id).limit(2000);
-      for (const i of items ?? []) {
-        const base = Number(i.price_base) || 0;
-        const unit = own ? (Number(i.price_dealer) || base) : base;
-        if (i.sku && i.is_active !== false && unit > 0) promo.set(String(i.sku).trim(), { unit, list: Math.max(base, unit) });
-      }
-    }
     const { data: secs } = await sb.from("promotional_table_sections").select("id, title, sort_order").eq("promotional_table_id", t.id).order("sort_order");
     const ids = (secs ?? []).map((x: any) => x.id);
     const { data: combo } = ids.length

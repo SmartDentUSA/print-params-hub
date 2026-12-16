@@ -29,3 +29,4 @@
 
 - BEYOND DIGITAL autofill requires an event/phone-scoped WhatsApp code session before returning profile fields; only a unique phone-matched canonical lead receives area/specialty edits, keeping email-only matches and CRM ownership untouched.
 - The attendance seller card (lia-capture `seller`) reads `lead_assignment_runs`, which ingest-lead opens before answering and closes with the lia-assign response (`_shared/assignment-run.ts`): it waits while the run is open and shows the confirmed owner, then the open Vendas deal owner, and only last the lead fields; the lead’s owner code/name can be stale and showed a previous seller during reconversion.
+- SDR prices (`_shared/commercial-prices.ts`): the adaptive SDR context gets the product's price from the same Tabela vigente resolution as `crm-actions` proposals (`loadCurrentTablePrices`, shared by both), else the catalog price, free 100 g samples excluded; one loader keeps SDR quotes equal to CRM proposals.
