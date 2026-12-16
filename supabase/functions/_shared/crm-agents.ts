@@ -132,25 +132,30 @@ export function segmentReply(text: string, limit: number, min: number): string[]
   if (!clean) return [];
   const max = Math.max(50, Math.floor(limit) || 350);
   // Só corta em pontuação seguida de espaço: links ("loja.smartdent.com.br") e números ("0.05", "1.290,00") ficam inteiros.
-  const pieces = clean.split(/\n{2,}/).flatMap((p) => p.split(/(?<=[.!?…])\s+|\n+/)).map((s) => s.trim()).filter(Boolean)
-    .flatMap((s) => {
-      if (s.length <= max) return [s];
+  const tokens = clean.replace(/\r\n?/g, "\n").split(/(\n+|(?<=[.!?…])[ \t]+)/);
+  const pieces = tokens.filter((_, i) => i % 2 === 0).flatMap((raw, i) => {
+      const s = raw.trim();
+      const separator = i > 0 && tokens[i * 2 - 1]?.includes("\n") ? tokens[i * 2 - 1] : " ";
+      if (!s) return [];
+      if (s.length <= max) return [{ text: s, separator }];
       const out: string[] = []; let cur = "";
       for (const w of s.split(/\s+/)) {
         if (cur && cur.length + 1 + w.length > max) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w;
         while (cur.length > max) { out.push(cur.slice(0, max)); cur = cur.slice(max); }
       }
       if (cur) out.push(cur);
-      return out;
+      return out.map((text, i) => ({ text, separator: i === 0 ? separator : " " }));
     });
   const segs: string[] = [];
+  const boundaries: string[] = [];
   for (const p of pieces) {
     const last = segs[segs.length - 1];
-    if (last !== undefined && last.length + 1 + p.length <= max) segs[segs.length - 1] = `${last} ${p}`; else segs.push(p);
+    if (last !== undefined && last.length + p.separator.length + p.text.length <= max) segs[segs.length - 1] = `${last}${p.separator}${p.text}`;
+    else { segs.push(p.text); boundaries.push(p.separator); }
   }
   // Pedaço final curto demais volta para o anterior, mesmo que passe um pouco do limite.
   for (let i = segs.length - 1; i > 0; i--) {
-    if (segs[i].length < min) { segs[i - 1] = `${segs[i - 1]} ${segs[i]}`; segs.splice(i, 1); }
+    if (segs[i].length < min) { segs[i - 1] = `${segs[i - 1]}${boundaries[i]}${segs[i]}`; segs.splice(i, 1); boundaries.splice(i, 1); }
   }
   return segs;
 }

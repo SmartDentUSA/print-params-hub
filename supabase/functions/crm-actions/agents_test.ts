@@ -27,6 +27,12 @@ Deno.test("pedaço menor que o mínimo junta-se ao anterior", () => {
   assertEquals(segmentReply("Uma frase com tamanho razoável para ocupar o limite. Ok.", 52, 20), ["Uma frase com tamanho razoável para ocupar o limite. Ok."]);
 });
 
+Deno.test("Envio mantém linhas e blocos do WhatsApp em vez de juntar preço, cálculo e cupom", () => {
+  const text = "🧴 Bite Splint +Flex — 1 kg\n\nDe R$ 1.925,00\nPor R$ 1.636,25\n💚 Economize R$ 288,75\n\n🦷 Aproximadamente 66 placas\nR$ 1.636,25 ÷ 66 = R$ 24,79 por placa\n\n🎟️ SDR15\n🌐 https://loja.smartdent.com.br/";
+  assertEquals(segmentReply(text, 450, 20), [text]);
+  assertEquals(segmentReply("Uma frase com tamanho razoável para ocupar o limite.\n\n💚 Ok!", 52, 20), ["Uma frase com tamanho razoável para ocupar o limite.\n\n💚 Ok!"]);
+});
+
 Deno.test("só ferramentas ligadas entram no prompt, e o teste não as recebe", () => {
   const a = defaultAgent();
   a.assistant_name = "Lia"; a.instructions = "Atenda {{lead.nome}}.";

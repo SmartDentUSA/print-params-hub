@@ -1,3 +1,4 @@
 # Shared function rules
+- `segmentReply` preserves original newline and paragraph separators when packing and merging WhatsApp messages in live and test paths; adaptive prompts request short emoji-led blocks so delivery never flattens readable offers.
 - SDR material costs are computed in `commercial-prices.ts` from the current SKU price and the same product's exact bottle-weight/application yield; ambiguous or missing yields never produce a cost, and current calculations override stale chat replies. This keeps the SDR from delegating arithmetic to the customer.
 - SDR coupon offers read authorized coupon metadata from the selected agent's resources in both live and test contexts; catalog families gate consumable-only scope, and missing expiration dates are never invented. Compute cent-rounded savings and material costs against full table prices, without stacking discounts; store invitations follow the quote.
