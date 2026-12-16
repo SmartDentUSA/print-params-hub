@@ -220,6 +220,10 @@
 - [ ] Parecer sobre os dois riscos de acesso (contas sem função interna; rotinas do servidor sem login) — sem alterar nada sem aprovação.
 - Não iniciar a P0.3 (Comunidade) sem aprovação.
 
+## Origem dos cards (16/12/2026)
+- [x] Priorizar a última conversão e preservar o primeiro contato; cinco testes aprovados.
+- [x] crm-actions publicado; verificação sem erros e testes aprovados. Card não conferido com sessão real do vendedor.
+
 ## BEYOND DIGITAL — fluxo completo (pedido em 15/12/2026, prioridade única; sem novas auditorias)
 - [x] Links do Portal Profissional Parceiro: compartilhamento, WhatsApp, e-mail e novos envios automáticos usam www /kol/nome.inicial com acesso pessoal preservado; links antigos redirecionam após validação, sem revogar registros anteriores.
 - [x] Caso clínico opcional: fotos de antes/depois, planejamento e uma das sete etapas informadas pelo usuário, com envio identificado, texto no Drive e curadoria. Migração e função publicadas; 22 testes e preenchimento/envio no navegador com serviço simulado aprovados, inclusive celular. Nenhuma participação real ou upload no Drive executado.

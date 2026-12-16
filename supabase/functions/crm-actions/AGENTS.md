@@ -1,0 +1,2 @@
+# CRM action rules
+- CRM board contact origin uses the canonical lead's latest conversion (`origem_campanha`, then `form_name`, then `piperun_origin_name`) through `boardContact`; never substitute immutable first-touch or technical ingestion labels, so reconversions stay visible without rewriting history.

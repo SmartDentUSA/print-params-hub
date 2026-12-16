@@ -2,8 +2,11 @@
 export function boardContact(lead?: Record<string, unknown>) {
   const text = (key: string) => typeof lead?.[key] === "string" ? String(lead[key]).trim() || null : null;
   const equipment = (key: string) => typeof lead?.[key] === "boolean" ? lead[key] : text(key);
+  // Latest conversion is distinct from the immutable first-touch origin.
+  const conversion = ["origem_campanha", "form_name", "piperun_origin_name"]
+    .map(text).find((value) => value && !["unknown", "piperun_webhook", "piperun_webwook"].includes(value.toLowerCase())) ?? null;
   return {
-    origem_lead: text("origem_primeiro_contato") ?? text("origem_campanha") ?? text("form_name") ?? text("source"),
+    origem_lead: conversion,
     area_atuacao: text("area_atuacao"), especialidade: text("especialidade"),
     tem_scanner: equipment("tem_scanner"), tem_impressora: equipment("tem_impressora"),
     scanner_marca: text("scanner_marca"), equip_scanner: text("equip_scanner"),

@@ -388,7 +388,7 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
   const contacts = new Map<string, Record<string, unknown>>();
   for (let offset = 0; offset < leadIds.length; offset += 200) {
     const { data: rows, error: contactError } = await sb.from("lia_attendances")
-      .select("id, origem_primeiro_contato, origem_campanha, form_name, source, area_atuacao, especialidade, tem_scanner, tem_impressora, scanner_marca, equip_scanner, impressora_modelo, equip_impressora, lead_status, omie_ultima_compra, ltv_total")
+      .select("id, origem_campanha, form_name, piperun_origin_name, area_atuacao, especialidade, tem_scanner, tem_impressora, scanner_marca, equip_scanner, impressora_modelo, equip_impressora, lead_status, omie_ultima_compra, ltv_total")
       .is("merged_into", null).in("id", leadIds.slice(offset, offset + 200));
     if (contactError) throw new HttpError("Não foi possível carregar os dados dos contatos: " + contactError.message, 500);
     for (const row of rows ?? []) contacts.set(row.id, row);
