@@ -4,7 +4,7 @@ import {
   detectProductTags,
   ECOMMERCE_TAGS,
   JOURNEY_TAGS,
-} from "../_shared/sellflux-field-map.ts";
+} from "../_shared/crm-tags.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

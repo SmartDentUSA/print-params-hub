@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { sendLeadToSellFlux } from "../_shared/sellflux-field-map.ts";
 import { logAIUsage } from "../_shared/log-ai-usage.ts";
 import { buildCommercialInstruction, determineLeadArchetype, ARCHETYPE_STRATEGIES, classifyLeadMaturity } from "../_shared/lia-sdr.ts";
 import { detectEscalationIntent, notifySellerEscalation, ESCALATION_RESPONSES, FALLBACK_MESSAGES, type EscalationType } from "../_shared/lia-escalation.ts";
@@ -929,41 +928,6 @@ ${cognitiveBlock}`.replace(/\n{3,}/g, "\n\n");
       })
       .eq("id", attendance.id);
 
-    // 5b. Sync lead data to SellFlux V1 (Leads webhook)
-    const SELLFLUX_WEBHOOK_LEADS = Deno.env.get("SELLFLUX_WEBHOOK_LEADS");
-    if (SELLFLUX_WEBHOOK_LEADS) {
-      try {
-        const sellfluxLeadData = {
-          email: leadEmail,
-          nome: leadName,
-          telefone_normalized: attendance.telefone_normalized,
-          area_atuacao: attendance.area_atuacao,
-          especialidade: attendance.especialidade,
-          produto_interesse: attendance.produto_interesse,
-          impressora_modelo: attendance.impressora_modelo,
-          tem_scanner: attendance.tem_scanner,
-          resina_interesse: attendance.resina_interesse,
-          cidade: attendance.cidade,
-          uf: attendance.uf,
-          software_cad: attendance.software_cad,
-          volume_mensal_pecas: attendance.volume_mensal_pecas,
-          principal_aplicacao: attendance.principal_aplicacao,
-          lead_status: "em_atendimento",
-          proprietario_lead_crm: attendance.proprietario_lead_crm,
-          ultima_etapa_comercial: "contato_feito",
-          tags_crm: newTags,
-          score: attendance.score,
-          temperatura_lead: "quente",
-          source: origemCampanha,
-          piperun_id: attendance.piperun_id,
-        };
-        const sfResult = await sendLeadToSellFlux(SELLFLUX_WEBHOOK_LEADS, sellfluxLeadData);
-        console.log(`[handoff] SellFlux V1 lead sync: ${sfResult.success ? "✅" : "❌"} status=${sfResult.status}`);
-      } catch (e) {
-        console.warn(`[handoff] SellFlux V1 sync error:`, e);
-      }
-    }
-
     // 6. Send notification to seller's phone
     if (teamMember.evolution_instance_name) {
       try {
@@ -1605,9 +1569,8 @@ Campos:
     }
 
     // ── ACTION: chat ─────────────────────────────────────────────
-    const { message, history = [], lang = "pt-BR", session_id: rawSessionId, topic_context, product_selections, image_data, source: requestSource, manychat_subscriber_id: bodySubscriberId, manychat_name: bodyManychatName } = await req.json();
-    const isInstagramChannel = requestSource === "manychat_instagram" || requestSource === "dra-lia-whatsapp";
-    const isManychat = requestSource === "manychat_instagram";
+    const { message, history = [], lang = "pt-BR", session_id: rawSessionId, topic_context, product_selections, image_data, source: requestSource } = await req.json();
+    const isInstagramChannel = requestSource === "dra-lia-whatsapp";
     const session_id = rawSessionId || crypto.randomUUID();
 
     // ── IMAGE GATEKEEPER — classify image intent before expensive processing ──
@@ -1751,83 +1714,6 @@ Campos:
     // Include current message in history for lead detection
     const historyWithCurrent = [...history, { role: "user", content: message }];
     let leadState = detectLeadCollectionState(historyWithCurrent, sessionEntities);
-
-    // ── MANYCHAT/INSTAGRAM IDENTITY RESOLUTION ─────────────────────────────
-    // The Instagram channel cannot collect email up-front. Resolve identity by
-    // manychat_subscriber_id (from body or session_id `mc_*` prefix). If found,
-    // override leadState to flow through the returning-lead path. If not found,
-    // create a minimal lia_attendances record on the fly so future messages
-    // recognize the user, and skip the email gate.
-    if (isManychat && leadState.state !== "from_session") {
-      const subscriberId = (bodySubscriberId ? String(bodySubscriberId) : "") ||
-        (typeof session_id === "string" && session_id.startsWith("mc_") ? session_id.slice(3) : "");
-      if (subscriberId) {
-        try {
-          const { data: mcLead } = await supabase
-            .from("lia_attendances")
-            .select("id, nome, email")
-            .eq("manychat_subscriber_id", subscriberId)
-            .is("merged_into", null)
-            .maybeSingle();
-
-          if (mcLead && mcLead.id) {
-            // Known ManyChat lead → flow as returning lead. If email exists, use it;
-            // otherwise synthesize a stable internal key so the returning-lead
-            // branch can fetch the attendance row (it looks up by email).
-            const resolvedEmail = mcLead.email || `mc_${subscriberId}@manychat.internal`;
-            // Ensure the synthetic email is persisted so the lookup-by-email path works
-            if (!mcLead.email) {
-              await supabase
-                .from("lia_attendances")
-                .update({ email: resolvedEmail, updated_at: new Date().toISOString() })
-                .eq("id", mcLead.id);
-            }
-            leadState = { state: "needs_name", email: resolvedEmail };
-            console.log(`[manychat-identity] Recognized subscriber ${subscriberId} → lead ${mcLead.id} (${resolvedEmail})`);
-          } else {
-            // First contact via ManyChat — create minimal record so next msg is recognized
-            const nameFromManychat = (bodyManychatName ? String(bodyManychatName).trim() : "") || "Lead Instagram";
-            const syntheticEmail = `mc_${subscriberId}@manychat.internal`;
-            const { data: created, error: createErr } = await supabase
-              .from("lia_attendances")
-              .insert({
-                nome: nameFromManychat,
-                email: syntheticEmail,
-                manychat_subscriber_id: subscriberId,
-                manychat_collected_at: new Date().toISOString(),
-                instagram: nameFromManychat,
-                origem_primeiro_contato: "instagram_manychat",
-                lead_status: "novo",
-                crm_creation_blocked: true,
-              })
-              .select("id")
-              .maybeSingle();
-            if (createErr) {
-              console.warn("[manychat-identity] Create lead failed:", createErr.message);
-            } else if (created?.id) {
-              leadState = { state: "from_session", name: nameFromManychat, email: syntheticEmail, leadId: created.id };
-              // Pre-seed the agent_session so subsequent turns skip the gate
-              await supabase.from("agent_sessions").upsert({
-                session_id,
-                lead_id: created.id,
-                extracted_entities: {
-                  lead_id: created.id,
-                  lead_name: nameFromManychat,
-                  lead_email: syntheticEmail,
-                  channel: "manychat_instagram",
-                  manychat_subscriber_id: subscriberId,
-                },
-                current_state: "idle",
-                last_activity_at: new Date().toISOString(),
-              }, { onConflict: "session_id" });
-              console.log(`[manychat-identity] Created Instagram lead ${created.id} for subscriber ${subscriberId}`);
-            }
-          }
-        } catch (mcErr) {
-          console.warn("[manychat-identity] Resolution error:", mcErr);
-        }
-      }
-    }
 
     // 0. Intent Guard — SEMPRE pedir e-mail antes de qualquer coisa (ETAPA 0)
     if (leadState.state === "needs_email_first") {

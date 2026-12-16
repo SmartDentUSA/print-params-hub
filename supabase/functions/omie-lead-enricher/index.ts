@@ -523,54 +523,6 @@ async function enrichFromPedido(
   await enrichLead(supabase, leadId)
 }
 
-// ─── Cobranças automáticas ────────────────────────────────────────────────────
-async function dispararCobrancas(supabase: ReturnType<typeof createClient>) {
-  const janelas = [1, 3, 7, 15, 30]
-  let total = 0
-  for (const dias of janelas) {
-    const dataAlvo = new Date()
-    dataAlvo.setDate(dataAlvo.getDate() - dias)
-    const dataStr = dataAlvo.toISOString().split("T")[0]
-    const { data: parcelas } = await (supabase as any).from("omie_parcelas")
-      .select("id,lead_id,valor,data_vencimento,numero_parcela,total_parcelas,cobranca_count")
-      .eq("status","VENCIDO").eq("data_vencimento", dataStr)
-      .lt("cobranca_count", 3).limit(50)
-    for (const p of parcelas ?? []) {
-      const { data: lead } = await (supabase as any).from("lia_attendances")
-        .select("email,telefone_normalized,nome,omie_score,omie_classificacao").eq("id", p.lead_id).single()
-      if (!lead?.email) continue
-      try {
-        const url = Deno.env.get("SELLFLUX_WEBHOOK_URL")
-        if (url) {
-          await fetch(url, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: lead.email, telefone: lead.telefone_normalized, nome: lead.nome,
-              tag: `cobranca_${dias}dias`, valor_parcela: p.valor,
-              data_vencimento: p.data_vencimento, numero_parcela: p.numero_parcela,
-              total_parcelas: p.total_parcelas, dias_vencido: dias,
-              omie_score: lead.omie_score,
-              omie_classificacao: lead.omie_classificacao,
-            })
-          })
-        }
-        await (supabase as any).from("omie_parcelas").update({
-          cobranca_enviada_em: new Date().toISOString(),
-          cobranca_canal: "sellflux",
-          cobranca_count: (p.cobranca_count ?? 0) + 1
-        }).eq("id", p.id)
-        await (supabase as any).from("deal_status_history").insert({
-          lead_id: p.lead_id, source: "erp",
-          status: `COBRANCA:${dias}d`, event_name: `cobranca.automatica.${dias}dias`
-        })
-        total++
-        await sleep(200)
-      } catch (e) { console.warn(`Erro cobrança ${p.lead_id}:`, e) }
-    }
-  }
-  return total
-}
-
 // ─── Cursor helpers (tabela omie_sync_cursors usa key/value) ──────────────────
 async function getCursor(supabase: ReturnType<typeof createClient>, cursorKey: string): Promise<string | null> {
   const { data, error } = await (supabase as any).from("omie_sync_cursors")
@@ -1411,10 +1363,6 @@ serve(async (req) => {
     const action = url.searchParams.get("action")
     const body   = req.method === "POST" ? await req.json().catch(() => null) : null
 
-    if (action === "cobrancas") {
-      const total = await dispararCobrancas(supabase)
-      return new Response(JSON.stringify({ ok: true, cobradas: total }), { headers: CORS })
-    }
     if (action === "enrich") {
       const leadId = url.searchParams.get("lead_id")
       if (!leadId) return new Response(JSON.stringify({ error: "lead_id required" }), { status: 400, headers: CORS })

@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { classifyMessage, deriveTopicContext } from "../_shared/wa-intent.ts";
-import { mergeTagsCrm } from "../_shared/sellflux-field-map.ts";
+import { mergeTagsCrm } from "../_shared/crm-tags.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

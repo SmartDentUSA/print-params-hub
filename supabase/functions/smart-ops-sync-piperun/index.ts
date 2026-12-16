@@ -17,7 +17,7 @@ import {
   type RichProposalSnapshot,
   type RichProposalItem,
 } from "../_shared/piperun-field-map.ts";
-import { computeTagsFromStage, mergeTagsCrm, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/sellflux-field-map.ts";
+import { computeTagsFromStage, mergeTagsCrm, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/crm-tags.ts";
 // logEnrichmentAudit no longer used here — primary snapshot is applied inline.
 
 const corsHeaders = {
