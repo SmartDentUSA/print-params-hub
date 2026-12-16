@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
       .eq("ativo", true).eq("messaging_provider", "evolution").not("evolution_instance_name", "is", null).not("evolution_api_key", "is", null);
     const instances = orderInstances((members ?? []) as { evolution_instance_name: string; evolution_api_key: string; evolution_base_url: string | null }[]);
 
-    let answered = false, photoUrl: string | null = null, source: string | null = null;
+    let answered = false, photoUrl: string | null = null, source: string | null = null, shape = "";
     for (const inst of instances) {
       try {
         const base = String(inst.evolution_base_url || EVO_BASE).replace(/\/$/, "");
@@ -63,7 +63,9 @@ Deno.serve(async (req) => {
           body: JSON.stringify({ number: phone }), signal: AbortSignal.timeout(12_000),
         });
         if (!r.ok) { await r.text().catch(() => ""); continue; }
-        photoUrl = photoUrlOf(await r.json().catch(() => null));
+        const payload = await r.json().catch(() => null);
+        shape = payload && typeof payload === "object" ? Object.entries(payload).map(([k, v]) => `${k}:${v === null ? "null" : typeof v}`).join(",").slice(0, 200) : typeof payload;
+        photoUrl = photoUrlOf(payload);
         answered = true; source = inst.evolution_instance_name;
         break;
       } catch (e) { console.warn("[wa-lead-photo] instance failed", inst.evolution_instance_name, String(e).slice(0, 120)); }
@@ -90,7 +92,7 @@ Deno.serve(async (req) => {
     if (row?.storage_path && row.storage_path !== path) await db.storage.from(PHOTO_BUCKET).remove([row.storage_path]);
     const { error } = await db.from("lead_wa_photos").upsert({ lead_id, storage_path: path, found: !!path, source_instance: source, checked_at: stamp, failed_at: null, updated_at: stamp }, { onConflict: "lead_id" });
     if (error) throw new Error(error.message);
-    return json({ ok: true, found: !!path, source, detail });
+    return json({ ok: true, found: !!path, source, detail, shape });
   } catch (e) {
     console.error("[wa-lead-photo]", e);
     return json({ error: "internal error" }, 500);
