@@ -1723,8 +1723,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Log message
-    await supabase.from("message_logs").insert({
+    // Log message — só quando houve tentativa de envio; atribuição sem mensagem já fica na timeline do lead.
+    if (messageStatus !== "skipped") await supabase.from("message_logs").insert({
       lead_id: leadId,
       team_member_id: teamMember?.id || null,
       whatsapp_number: teamMember?.whatsapp_number || null,

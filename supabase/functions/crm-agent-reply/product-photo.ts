@@ -28,6 +28,14 @@ export async function sendResinPhoto(photo: { url: string; name: string } | null
   if (!photo) return false;
   const result = await send(photo.url, `🧴 ${photo.name}`).catch(() => ({ ok: false }));
   if (!result.ok) return false;
-  await record(`[Foto do catálogo: ${photo.name}]`);
+  await record(photoRecord(photo.name));
   return true;
+}
+const CAPTION = /^🧴\s*/u;
+export const photoRecord = (name: string) => `[Foto do catálogo: ${name}]`;
+export const isPhotoCaption = (text: string) => CAPTION.test(text.trim());
+/** Textos guardados que correspondem a uma mensagem enviada pelo número: a legenda da foto do catálogo é guardada como registro da foto. */
+export function echoContents(sent: string): string[] {
+  const t = sent.trim();
+  return isPhotoCaption(t) ? [t, photoRecord(t.replace(CAPTION, "").trim())] : [t];
 }

@@ -203,10 +203,13 @@ Deno.serve(async (req) => {
         newPayload.piperun_retry_attempts = 0;
         delete (newPayload as Record<string, unknown>)["piperun_retry_last_error"];
       } else {
-        newPayload.piperun_retry_attempts = newAttempts;
+        // Lead já vinculado ao CRM e sem nova conversão: repetir não muda nada; encerra as tentativas.
+        const terminal = json.skipped === true && json.reason === "existing_lead_no_new_conversion_cdp_only";
+        newPayload.piperun_retry_attempts = terminal ? 999 : newAttempts;
         newPayload.piperun_retry_last_error = String(errMsg).slice(0, 500);
       }
-      await supabase.from("lia_attendances").update({ raw_payload: newPayload }).eq("id", lead.id);
+      const { error: saveErr } = await supabase.from("lia_attendances").update({ raw_payload: newPayload }).eq("id", lead.id);
+      if (saveErr) console.error("[retry-failed] tentativa não registrada; o lead voltará no próximo ciclo", lead.id, saveErr.message);
 
       // On success, fire seller summary note (fire-and-forget)
       if (ok) {

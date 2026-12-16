@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
+import { loadLinkedResinPhoto, sendResinPhoto, echoContents, isPhotoCaption, photoRecord } from "./product-photo.ts";
 
 const url = "https://okeogjgqijbfkudfjadz.supabase.co/storage/v1/object/public/catalog-images/products/bite.png";
 const resin = { name: "Bite Splint +Flex", category: "resin", image_url: url };
@@ -26,4 +26,10 @@ Deno.test("Photo delivery records success only; media failure allows normal text
   assertEquals(records, ["[Foto do catálogo: Bite Splint +Flex]"]);
   assertEquals(await sendResinPhoto({ url, name: resin.name }, async () => { throw new Error("media failed"); }, async (s) => { records.push(s); }), false);
   assertEquals(records.length, 1);
+});
+Deno.test("a foto do catálogo enviada pelo SDR é reconhecida como mensagem dele, não como pessoa assumindo", () => {
+  const caption = "🧴 Resina 3D Smart Print Bio Bite Splint +Flex";
+  assertEquals(isPhotoCaption(caption), true);
+  assertEquals(echoContents(caption).includes(photoRecord("Resina 3D Smart Print Bio Bite Splint +Flex")), true);
+  assertEquals(echoContents("Oi, tudo bem?"), ["Oi, tudo bem?"]);
 });

@@ -17,7 +17,7 @@ import { adaptiveBlock, inCatalog, portfolioLines, type CatalogProduct } from ".
 import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { sendActionLink } from "./link-button.ts";
-import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
+import { loadLinkedResinPhoto, sendResinPhoto, echoContents, isPhotoCaption } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { cardProfile, saveChatAnswers } from "../_shared/sdr-answers.ts";
@@ -334,7 +334,11 @@ async function process(inboxId: string, wantDry: boolean) {
       // Disparo de campanha ou automação pelo número oficial não é uma pessoa assumindo a conversa.
       if (official && automatedOutbound(row.raw_payload, "any")) { await finish(runId, "skipped", { reason: "envio_automatico" }); return; }
       const since = new Date(now.getTime() - 10 * 60_000).toISOString();
-      const { data: mine } = await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv!.id).eq("role", "assistant").eq("content", String(row.message_text ?? "").trim()).gte("created_at", since).limit(1);
+      const sent = String(row.message_text ?? "").trim();
+      const mineOf = async () => (await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv!.id).eq("role", "assistant").in("content", echoContents(sent)).gte("created_at", since).limit(1)).data;
+      let mine = await mineOf();
+      // A foto do catálogo é registrada só depois do envio: o aviso de saída pode chegar antes do registro.
+      if (!mine?.length && isPhotoCaption(sent)) { await sleep(5000); mine = await mineOf(); }
       if (mine?.length) { await finish(runId, "skipped", { reason: "eco_do_agente" }); return; }
       await sb.from("crm_agent_conversations").update({ status: "human", human_last_at: now.toISOString(), updated_at: now.toISOString() }).eq("id", conv!.id);
       await event({ ...base(), kind: "human_reply", member_name: inst.label });
