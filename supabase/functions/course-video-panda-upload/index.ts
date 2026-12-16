@@ -4,6 +4,7 @@
  * e o envia via TUS ao Panda Video, na pasta "# - Videos dos cursos Kols".
  * Headers: x-filename, x-course-id (opcional), x-orientation (vertical|horizontal), content-length.
  * Nome no Panda: "Nome do Profissional - Nome do curso - Chamada vertical|horizontal".
+ * Horizontal com curso: grava video_url no curso assim que o Panda devolve o player.
  * Vertical com curso: cópia privada no Storage (para as redes) + pipeline kol-course-reels-publish.
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -65,7 +66,7 @@ Deno.serve(async (req) => {
     let course: any = null;
     let profName = "";
     if (/^[0-9a-f-]{36}$/i.test(courseId)) {
-      const { data: c } = await admin.from("professional_courses").select("id, title, producer_lead_id").eq("id", courseId).maybeSingle();
+      const { data: c } = await admin.from("professional_courses").select("id, title, producer_lead_id, status").eq("id", courseId).maybeSingle();
       if (c && (!portalLeadId || c.producer_lead_id === portalLeadId)) {
         course = c;
         const { data: l } = await admin.from("lia_attendances").select("nome, prof_display_name").eq("id", c.producer_lead_id).is("merged_into", null).maybeSingle();
@@ -120,12 +121,22 @@ Deno.serve(async (req) => {
     if (!res.ok) throw new Error(`Upload Panda ${res.status}: ${txt.slice(0, 300)}`);
 
     let state = null;
-    for (let i = 0; i < 8 && !state?.video_player; i++) {
+    for (let i = 0; i < 12 && !state?.video_player; i++) {
       state = await getPandaVideo(videoId).catch(() => null);
       if (!state?.video_player) await new Promise((r) => setTimeout(r, 2500));
     }
 
     let pipeline: string | null = null;
+    // Horizontal: o vídeo novo já fica gravado no curso, sem depender do "Salvar curso".
+    // Pelo portal, curso publicado ou em análise segue a regra do save_course (só a equipe altera).
+    let saved = false;
+    if (course && orientation === "horizontal" && state?.video_player) {
+      const locked = !!portalLeadId && ["publicado", "em_analise"].includes(String(course.status));
+      if (!locked) {
+        const { error: ue } = await admin.from("professional_courses").update({ video_url: state.video_player }).eq("id", course.id);
+        if (ue) console.error("[video_url]", ue.message); else saved = true;
+      }
+    }
     if (course && orientation === "vertical") {
       await admin.from("professional_courses").update({
         reels_pandavideo_id: videoId,
@@ -134,6 +145,7 @@ Deno.serve(async (req) => {
         reels_social_status: storagePath ? "pending" : "error",
         reels_social_error: storagePath ? null : "Cópia do vídeo para as redes falhou",
       }).eq("id", course.id);
+      saved = !!state?.video_player;
       if (storagePath) {
         pipeline = "started";
         const p = fetch(`${SUPABASE_URL}/functions/v1/kol-course-reels-publish`, {
@@ -149,7 +161,7 @@ Deno.serve(async (req) => {
     return json({
       pandavideo_id: videoId, title, folder_id: folderId,
       video_player: state?.video_player ?? null, thumbnail: state?.thumbnail ?? null,
-      status: state?.status ?? "uploaded", pipeline,
+      status: state?.status ?? "uploaded", pipeline, saved,
     });
   } catch (e) {
     console.error("[course-video-panda-upload]", e);

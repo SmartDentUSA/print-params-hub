@@ -139,6 +139,9 @@ export default function ProfessionalCoursesModal({ open, onOpenChange, professio
       delete payload.updated_at;
       delete payload.views_count;
       delete payload.interested_count;
+      // Campos do vídeo vertical gravados pelo servidor no envio: o rascunho aberto
+      // antes da troca não pode devolver o vídeo antigo ao salvar.
+      for (const k of ["reels_pandavideo_id", "reels_storage_path", "reels_social_status", "reels_social_post_id", "reels_social_error", "reels_social_snapshot", "reels_social_published_at", "reels_flow_id", "ig_trigger_keyword"]) delete payload[k];
 
       // Cursos importados de um treinamento Smart Dent: o link de inscrição
       // é sempre o do treinamento de origem (formulário público ou URL externa).
