@@ -282,14 +282,14 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     if (error) throw new Error(error.message);
     return meetingInsights((data ?? []) as MeetingRow[], product, catalog);
   }, null) : null;
-  const [form, knowledge, answers, timeline, prices] = await Promise.all([
+  const [form, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id, input.userMessages.slice(-3).join(" ")), [] as string[]) : Promise.resolve([] as string[]),
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
     lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
-    // Preço de hoje: Tabela vigente (mesma das propostas do CRM), senão o preço do catálogo.
-    product ? safe("preços", () => loadSdrPrices(sb, product.id), [] as string[]) : Promise.resolve([] as string[]),
   ]);
+  // Compute the material cost with this product's exact catalog bottle yield and today's price.
+  const prices = product ? await safe("preços", () => loadSdrPrices(sb, product.id, Date.now(), knowledge), [] as string[]) : [];
   // Landing page publicada do formulário do produto: só os trechos ligados ao que o contato falou por último.
   const page = form ? await safe("landing page", async () => {
     const { data, error } = await sb.from("smartops_form_landing_pages").select("content").eq("form_id", form.id).eq("status", "published").order("updated_at", { ascending: false }).limit(1);

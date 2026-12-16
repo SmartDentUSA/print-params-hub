@@ -1,0 +1,2 @@
+# Shared function rules
+- SDR material costs are computed in `commercial-prices.ts` from the current SKU price and the same product's exact bottle-weight/application yield; ambiguous or missing yields never produce a cost, and current calculations override stale chat replies. This keeps the SDR from delegating arithmetic to the customer.

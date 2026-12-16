@@ -48,9 +48,27 @@ const ddmm = (iso: unknown) => { const m = String(iso ?? "").match(/^(\d{4})-(\d
 export type PriceProduct = { name: string; price?: unknown; product_category?: unknown; product_subcategory?: unknown };
 export type PriceVariation = { presentation_qty?: unknown; unidade?: unknown; color?: unknown; sku?: unknown; price_brl?: unknown };
 export type TableOffer = { name: string; quantity?: unknown; market_unit_price?: unknown; promotional_unit_price?: unknown };
+export type BottleYield = { grams: number; application: string; count: number };
+
+const grams = (value: unknown, unit: unknown = "g") => {
+  const text = `${String(value ?? "").trim()} ${String(unit ?? "g").trim()}`.trim();
+  const m = text.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grs|gramas?)$/i);
+  return m ? Number(m[1].replace(",", ".")) * (m[2].toLowerCase() === "kg" ? 1000 : 1) : 0;
+};
+
+/** Only consumes the controlled catalog yield lines, never numbers from chat or RAG prose. */
+export function sdrBottleYields(knowledge: string[]): BottleYield[] {
+  return knowledge.flatMap((line) => {
+    const m = line.match(/^Rendimento por frasco \(catálogo Smart Dent\): .+ — (.+) — (.+): aproximadamente (\d+) unidades por frasco\.$/);
+    if (!m) return [];
+    const weight = grams(m[1], "");
+    const count = Number(m[3]);
+    return weight > 0 && count > 0 ? [{ grams: weight, application: m[2], count }] : [];
+  });
+}
 
 /** Linhas de preço do produto para o SDR: preço da Tabela vigente pelo SKU, senão o do catálogo; ofertas da tabela à parte. */
-export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], table: any | null, bySku: Map<string, TablePrice>, offers: TableOffer[] = []): string[] {
+export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], table: any | null, bySku: Map<string, TablePrice>, offers: TableOffer[] = [], yields: BottleYield[] = []): string[] {
   const tableLabel = table ? `Tabela vigente "${String(table.name ?? "").trim()}"${ddmm(table.valid_until) ? `, válida até ${ddmm(table.valid_until)}` : ""}` : "";
   const out: string[] = [];
   const line = (label: string, unit: number, list: number, fromTable: boolean) =>
@@ -66,7 +84,16 @@ export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], tab
     const base = Number(v.price_brl) || 0;
     const hit = v.sku ? bySku.get(String(v.sku).trim()) : undefined;
     const unit = hit ? hit.unit : base;
-    if (unit > 0) out.push(line(label, unit, hit ? Math.max(hit.list, base) : base, !!hit));
+    if (unit > 0) {
+      out.push(line(label, unit, hit ? Math.max(hit.list, base) : base, !!hit));
+      const weight = grams(v.presentation_qty, v.unidade);
+      const matches = yields.filter((y) => weight > 0 && y.grams === weight);
+      for (const y of matches) {
+        // Conflicting counts for one application must not produce a fabricated estimate.
+        if (matches.some((other) => other.application === y.application && other.count !== y.count)) continue;
+        out.push(`Custo de material já calculado: ${label} — ${brl(unit)} ÷ ${y.count} = aproximadamente ${brl(unit / y.count)} por peça (${y.application}). Rendimento aproximado: ${y.count} peças por frasco. Somente resina; não inclui mão de obra, acabamento, outros materiais ou frete.`);
+      }
+    }
   }
   for (const o of offers) {
     const unit = Number(o.promotional_unit_price) || 0;
@@ -79,7 +106,7 @@ export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], tab
 }
 
 /** Preços de hoje do produto em conversa, para o SDR. */
-export async function loadSdrPrices(sb: any, productId: string, now = Date.now()): Promise<string[]> {
+export async function loadSdrPrices(sb: any, productId: string, now = Date.now(), knowledge: string[] = []): Promise<string[]> {
   const [{ data: p, error }, { data: vars, error: vErr }, current] = await Promise.all([
     sb.from("system_a_catalog").select("name, price, product_category, product_subcategory").eq("id", productId).maybeSingle(),
     sb.from("catalog_product_variations").select("presentation_qty, unidade, color, sku, price_brl, sort_order").eq("catalog_product_id", productId).order("sort_order").limit(100),
@@ -95,5 +122,5 @@ export async function loadSdrPrices(sb: any, productId: string, now = Date.now()
     if (ids.length) offers = ((await sb.from("promotional_table_items").select("name, quantity, market_unit_price, promotional_unit_price, catalog_product_id")
       .in("section_id", ids).eq("catalog_product_id", productId).limit(50)).data ?? []) as TableOffer[];
   }
-  return sdrPriceLines(p, (vars ?? []) as PriceVariation[], current.table, current.bySku, offers);
+  return sdrPriceLines(p, (vars ?? []) as PriceVariation[], current.table, current.bySku, offers, sdrBottleYields(knowledge));
 }

@@ -15,6 +15,12 @@ Deno.test("identifica o produto pelo nome comercial escrito na primeira mensagem
   const m = matchProduct("Olá, gostaria de receber mais informações sobre o CHAIRSIDE SMART A.I. PRO.", catalog);
   assertEquals(m.product?.id, "chair");
 });
+Deno.test("Custo pronto prevalece sobre respostas antigas que negam saber o preço", () => {
+  const text = adaptiveBlock({ interest: { original: catalog[0], additional: [], ambiguous: [] }, form: null, qualification: null, lead: { known: false, facts: [], history: [] }, knowledge: [], prices: ["Custo de material já calculado: Resina — R$ 1.925,00 ÷ 66 = aproximadamente R$ 29,17 por peça."] });
+  assert(text.includes("R$ 29,17 por peça"));
+  assert(text.includes("prevalecem sobre mensagens antigas"));
+  assert(text.includes("não apenas a fórmula"));
+});
 Deno.test("aceita apelido e variação de escrita, sem depender do nome inteiro", () => {
   assertEquals(matchProduct("vcs tem a edge mini?", catalog).product?.id, "edge");
   assertEquals(matchProduct("quanto custa a rayshape", catalog).product?.id, "edge");
