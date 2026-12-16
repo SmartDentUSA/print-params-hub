@@ -45,12 +45,29 @@ export const isFreeSample = (cat: unknown, sub: unknown, qty: unknown) =>
 const brl = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
 const ddmm = (iso: unknown) => { const m = String(iso ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
-export type PriceProduct = { name: string; price?: unknown; product_category?: unknown; product_subcategory?: unknown };
+export type PriceProduct = { name: string; price?: unknown; category?: unknown; product_category?: unknown; product_subcategory?: unknown };
 export type PriceVariation = { presentation_qty?: unknown; unidade?: unknown; color?: unknown; sku?: unknown; price_brl?: unknown };
 export type TableOffer = { name: string; quantity?: unknown; market_unit_price?: unknown; promotional_unit_price?: unknown };
 export type BottleYield = { grams: number; application: string; count: number };
 /** Only a verified, product-eligible coupon may be passed by the caller. */
 export type SdrCoupon = { code: string; discount_type: "percentage" | "fixed"; discount_value: number; valid_from: string | null; valid_until: string | null; verified: boolean; eligible: boolean };
+export type SdrCouponResource = { code: string; valid_until: string | null; discount_type?: "percentage" | "fixed"; discount_value?: number; valid_from?: string | null; verified?: boolean; scope?: "insumos" };
+
+/** Eligibility comes from the catalog, not customer text or the model. Unknown families are denied. */
+export function sdrProductCoupon(p: PriceProduct, coupons: SdrCouponResource[]): SdrCoupon | null {
+  const cat = String(p.category ?? "").toLowerCase();
+  const family = String(p.product_category ?? "");
+  const sub = String(p.product_subcategory ?? "");
+  const insumo = ["resin", "resinas", "consumables"].includes(cat)
+    || (/^\s*3\./.test(family) && /^\s*3\.[12]\b/.test(sub))
+    || (/^\s*4\./.test(family) && /^\s*4\.2\b/.test(sub))
+    || (/^\s*5\./.test(family) && /^\s*5\.[12]\b/.test(sub))
+    || (/^\s*6\.\s*DENT/i.test(family) && /^\s*6\.[23]\b/.test(sub))
+    || (/^\s*7\./.test(family) && /^\s*7\.2\b/.test(sub));
+  if (!insumo) return null;
+  const c = coupons.find((c) => c.verified === true && c.scope === "insumos" && c.discount_type && Number.isFinite(c.discount_value) && c.code.trim());
+  return c ? { ...c, discount_type: c.discount_type!, discount_value: c.discount_value!, valid_from: c.valid_from ?? null, verified: true, eligible: true } : null;
+}
 
 export function sdrCouponOffer(fullPrice: number, coupon: SdrCoupon | null, now = Date.now()): { price: number; text: string } | null {
   if (!coupon?.verified || !coupon.eligible || !coupon.code.trim() || !Number.isFinite(fullPrice) || fullPrice <= 0) return null;
@@ -96,7 +113,11 @@ export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], tab
   const sellable = variations.filter((v) => !isFreeSample(p.product_category, p.product_subcategory, v.presentation_qty));
   if (!variations.length) {
     const base = Number(p.price) || 0;
-    if (base > 0) out.push(line(p.name, base, base, false));
+    if (base > 0) {
+      out.push(line(p.name, base, base, false));
+      const offer = sdrCouponOffer(base, coupon, now);
+      if (offer) out.push(`Oferta com cupom para ${p.name}:\n${offer.text}`);
+    }
   }
   for (const v of sellable) {
     const size = [v.presentation_qty, v.unidade].filter((x) => x != null && String(x).trim()).join(" ");
@@ -130,9 +151,9 @@ export function sdrPriceLines(p: PriceProduct, variations: PriceVariation[], tab
 }
 
 /** Preços de hoje do produto em conversa, para o SDR. */
-export async function loadSdrPrices(sb: any, productId: string, now = Date.now(), knowledge: string[] = []): Promise<string[]> {
+export async function loadSdrPrices(sb: any, productId: string, now = Date.now(), knowledge: string[] = [], coupons: SdrCouponResource[] = []): Promise<string[]> {
   const [{ data: p, error }, { data: vars, error: vErr }, current] = await Promise.all([
-    sb.from("system_a_catalog").select("name, price, product_category, product_subcategory").eq("id", productId).maybeSingle(),
+    sb.from("system_a_catalog").select("name, price, category, product_category, product_subcategory").eq("id", productId).maybeSingle(),
     sb.from("catalog_product_variations").select("presentation_qty, unidade, color, sku, price_brl, sort_order").eq("catalog_product_id", productId).order("sort_order").limit(100),
     loadCurrentTablePrices(sb, now),
   ]);
@@ -146,5 +167,5 @@ export async function loadSdrPrices(sb: any, productId: string, now = Date.now()
     if (ids.length) offers = ((await sb.from("promotional_table_items").select("name, quantity, market_unit_price, promotional_unit_price, catalog_product_id")
       .in("section_id", ids).eq("catalog_product_id", productId).limit(50)).data ?? []) as TableOffer[];
   }
-  return sdrPriceLines(p, (vars ?? []) as PriceVariation[], current.table, current.bySku, offers, sdrBottleYields(knowledge));
+  return sdrPriceLines(p, (vars ?? []) as PriceVariation[], current.table, current.bySku, offers, sdrBottleYields(knowledge), sdrProductCoupon(p, coupons), now);
 }

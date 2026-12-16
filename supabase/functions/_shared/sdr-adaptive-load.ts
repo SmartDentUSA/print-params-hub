@@ -3,7 +3,7 @@
 // um erro aqui nunca impede o agente de responder.
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
-import { loadSdrPrices } from "./commercial-prices.ts";
+import { loadSdrPrices, type SdrCouponResource } from "./commercial-prices.ts";
 import { fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
@@ -261,7 +261,7 @@ const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de 
 
 /** Dados brutos usados para montar o contexto: servem para gravar na ficha o que o contato respondeu na conversa. */
 export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string> };
-export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean }): Promise<AdaptiveContext & { source: AdaptiveSource }> {
+export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean; coupons?: SdrCouponResource[] }): Promise<AdaptiveContext & { source: AdaptiveSource }> {
   const [catalog, lead] = await Promise.all([
     safe("catálogo", () => loadCatalog(sb), [] as CatalogProduct[]),
     input.leadId ? safe("lead", async () => (await sb.from("lia_attendances").select("*").eq("id", input.leadId).is("merged_into", null).maybeSingle()).data as Record<string, unknown> | null, null) : Promise.resolve(null),
@@ -289,7 +289,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     lead ? safe("linha do tempo", async () => ((await sb.rpc("fn_lead_timeline_unified", { p_lead_id: lead.id, p_limit: 300, p_categories: null })).data ?? []) as any[], [] as any[]) : Promise.resolve([] as any[]),
   ]);
   // Compute the material cost with this product's exact catalog bottle yield and today's price.
-  const prices = product ? await safe("preços", () => loadSdrPrices(sb, product.id, Date.now(), knowledge), [] as string[]) : [];
+  const prices = product ? await safe("preços", () => loadSdrPrices(sb, product.id, Date.now(), knowledge, input.coupons ?? []), [] as string[]) : [];
   // Landing page publicada do formulário do produto: só os trechos ligados ao que o contato falou por último.
   const page = form ? await safe("landing page", async () => {
     const { data, error } = await sb.from("smartops_form_landing_pages").select("content").eq("form_id", form.id).eq("status", "published").order("updated_at", { ascending: false }).limit(1);

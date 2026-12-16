@@ -392,7 +392,7 @@ async function process(inboxId: string, wantDry: boolean) {
     let adaptiveProduct: string | null = null;
     if (agent.settings?.adaptive?.enabled) {
       try {
-        const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook });
+        const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook, coupons: agent.settings?.resources?.coupons });
         adaptive = "\n\n" + adaptiveBlock(ctx);
         adaptiveSource = ctx.source;
         adaptiveProduct = (ctx.interest.current ?? ctx.interest.original)?.name ?? null;

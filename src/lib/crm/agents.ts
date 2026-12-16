@@ -26,7 +26,7 @@ export type PlaybookStep = {
 /** Fluxo por intenção ("quando o contato pedir X, faça A; se escolher B, faça C"), montado pelo Construtor. */
 export type AgentPlaybook = { id: string; name: string; trigger: { intent: string; examples: string[] }; qualification_fields: string[]; steps: PlaybookStep[] };
 export type AgentResources = {
-  coupons: { key: string; code: string; valid_until: string | null; label: string }[];
+  coupons: { key: string; code: string; valid_until: string | null; label: string; discount_type?: "percentage" | "fixed"; discount_value?: number; valid_from?: string | null; verified?: boolean; scope?: "insumos" }[];
   store_links: { key: string; product_slug: string; url: string }[];
   wa_groups: { key: string; product_slug: string; invite_link: string | null }[];
 };

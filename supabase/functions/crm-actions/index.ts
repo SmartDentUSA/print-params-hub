@@ -279,7 +279,7 @@ const AgentToolIn = z.object({
 }).strict();
 const slugKey = z.string().trim().regex(/^[a-z0-9_]+$/, "use minúsculas, números e _").max(60);
 const AgentResourcesIn = z.object({
-  coupons: z.array(z.object({ key: slugKey, code: z.string().trim().max(40), valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), label: z.string().trim().max(120) }).strict()).max(10),
+  coupons: z.array(z.object({ key: slugKey, code: z.string().trim().max(40), valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), label: z.string().trim().max(120), discount_type: z.enum(["percentage", "fixed"]).optional(), discount_value: z.number().positive().optional(), valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), verified: z.boolean().optional(), scope: z.literal("insumos").optional() }).strict()).max(10),
   store_links: z.array(z.object({ key: slugKey, product_slug: z.string().trim().max(80), url: z.string().trim().max(500).refine((u) => u.startsWith(STORE_URL_PREFIX), "só link da loja oficial") }).strict()).max(50),
   wa_groups: z.array(z.object({ key: slugKey, product_slug: z.string().trim().max(80), invite_link: z.string().trim().max(300).refine((u) => u.startsWith(GROUP_URL_PREFIX), "convite inválido").nullable() }).strict()).max(50),
 }).strict();
@@ -1571,7 +1571,7 @@ async function actionAgentTest(ctx: Ctx, raw: unknown) {
   // SDR Adaptativo no teste: só leitura (produto, formulário oficial e base técnica), sem lead e sem gravar nada.
   let adaptive = "";
   if (a.settings.adaptive?.enabled) {
-    try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null, playbook: !!a.settings.adaptive?.playbook })); }
+    try { adaptive = "\n\n" + adaptiveBlock(await loadAdaptiveContext(sb, { userMessages: messages.filter((m) => m.role === "user").map((m) => m.content), leadId: null, playbook: !!a.settings.adaptive?.playbook, coupons: a.settings.resources?.coupons })); }
     catch (e) { console.error("[crm-actions] sdr adaptativo (teste)", e); }
   }
   const schedOn = !!a.settings.scheduling?.enabled;
