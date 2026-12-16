@@ -19,8 +19,8 @@ import { sendActionLink } from "./link-button.ts";
 import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
-import { saveChatAnswers } from "../_shared/sdr-answers.ts";
-import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
+import { cardProfile, saveChatAnswers } from "../_shared/sdr-answers.ts";
+import { automatedOutbound, classifyLinks, humanPauseActive, inboundContent, MAX_DEBOUNCE_SECONDS, officialAccountId, opensNewAttendance, realPhone, sdrPhoneAllowed, stopKeywordHit, withinSchedule, doubtsPortfolio, EMAIL_ASK, EMAIL_ASK_AGAIN, EMAIL_IDENTIFY, needsIdentityEmail, cardAskMessage, cardHandoffPending, nextCardQuestion, emailAnswerPending, emailAsked, findEmail, offCatalogMessage, teamGate } from "./logic.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
@@ -122,15 +122,15 @@ async function ensureOriginForm(origin: string): Promise<string> {
  * Passa o contato ao time comercial pela regra dos simuladores de WhatsApp: entra pelo caminho oficial dos formulários
  * (Regra de Ouro e vendedor definido pelo CRM) e devolve o vendedor designado, quando já houver um.
  */
-async function registerTeamLead(o: { origin: string; name: string; phone: string; email?: string | null; product: string | null; key: string; onlyRegister?: boolean }) {
+async function registerTeamLead(o: { origin: string; name: string; phone: string; email?: string | null; product: string | null; key: string; onlyRegister?: boolean; extra?: Record<string, string>; extraLabels?: { label: string; value: string }[] }) {
   const formId = await ensureOriginForm(o.origin);
   const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
     body: JSON.stringify({
       source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone: `+${o.phone}`, telefone_raw: o.phone, ...(o.email ? { email: o.email } : {}),
-      ...(o.product ? { produto_interesse: o.product } : {}),
+      ...(o.product ? { produto_interesse: o.product } : {}), ...(o.extra ?? {}),
       utm_source: "crm_agente", utm_medium: "whatsapp_agente", utm_campaign: o.origin, submission_id: o.key,
-      form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, ...(o.email ? [{ label: "E-mail", value: o.email }] : []), { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : [])],
+      form_responses: [{ label: "Nome completo", value: o.name }, { label: "Seu WhatsApp", value: `+${o.phone}` }, ...(o.email ? [{ label: "E-mail", value: o.email }] : []), { label: "Canal", value: "Agente do CRM (WhatsApp)" }, ...(o.product ? [{ label: "Produto de interesse", value: o.product }] : []), ...(o.extraLabels ?? [])],
     }),
   });
   const out = await r.json().catch(() => ({}));
@@ -477,6 +477,27 @@ async function process(inboxId: string, wantDry: boolean) {
       if (gate === "off_catalog") marked = { text: offCatalogMessage(contactName, marked.hit.product, portfolioLines(adaptiveCatalog)), hit: null };
       else if (gate === "ask_email") marked = { text: askEmail, hit: null };
     }
+    // Dados do card (área, especialidade, scanner, impressora): obrigatórios antes de agendar, encaminhar ou passar cupom.
+    let cardExtra: Record<string, string> = {};
+    let cardLabels: { label: string; value: string }[] = [];
+    const couponInReply = (agent.settings?.resources?.coupons ?? []).some((c) => c.code && marked.text.toUpperCase().includes(c.code.toUpperCase()));
+    const cardResume = !marked.hit && !schedMark.hit && cardHandoffPending(assistantTexts);
+    const gatedAction = marked.hit?.kind === "team" || schedMark.hit?.kind === "offer";
+    if (adaptiveSource?.form && (gatedAction || couponInReply || cardResume)) {
+      const card = await cardProfile({ form: adaptiveSource.form, values: adaptiveSource.values, history, aiText });
+      cardExtra = card.extra;
+      cardLabels = adaptiveSource.form.fields.filter((f) => f.db_column && card.extra[f.db_column]).map((f) => ({ label: f.label.trim(), value: card.extra[f.db_column!] }));
+      const question = nextCardQuestion(card.missing.map((f) => f.label), assistantTexts);
+      if (question && (gatedAction || couponInReply)) {
+        console.log("[crm-agent-reply] ação retida: falta dado do card →", question);
+        marked = { text: cardAskMessage(gatedAction ? "handoff" : "coupon", question), hit: null };
+        schedMark = { text: schedMark.text, hit: null };
+      } else if (!question && cardResume && knownEmail) {
+        // Card completo: o encaminhamento que ficou retido acontece agora.
+        if (schedOn && adaptiveProduct && !supply && !openOffer?.options.length) schedMark = { text: reply, hit: { kind: "offer", product: adaptiveProduct, preference: null } };
+        else marked = { text: marked.text, hit: { kind: "team", group: null, product: adaptiveProduct } };
+      }
+    }
     // Contato fora da base de leads: o e-mail é pedido já no início, junto da resposta (uma vez; o encaminhamento continua exigindo o e-mail).
     if (!marked.hit && !schedMark.hit && needsIdentityEmail({ leadFound: !!lead, email: knownEmail || null, emailAsked: emailAsked(assistantTexts), reply: marked.text })) {
       marked = { text: `${marked.text.trim()}\n\n${EMAIL_IDENTIFY}`, hit: null };
@@ -544,7 +565,7 @@ async function process(inboxId: string, wantDry: boolean) {
           conv: { id: conv!.id, cycle: conv!.cycle, lead_id: conv!.lead_id }, origin, contactName, phone, history, sendText, sendSeller, sendButtons, sendLink, aiText,
           register: async (product) => {
             const first = !conv!.lead_id;
-            const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product, key: `crmagent:${convKey()}`, onlyRegister: true });
+            const r = await registerTeamLead({ origin: origin || `Agente IA - ${agent!.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product, key: `crmagent:${convKey()}`, onlyRegister: true, extra: cardExtra, extraLabels: cardLabels });
             conv!.lead_id = r.leadId;
             await sb.from("crm_agent_conversations").update({ lead_id: r.leadId }).eq("id", conv!.id);
             if (first) await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: product });
@@ -597,7 +618,7 @@ async function process(inboxId: string, wantDry: boolean) {
       let seller: { first: string; phone: string; ticket: string } | null = null;
       try {
         if (phone.length >= 10) {
-          const out = await registerTeamLead({ origin: origin || `Agente IA - ${agent.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product: hit.product, key: `crmagent:${convKey()}` });
+          const out = await registerTeamLead({ origin: origin || `Agente IA - ${agent.name}`, name: contactName || "Contato WhatsApp", phone, email: knownEmail || null, product: hit.product, key: `crmagent:${convKey()}`, extra: cardExtra, extraLabels: cardLabels });
           conv!.lead_id = out.leadId; seller = out.seller;
           await sb.from("crm_agent_conversations").update({ lead_id: out.leadId }).eq("id", conv!.id);
           await event({ ...base(), kind: "lead_created", contact_name: contactName, reason: hit.product });

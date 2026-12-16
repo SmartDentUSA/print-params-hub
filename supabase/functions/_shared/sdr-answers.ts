@@ -2,7 +2,7 @@
 // Só usa campos que já existem no formulário (nunca cria campo), só preenche o que está vazio e nunca passa pelo
 // cadastro de formulários (`smart-ops-ingest-lead`), para não contar como nova conversão nem criar negócio.
 // deno-lint-ignore-file no-explicit-any
-import { fieldVisible, normText, type FormField } from "./sdr-adaptive.ts";
+import { CARD_COLUMNS, cardMissing, fieldVisible, normText, qualification, type FormField } from "./sdr-adaptive.ts";
 
 /** Identificação do contato não é preenchida pela conversa: vem do WhatsApp e do cadastro. */
 const IDENTITY = new Set(["nome", "email", "telefone_raw", "telefone_normalized"]);
@@ -52,7 +52,7 @@ export function validateAnswers(raw: string, targets: FormField[]): ChatAnswer[]
  */
 export async function saveChatAnswers(sb: any, o: {
   lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string>;
-  history: { role: string; content: string }[]; aiText(instructions: string, input: unknown[]): Promise<string>; key: string; agent: string;
+  history: { role: string; content: string }[]; aiText(instructions: string, input: unknown[]): Promise<string>; key: string; agent: string; profileOnly?: boolean;
 }): Promise<{ saved: { label: string; value: string }[] }> {
   const leadId = o.lead?.id ? String(o.lead.id) : null;
   if (!leadId || !o.form) return { saved: [] };
@@ -62,8 +62,11 @@ export async function saveChatAnswers(sb: any, o: {
   const answers = validateAnswers(await o.aiText(extractionPrompt(targets), [{ role: "user", content: talk }]), targets);
   const saved: { label: string; value: string }[] = [], filled = new Set<string>();
   for (const a of answers) {
-    const { error } = await sb.from("smartops_form_field_responses").insert({ form_id: o.form.id, field_id: a.field.id, lead_id: leadId, value: a.value, field_label: a.field.label.trim() });
-    if (error) { console.error("[sdr-answers] resposta", a.field.label, error.message); continue; }
+    // Perguntas do card sem formulário do produto: só o cadastro é preenchido, sem resposta atribuída a um formulário que o lead não respondeu.
+    if (!o.profileOnly) {
+      const { error } = await sb.from("smartops_form_field_responses").insert({ form_id: o.form.id, field_id: a.field.id, lead_id: leadId, value: a.value, field_label: a.field.label.trim() });
+      if (error) { console.error("[sdr-answers] resposta", a.field.label, error.message); continue; }
+    }
     saved.push({ label: a.field.label.trim(), value: a.value });
     const col = a.field.db_column;
     const current = col ? o.lead![col] : null;
@@ -76,9 +79,34 @@ export async function saveChatAnswers(sb: any, o: {
   if (saved.length) {
     const { error } = await sb.from("lead_activity_log").insert({
       lead_id: leadId, event_type: "sdr_chat_answers", event_timestamp: new Date().toISOString(), source_channel: "crm_agente", dedupe_hash: `sdr:answers:${o.key}`,
-      event_data: { answers: saved.map((s) => `${s.label}: ${s.value}`), form: o.form.name, agent: o.agent },
+      event_data: { answers: saved.map((s) => `${s.label}: ${s.value}`), form: o.profileOnly ? "Dados do cadastro" : o.form.name, agent: o.agent },
     });
     if (error && error.code !== "23505") console.error("[sdr-answers] timeline", error.message);
   }
   return { saved };
+}
+
+/** Perguntas do card ainda sem resposta depois de somar o que o contato disse na conversa; `extra` leva essas respostas ao cadastro pela coluna. */
+export function applyCardAnswers(fields: FormField[], values: Record<string, string>, answers: ChatAnswer[]): { missing: FormField[]; extra: Record<string, string> } {
+  const merged = { ...values }, extra: Record<string, string> = {};
+  for (const a of answers) {
+    if (!merged[a.field.id]) merged[a.field.id] = a.value;
+    const col = a.field.db_column;
+    if (col && CARD_COLUMNS.has(col) && !extra[col]) extra[col] = a.value;
+  }
+  return { missing: cardMissing(qualification(fields, merged)), extra };
+}
+/** Estado do card nesta conversa: o que falta perguntar e o que o contato já respondeu (lido uma vez pela IA, com as opções exatas do formulário). */
+export async function cardProfile(o: {
+  form: { fields: FormField[] }; values: Record<string, string>; history: { role: string; content: string }[];
+  aiText(instructions: string, input: unknown[]): Promise<string>;
+}): Promise<{ missing: FormField[]; extra: Record<string, string> }> {
+  if (!cardMissing(qualification(o.form.fields, o.values)).length) return { missing: [], extra: {} };
+  // Todas as perguntas do card sem valor, mesmo as que só aparecem depois de outra resposta: uma leitura só.
+  const targets = [...o.form.fields].sort((a, b) => a.order_index - b.order_index).filter((f) => CARD_COLUMNS.has(f.db_column ?? "") && !o.values[f.id]);
+  const talk = o.history.slice(-30).map((m) => `${m.role === "user" ? "Contato" : "Assistente"}: ${m.content}`).join("\n").slice(-12_000);
+  let answers: ChatAnswer[] = [];
+  try { answers = validateAnswers(await o.aiText(extractionPrompt(targets), [{ role: "user", content: talk }]), targets); }
+  catch (e) { console.error("[sdr-answers] leitura do card", e); }
+  return applyCardAnswers(o.form.fields, o.values, answers);
 }

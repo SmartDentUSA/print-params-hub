@@ -4,7 +4,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { COMMERCIAL_TYPES } from "./form-product.ts";
 import { loadSdrPrices, type SdrCouponResource } from "./commercial-prices.ts";
-import { portfolioLines, fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
+import { CARD_COLUMNS, cardMissing, portfolioLines, fieldValues, meetingInsights, normText, pageLines, pickRelevant, playbookLines, qualification, trackInterest, type MeetingRow, type PublishedRec, type AdaptiveContext, type CatalogProduct, type FormAnswer, type FormField } from "./sdr-adaptive.ts";
 
 // Eventos sem informação para a conversa: técnicos e o vaivém de mensagens do próprio WhatsApp (que já está no histórico da conversa).
 const TECHNICAL_EVENTS = new Set(["field_enriched", "lead_ingested", "crm_deal_snapshot", "whatsapp_message_received", "whatsapp_agent_reply", "whatsapp_imagem", "whatsapp_audio"]);
@@ -87,6 +87,19 @@ async function loadCatalog(sb: any): Promise<CatalogProduct[]> {
     if (key && v) variants.set(key, [...(variants.get(key) ?? []), v]);
   }
   return (cat.data ?? []).filter((p: any) => p.name).map((p: any) => ({ id: p.id, name: String(p.name).trim(), category: p.product_category ?? null, aliases: variants.get(normText(p.name)) ?? [] }));
+}
+
+/** Sem formulário do produto, o roteiro mínimo são as perguntas do card (área, especialidade, scanner, impressora) do formulário oficial mais antigo que as tem. */
+export async function loadProfileForm(sb: any): Promise<{ id: string; name: string; fields: FormField[] } | null> {
+  const { data: forms, error } = await sb.from("smartops_forms").select("id, name, created_at").eq("active", true).ilike("name", "# - FORMS -%").order("created_at").limit(40);
+  if (error) throw new Error(error.message);
+  const ids = (forms ?? []).map((f: any) => f.id);
+  if (!ids.length) return null;
+  const { data: rows, error: e2 } = await sb.from("smartops_form_fields").select("form_id, id, label, field_type, db_column, custom_field_name, options, required, order_index, conditions").in("form_id", ids).in("db_column", [...CARD_COLUMNS]).order("order_index").limit(1000);
+  if (e2) throw new Error(e2.message);
+  const form = (forms ?? []).find((f: any) => (rows ?? []).some((r: any) => r.form_id === f.id && r.db_column === "area_atuacao"));
+  if (!form) return null;
+  return { id: form.id, name: form.name, fields: (rows ?? []).filter((r: any) => r.form_id === form.id).map((r: any) => ({ ...r, label: String(r.label ?? ""), options: Array.isArray(r.options) ? r.options.map(String) : [], required: !!r.required, order_index: Number(r.order_index ?? 0) })) };
 }
 
 export async function loadForm(sb: any, productId: string): Promise<{ id: string; name: string; fields: FormField[] } | null> {
@@ -260,7 +273,7 @@ export async function loadKnowledge(sb: any, productId: string, query: string, e
 const FACTS: [string, string][] = [["nome", "Nome"], ["area_atuacao", "Área de atuação"], ["especialidade", "Especialidade"], ["cidade", "Cidade"], ["uf", "UF"], ["equip_scanner", "Scanner"], ["equip_impressora", "Impressora"], ["equip_cad", "Software CAD"], ["impressora_modelo", "Modelo da impressora"], ["equip_pos_impressao", "Pós-impressão"], ["equip_notebook", "Notebook"], ["produto_interesse", "Interesse já registrado"], ["real_status", "Situação no CRM"], ["piperun_stage_name", "Etapa atual"]];
 
 /** Dados brutos usados para montar o contexto: servem para gravar na ficha o que o contato respondeu na conversa. */
-export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string> };
+export type AdaptiveSource = { lead: Record<string, unknown> | null; form: { id: string; name: string; fields: FormField[] } | null; values: Record<string, string>; /** Roteiro só com as perguntas do card (sem formulário do produto): grava só no cadastro, nunca como resposta de formulário. */ profileOnly?: boolean };
 export async function loadAdaptiveContext(sb: any, input: { userMessages: string[]; leadId: string | null; playbook?: boolean; coupons?: SdrCouponResource[] }): Promise<AdaptiveContext & { source: AdaptiveSource; catalog: CatalogProduct[] }> {
   const [catalog, lead] = await Promise.all([
     safe("catálogo", () => loadCatalog(sb), [] as CatalogProduct[]),
@@ -282,7 +295,7 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
     if (error) throw new Error(error.message);
     return meetingInsights((data ?? []) as MeetingRow[], product, catalog);
   }, null) : null;
-  const [form, knowledge, answers, timeline] = await Promise.all([
+  const [productForm, knowledge, answers, timeline] = await Promise.all([
     product ? safe("formulário", () => loadForm(sb, product.id), null) : Promise.resolve(null),
     product ? safe("conhecimento", () => loadKnowledge(sb, product.id, input.userMessages.slice(-3).join(" ")), [] as string[]) : Promise.resolve([] as string[]),
     lead ? safe("respostas", async () => ((await sb.from("smartops_form_field_responses").select("field_id, field_label, value, created_at").eq("lead_id", lead.id).order("created_at").limit(500)).data ?? []) as FormAnswer[], [] as FormAnswer[]) : Promise.resolve([] as FormAnswer[]),
@@ -291,8 +304,8 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   // Compute the material cost with this product's exact catalog bottle yield and today's price.
   const prices = product ? await safe("preços", () => loadSdrPrices(sb, product.id, Date.now(), knowledge, input.coupons ?? []), [] as string[]) : [];
   // Landing page publicada do formulário do produto: só os trechos ligados ao que o contato falou por último.
-  const page = form ? await safe("landing page", async () => {
-    const { data, error } = await sb.from("smartops_form_landing_pages").select("content").eq("form_id", form.id).eq("status", "published").order("updated_at", { ascending: false }).limit(1);
+  const page = productForm ? await safe("landing page", async () => {
+    const { data, error } = await sb.from("smartops_form_landing_pages").select("content").eq("form_id", productForm.id).eq("status", "published").order("updated_at", { ascending: false }).limit(1);
     if (error) throw new Error(error.message);
     return pickRelevant(pageLines(data?.[0]?.content), input.userMessages.slice(-3).join(" "), 12);
   }, [] as string[]) : [];
@@ -302,12 +315,15 @@ export async function loadAdaptiveContext(sb: any, input: { userMessages: string
   const history = timeline.filter((t) => t?.title && !TECHNICAL_EVENTS.has(String(t.event_type)))
     .filter((t) => { const k = normText(t.title); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12)
     .map((t) => `${String(t.event_timestamp ?? "").slice(0, 10)} — ${String(t.event_type) === "page_view" ? "Viu a página: " : ""}${clip(t.title, 110)}`);
+  const form = productForm ?? await safe("perguntas do card", () => loadProfileForm(sb), null);
+  const profileOnly = !productForm && !!form;
   const values = form ? fieldValues(form.fields, lead, answers) : {};
+  const qual = form ? qualification(form.fields, values) : null;
   return {
-    interest, form: form ? { name: form.name } : null,
-    qualification: form ? qualification(form.fields, values) : null,
+    interest, form: form ? { name: profileOnly ? "Dados do cadastro" : form.name } : null,
+    qualification: qual, card: cardMissing(qual).map((f) => f.label.trim()),
     lead: { known: !!lead, facts, history }, knowledge, page, playbook, insights, prices,
     portfolio: portfolioLines(catalog), catalog,
-    source: { lead, form, values },
+    source: { lead, form, values, profileOnly },
   };
 }

@@ -146,3 +146,27 @@ export const EMAIL_IDENTIFY = "Para eu localizar seu cadastro, qual é o seu mel
 export function needsIdentityEmail(o: { leadFound: boolean; email: string | null; emailAsked: boolean; reply: string }): boolean {
   return !o.leadFound && !o.email && !o.emailAsked && !emailAsked([o.reply]);
 }
+
+export const CARD_HANDOFF = "Antes de seguir com seu atendimento, preciso completar seu cadastro rapidinho. 🙂";
+export const CARD_COUPON = "Antes de te passar essa condição, preciso completar seu cadastro rapidinho. 🙂";
+const asQuestion = (label: string) => { const q = label.replace(/\s+/g, " ").trim(); return /[?]$/.test(q) ? q : `${q}?`; };
+/**
+ * Próxima pergunta do card a fazer. Cada pergunta é feita no máximo duas vezes por este bloqueio: resposta que não se encaixa
+ * nas opções do formulário não prende o contato para sempre.
+ */
+export function nextCardQuestion(missingLabels: string[], assistantMessages: string[]): string | null {
+  for (const label of missingLabels) {
+    const q = asQuestion(label);
+    if (assistantMessages.filter((m) => flat(m).includes(flat(q))).length < 2) return q;
+  }
+  return null;
+}
+export function cardAskMessage(kind: "handoff" | "coupon", question: string): string {
+  return `${kind === "coupon" ? CARD_COUPON : CARD_HANDOFF}\n\n${question}`;
+}
+/** O encaminhamento ficou retido pelas perguntas do card e ainda não aconteceu: quando o card fica completo, ele é retomado. */
+export function cardHandoffPending(assistantMessages: string[]): boolean {
+  const last = assistantMessages.slice(-6);
+  const i = last.map((m) => flat(m).includes(flat(CARD_HANDOFF).slice(0, 45))).lastIndexOf(true);
+  return i >= 0 && !last.slice(i + 1).some((m) => /seu atendimento foi registrado|esta confirmada|pedido de demonstracao com/.test(flat(m)));
+}

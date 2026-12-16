@@ -143,6 +143,12 @@ export function essentialMissing(q: Qualification | null): FormField[] {
   return (q?.missing ?? []).filter((f) => f.required && ESSENTIAL.test(normText(`${f.label} ${f.db_column ?? ""}`)));
 }
 
+/** Dados que aparecem no card do CRM (área, especialidade, scanner, impressora): o SDR os captura antes de agendar, encaminhar ou passar cupom. */
+export const CARD_COLUMNS = new Set(["area_atuacao", "especialidade", "tem_scanner", "equip_scanner", "scanner_marca", "tem_impressora", "equip_impressora", "impressora_modelo"]);
+export function cardMissing(q: Qualification | null): FormField[] {
+  return (q?.missing ?? []).filter((f) => CARD_COLUMNS.has(f.db_column ?? ""));
+}
+
 /** Trechos do catálogo mais ligados ao que o contato perguntou (palavras em comum, sem acento); empate mantém a ordem do cadastro. */
 export function pickRelevant(items: string[], query: string, n: number): string[] {
   const said = new Set(tokens(query).filter((t) => t.length >= 3));
@@ -156,6 +162,8 @@ export type AdaptiveContext = {
   qualification: Qualification | null;
   lead: { known: boolean; facts: string[]; history: string[] };
   knowledge: string[];
+  /** Perguntas do card do CRM ainda sem resposta (rótulos do formulário oficial). */
+  card?: string[];
   /** Categorias do catálogo oficial: o que a Smart Dent vende. */
   portfolio?: string[];
   /** Preço de hoje do produto em conversa: Tabela vigente (mesma das propostas do CRM), senão o do catálogo. */
@@ -306,6 +314,7 @@ export function adaptiveBlock(c: AdaptiveContext): string {
   out.push(essential.length
     ? `## Demonstração: ainda não ofereça\nFaltam informações essenciais do perfil (${essential.slice(0, 5).map((f) => f.label.trim()).join("; ")}). Esta regra vale MAIS que qualquer fluxo configurado: mesmo que um fluxo comece perguntando se o contato quer falar com um especialista ou marcar demonstração, NÃO faça essa pergunta agora. Primeiro explique o produto e pergunte o que falta, uma coisa por vez. Só trate de demonstração, especialista ou agendamento quando esses itens estiverem respondidos ou quando o próprio contato pedir.`
     : "## Demonstração: liberada\nO perfil essencial já é conhecido: depois de responder à dúvida, pode oferecer a demonstração.");
+  if (c.card?.length) out.push(`## Dados do cadastro — obrigatórios antes de agendar, encaminhar ou passar cupom\nAinda faltam dados do card do contato: ${c.card.slice(0, 6).join("; ")}.\nEsta regra vale MAIS que qualquer fluxo configurado e vale mesmo quando o próprio contato pedir: antes de oferecer demonstração, horários, especialista, encaminhamento ao time comercial, cupom ou link de compra, pergunte esses dados, um por vez, em frase natural, logo depois de responder à dúvida do contato. Dúvidas sobre o produto você continua respondendo normalmente. Não repita o que o contato já respondeu nesta conversa.`);
   out.push([
     "## Postura: você é a Smart Dent",
     "- Você fala em nome da Smart Dent e acredita 100% no que a Smart Dent publicou: tudo o que está no conhecimento validado, nas regras da base e no conteúdo oficial publicado acima é a sua convicção, não uma opinião de terceiros que você avalia.",
