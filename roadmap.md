@@ -1,4 +1,5 @@
 # Roadmap
+- [x] SDR: escrita com emojis pontuais e informações em linhas/blocos separados; envio preserva quebras de linha também ao juntar mensagens curtas. 40 testes aprovados e funções atualizadas; próxima conversa real no WhatsApp ainda não conferida.
 - [x] SDR15 cadastrado nos cupons do agente SDR - Para reuniões: 15% apenas em insumos, De/Por/Economize e custo por peça sobre o valor descontado; equipamentos, software e cursos excluídos. Orientações antigas de SDR10 retiradas; 51 testes aprovados e funções atualizadas. Validade não informada e não inventada; não conferido em nova conversa real nem aplicado no checkout da loja.
 - [x] BEYOND DIGITAL: WhatsApp primeiro, confirmação por código e preenchimento seguro; área/especialidade editáveis; foto para o mosaico e convite a caso real. Testes e navegador com serviço simulado passaram; função atualizada e pedido anônimo bloqueado antes da abertura pública.
 - [ ] BEYOND DIGITAL: entrega real do código no WhatsApp e recuperação de cadastro real aguardam teste de um participante pela prévia com administrador; nenhum código real foi enviado nesta alteração.
