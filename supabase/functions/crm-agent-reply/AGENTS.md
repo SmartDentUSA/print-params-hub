@@ -1,0 +1,3 @@
+# SDR delivery
+- Resin store-link replies attach the exact identified product's public catalog image via product-photo.ts, with a unique linked resin fallback; media failures never block text and no model-supplied, private or generic store image is sent.
+- Use the channel's native image attachment in the existing conversation; record only successful photo sends and retain normal price/coupon/link segments so no customer receives a fabricated preview or loses their answer.

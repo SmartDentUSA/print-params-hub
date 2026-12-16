@@ -1,4 +1,5 @@
 # Edge function rules
+- SDR photo delivery rules live in crm-agent-reply/AGENTS.md.
 - SDR public commercial context selects catalog features/pitch/specifications and published category-E blockquotes via `_shared/sdr-adaptive-load.ts`; never serialize integration metadata, invent authors or treat testimonials as technical validation, and honor withdrawn RAG sources.
 - SDR resin yield uses the catalog cards' `resins` → `resin_presentations` data in `_shared/sdr-adaptive-load.ts`, matching one active resin by product link, exact family key or slug; preserve variant qualifiers and bottle/application counts so replies never substitute generic estimates or mix families.
 - AUTO captures select forms and ingest purposes through captureFormPurpose: direct sales reuse feira_evento with the verified sender consultant; distributor and distribution-opportunity captures share distribuicao, preserving its routing and confirmation flow.

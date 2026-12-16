@@ -16,6 +16,7 @@ import { adaptiveBlock } from "../_shared/sdr-adaptive.ts";
 import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { sendActionLink } from "./link-button.ts";
+import { loadLinkedResinPhoto, sendResinPhoto } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
 import { saveChatAnswers } from "../_shared/sdr-answers.ts";
@@ -36,6 +37,7 @@ const ZERNIO = "https://zernio.com/api/v1";
 type Channel = {
   id: string; label: string; instance: string; official: boolean;
   send(text: string): Promise<{ ok: boolean; status: number; detail: string }>;
+  photo(url: string, caption: string): Promise<{ ok: boolean; status: number; detail: string }>;
   /** Só no número oficial: mensagem com até três botões de resposta. */
   buttons?(message: string, buttons: unknown[]): Promise<{ ok: boolean; status: number; detail: string }>;
   /** Só no número oficial: mensagem com botão de link. Sem isso, o link vai no texto. */
@@ -232,6 +234,15 @@ async function process(inboxId: string, wantDry: boolean) {
           });
           return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
         },
+        photo: async (url, caption) => {
+          const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+            method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ accountId: zernioAccount, message: caption, attachmentUrl: url, attachmentType: "image" }), signal: AbortSignal.timeout(60_000),
+          });
+          const detail = (await r.text().catch(() => "")).slice(0, 300);
+          if (!r.ok) console.error("[crm-agent-reply] foto catálogo", r.status, detail);
+          return { ok: r.ok && !/"success"\s*:\s*false/.test(detail), status: r.status, detail };
+        },
         buttons: async (message, buttons) => {
           const r = await fetch(`${ZERNIO}/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
             method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ accountId: zernioAccount, message, buttons }), signal: AbortSignal.timeout(60_000),
@@ -267,6 +278,12 @@ async function process(inboxId: string, wantDry: boolean) {
           return { ok: r.ok, status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
         },
         media: () => downloadMedia(tm as Instance, jidKey),
+        photo: async (url, caption) => {
+          const r = await evo("/message/sendMedia", tm as Instance, { number: await evolutionTarget(String(row.instance_name), String(row.remote_jid), inboxId), mediatype: "image", media: url, caption });
+          const detail = (await r.text().catch(() => "")).slice(0, 300);
+          if (!r.ok) console.error("[crm-agent-reply] foto catálogo", r.status, detail);
+          return { ok: r.ok, status: r.status, detail };
+        },
       };
     }
     // No número oficial, qualquer número pode falar com o SDR, inclusive a equipe.
@@ -390,12 +407,14 @@ async function process(inboxId: string, wantDry: boolean) {
     let adaptive = "";
     let adaptiveSource: AdaptiveSource | null = null;
     let adaptiveProduct: string | null = null;
+    let adaptiveProductId: string | null = null;
     if (agent.settings?.adaptive?.enabled) {
       try {
         const ctx = await loadAdaptiveContext(sb, { userMessages: history.filter((m) => m.role === "user").map((m) => m.content), leadId: lead?.id ?? null, playbook: !!agent.settings?.adaptive?.playbook, coupons: agent.settings?.resources?.coupons });
         adaptive = "\n\n" + adaptiveBlock(ctx);
         adaptiveSource = ctx.source;
         adaptiveProduct = (ctx.interest.current ?? ctx.interest.original)?.name ?? null;
+        adaptiveProductId = (ctx.interest.current ?? ctx.interest.original)?.id ?? null;
         await sb.from("crm_agent_runs").update({ reason: `adaptativo: ${(ctx.interest.current ?? ctx.interest.original)?.name ?? "sem produto"}${ctx.qualification?.coverage == null ? "" : ` · cobertura ${ctx.qualification.coverage}%`}` }).eq("id", runId);
       } catch (e) { console.error("[crm-agent-reply] sdr adaptativo", e); }
     }
@@ -460,6 +479,10 @@ async function process(inboxId: string, wantDry: boolean) {
       }
       return await sendText(`${body.replace(/Toque no botão[^.]*\.\s*/, "")} Fale direto com ${sellerName.trim().split(/\s+/)[0]} por aqui: ${url}`.trim());
     };
+    const photo = await loadLinkedResinPhoto(sb, adaptiveProductId, segments.join("\n")).catch((e) => { console.error("[crm-agent-reply] catálogo foto", e); return null; });
+    await sendResinPhoto(photo, (url, caption) => inst.photo(url, caption), async (content) => {
+      await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content });
+    });
     for (const seg of segments) {
       await sb.from("crm_agent_messages").insert({ conversation_id: conv!.id, role: "assistant", content: seg });
       const res = await inst.send(seg);
