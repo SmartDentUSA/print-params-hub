@@ -31,10 +31,10 @@ Na frente de cada modelo liberado pelo administrador, na aba do CRM, aparecem qu
 O vendedor vê os números dos próprios envios; o administrador vê o total e pode filtrar por vendedor.
 
 ### O que o lead recebe no disparo feito pelo vendedor
-1. **Foto do vendedor** que enviou, no topo da mensagem (a foto do cadastro da equipe).
-2. **Botão 1** (resposta rápida): ao tocar, o **SDR - Para reuniões** inicia a qualificação daquele lead no número oficial.
-3. **Botão 2 "Fale agora com o [vendedor]"**: abre o WhatsApp do próprio vendedor com a mensagem já escrita: "Olá [nome do vendedor], meu nome é [nome do lead], quero mais informações."
-4. Foto, nome e link são sempre os do vendedor logado que disparou; ele não precisa preencher nada.
+1. A mensagem é exatamente a que o administrador montou: modelo aprovado, variáveis, imagem e textos já preenchidos. O vendedor não altera nada.
+2. **Botão 1**: ao tocar, o **SDR - Para reuniões** inicia a qualificação daquele lead no número oficial.
+3. **Botão 2**: é a única parte que muda conforme o vendedor que dispara. Ao tocar, o lead recebe na hora a **foto do vendedor** com o botão **"Fale agora com o [vendedor]"**, que abre o WhatsApp dele com a mensagem pronta: "Olá [nome do vendedor], meu nome é [nome do lead], quero mais informações."
+4. Foto, nome e número são sempre os do vendedor logado que disparou.
 
 ### Registro na timeline do lead
 - mensagem enviada (texto completo já preenchido), modelo, vendedor, data e hora do envio;
@@ -44,7 +44,7 @@ O vendedor vê os números dos próprios envios; o administrador vê o total e p
 - qualquer resposta escrita pelo lead e o "SAIR".
 
 ## Regras que vou aplicar
-- Para aparecer como disponível no CRM, o modelo precisa ter imagem no topo, um botão de resposta rápida e um botão de link; a tela avisa quando o modelo escolhido não serve.
+- Só entram modelos já aprovados na Meta, como hoje. Para liberar ao CRM, o modelo precisa ter dois botões; a tela avisa quando o escolhido não serve.
 - Vendedor sem foto ou sem WhatsApp no cadastro da equipe não consegue disparar e vê o motivo.
 - O toque no botão 1 de um disparo do CRM vai para o SDR - Para reuniões (hoje, quem recebeu campanha fica 7 dias com o atendimento de campanha; essa exceção vale só para os disparos do CRM).
 - O vendedor envia somente para leads dos negócios que são dele; administradores enviam para qualquer um (mesma regra do funil).
@@ -58,7 +58,7 @@ O vendedor vê os números dos próprios envios; o administrador vê o total e p
 - **Envio em massa pelo vendedor**: cada mensagem da API oficial é cobrada. O plano libera funil/etapas para qualquer vendedor com acesso ao CRM, limitado aos próprios negócios. Se preferir que só administradores disparem para funil/etapas, eu restrinjo.
 - **Nome da aba**: "Disparo WhatsApp".
 - **Significado de "Saiba mais" e "Ativados"**: considerei Saiba mais = toque no botão 1 e Ativados = toque no botão 2. Se "Ativados" for outra coisa (por exemplo, lead que virou negócio ou reunião agendada), me diga ao revisar.
-- **Modelo aprovado na Meta**: o modelo precisa estar aprovado com imagem no topo, botão de resposta rápida e botão de link com parte variável. Se ainda não existir um assim, ele precisa ser criado e aprovado na Meta antes do primeiro disparo.
+- **Foto do vendedor**: ela vai na resposta do botão 2, junto com o botão "Fale agora com o [vendedor]"; a imagem da campanha continua sendo a que o administrador escolheu.
 - **Conversa no WhatsApp do vendedor**: depois que o lead toca no botão 2, a conversa acontece no número do vendedor; ela entra na timeline pelos vendedores cujo WhatsApp já está conectado ao sistema.
 
 ## Detalhes técnicos
@@ -66,8 +66,7 @@ O vendedor vê os números dos próprios envios; o administrador vê o total e p
 - `zernio-wa-broadcast`: nova ação `save_crm_template` (administrador, mesma validação do `send`, sem criar campanha nem envio); o `send` é extraído para uma função reutilizável que aceita uma lista de leads já resolvida no servidor.
 - `crm-actions`: ações `wa_templates` (lista), `wa_template_preview` (prévia por lead), `wa_template_send` (alvo: negócio, funil ou etapas) e `wa_template_remove` (administrador). O público é resolvido no servidor com `ownerScope`/`canAccessDeal`, nunca vindo do navegador; o envio reutiliza a lógica do `zernio-wa-broadcast` (sessão, log por lead, regras de botão) com origem `crm_disparo` e o vendedor registrados.
 - Front: `SmartOpsCampaigns.tsx` (escolha de rota e pulo da etapa 2), `WhatsAppTemplateMapper.tsx` (modo sem público e botão "Disponibilizar para o CRM"), `CrmHome.tsx` (aba nova), novo `CrmWaDispatch.tsx`, `CrmDealCard.tsx` + `CrmBoard.tsx` (botão azul e diálogo), `src/lib/crm/api.ts`.
-- Botão 2: link curto próprio por envio (redirecionamento que registra o clique na timeline e abre `wa.me/<vendedor>?text=...` com os nomes do vendedor e do lead), usado como parte variável do botão de link do modelo. Primeiro passo da implementação: confirmar na Zernio se a variável do botão pode ser por destinatário; se não puder, o disparo por funil/etapa é dividido em envios individuais dentro dos limites por hora/dia.
-- Foto do vendedor: `team_members.photo_url` copiada para `wa-media` como JPG/PNG público e usada como imagem do cabeçalho.
+- Botão 2: regra por envio em `wa_button_reply_rules` com o vendedor do disparo; `zernio-wa-button-reply` responde dentro da janela de 24 h aberta pelo toque com mensagem interativa (imagem = `team_members.photo_url`, botão de link) apontando para um link curto próprio que registra o clique na timeline e redireciona para `wa.me/<vendedor>?text=...` com os nomes do vendedor e do lead. Se o modelo aprovado tiver botão de link com parte variável em vez de resposta rápida, a parte variável recebe esse mesmo link curto. Primeiro passo: confirmar na Zernio o envio de mensagem interativa com imagem e botão de link; se não for aceito, envia a foto seguida do texto com o link.
 - Botão 1: `wa_button_reply_rules` do disparo marcado como `crm_sdr`; `zernio-wa-button-reply` não responde e `crm-agent-reply`/`trg_dispatch_crm_agent` assumem o contato mesmo dentro dos 7 dias pós-campanha, com a origem do agente.
 - Timeline: `lead_activity_log` com eventos `whatsapp_crm_disparo_enviado`, `..._botao_sdr`, `..._botao_vendedor`, além dos registros já existentes de status, respostas e conversa do agente.
 - Indicadores por modelo: agregados no servidor em `crm-actions` `wa_templates` a partir de `campaign_send_log` (enviados/lidos) e dos eventos de clique dos dois botões, com o mesmo escopo de dono do funil.
