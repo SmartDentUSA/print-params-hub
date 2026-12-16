@@ -201,7 +201,13 @@ Deno.serve(async (req) => {
       await log("kol_course_reels_flow_ready", `IG Flow criado com a palavra ${keyword}; publicação nas redes aguarda o curso ser publicado`, { keyword });
       return json({ status: "awaiting_course_publish", keyword, flow_id: flowId, link });
     }
-    if (c.reels_social_post_id && !force) return json({ status: "already_published", post_id: c.reels_social_post_id, keyword });
+    if (c.reels_social_post_id && !force) {
+      // Troca de vídeo ou republicação do curso não muda a publicação já feita: o estado volta ao dela
+      if (c.reels_social_status !== "queued") {
+        await db.from("professional_courses").update({ reels_social_status: "queued", reels_social_error: null }).eq("id", courseId);
+      }
+      return json({ status: "already_published", post_id: c.reels_social_post_id, keyword });
+    }
 
     // Trava atômica: duas chamadas simultâneas (upload + publicação) nunca geram dois posts
     if (!force) {
