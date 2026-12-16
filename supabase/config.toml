@@ -57,6 +57,9 @@ verify_jwt = false
 [functions.evolution-webhook-fanout]
 verify_jwt = false
 
+[functions.evolution-webhook-handler]
+verify_jwt = false
+
 [functions.sentinela-register-webhooks]
 verify_jwt = false
 
