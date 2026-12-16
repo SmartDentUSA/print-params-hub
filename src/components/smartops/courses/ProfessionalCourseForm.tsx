@@ -109,6 +109,11 @@ export default function ProfessionalCourseForm({ value, onChange, onUploadCover,
         <Button type="button" variant="outline" size="icon" disabled={!!videoUploading} title="Enviar vídeo ao Panda Video" onClick={() => document.getElementById(`course-upload-${field}`)?.click()}>
           {videoUploading === field ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
         </Button>
+        {(v as any)[field] ? (
+          <Button type="button" variant="outline" disabled={!!videoUploading} className="shrink-0 text-destructive hover:text-destructive" onClick={() => { if (confirm("Excluir este vídeo do curso? Depois você pode enviar outro.")) { onChange({ [field]: null } as Partial<ProfessionalCourseDraft>); toast.info("Vídeo excluído. Envie o novo ou clique em Salvar curso."); } }}>
+            <Trash2 className="h-4 w-4 mr-1" /> Excluir vídeo
+          </Button>
+        ) : null}
         <input id={`course-upload-${field}`} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadVideoToPanda(f, field); }} />
       </div>
       {videoUploading === field && <p className="mt-1 text-xs text-muted-foreground">Enviando ao Panda Video… não feche a janela.</p>}
