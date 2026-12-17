@@ -16,6 +16,7 @@ import { adaptiveBlock, inCatalog, portfolioLines, type CatalogProduct } from ".
 import { parseSlotClick, sellerButton, alreadyForwarded, impliedAction, isSupply, mentionsProduct, parseSchedMarker, schedulingBlock, type SchedMark } from "../_shared/smart-scheduling.ts";
 import { activeOffer, runScheduling } from "./scheduling.ts";
 import { sendActionLink } from "./link-button.ts";
+import { captureReplyWindow, isSystemNotice } from "../_shared/system-notices.ts";
 import { loadLinkedResinPhoto, sendResinPhoto, echoContents, isPhotoCaption } from "./product-photo.ts";
 import { assignedSeller } from "../_shared/sdr-seller.ts";
 import { loadAdaptiveContext, type AdaptiveSource } from "../_shared/sdr-adaptive-load.ts";
@@ -369,6 +370,16 @@ async function process(inboxId: string, wantDry: boolean) {
       if (dry) { await finish(runId, "dry_run_done", { reason: "saida" }); return; }
       // Disparo de campanha ou automação pelo número oficial não é uma pessoa assumindo a conversa.
       if (official && automatedOutbound(row.raw_payload, "any")) { await finish(runId, "skipped", { reason: "envio_automatico" }); return; }
+      // Avisos do próprio sistema (resumo diário, respostas da captura AUTO) também não são uma pessoa: antes calavam o SDR por 12 h.
+      if (official) {
+        let notice = isSystemNotice(row.message_text);
+        const outConvId = String((row.raw_payload as { message?: { conversationId?: unknown } } | null)?.message?.conversationId ?? "");
+        if (!notice && outConvId) {
+          const { data: cap } = await sb.from("field_capture_sessions").select("last_message_at, updated_at").eq("conversation_id", outConvId).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+          notice = captureReplyWindow(cap?.updated_at ?? null, now) || captureReplyWindow(cap?.last_message_at ?? null, now);
+        }
+        if (notice) { await finish(runId, "skipped", { reason: "aviso_do_sistema" }); return; }
+      }
       const since = new Date(now.getTime() - 10 * 60_000).toISOString();
       const sent = String(row.message_text ?? "").trim();
       const mineOf = async () => (await sb.from("crm_agent_messages").select("id").eq("conversation_id", conv!.id).eq("role", "assistant").in("content", echoContents(sent)).gte("created_at", since).limit(1)).data;

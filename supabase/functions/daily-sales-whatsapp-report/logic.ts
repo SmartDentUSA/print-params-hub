@@ -1,3 +1,4 @@
+import { DAILY_REPORT_TITLE } from "../_shared/system-notices.ts";
 const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -28,7 +29,7 @@ export function buildText(r: any): string {
   const sorted = [...merged.entries()].sort((a, b) => b[1] - a[1]);
   const top = sorted.slice(0, MAX_ORIGINS);
   const rest = sorted.slice(MAX_ORIGINS).reduce((n, [, v]) => n + v, 0);
-  const lines = [`📊 *Resumo Smart Dent* · ${d}/${m}/${y}`, "", `👥 *Leads hoje:* ${r.leads_total}`];
+  const lines = [`${DAILY_REPORT_TITLE} · ${d}/${m}/${y}`, "", `👥 *Leads hoje:* ${r.leads_total}`];
   for (const [o, n] of top) lines.push(`   ▫️ ${o}: ${n}`);
   if (rest) lines.push(`   ▫️ Outras: ${rest}`);
   lines.push(`📅 *Leads no mês:* ${r.leads_month_total ?? 0}`,
