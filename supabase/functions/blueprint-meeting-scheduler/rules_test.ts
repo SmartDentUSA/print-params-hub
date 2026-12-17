@@ -82,3 +82,13 @@ Deno.test("só o tipo Reunião move; tarefa do sistema não conta como reunião"
   const ok = pickMeetingSlot([...acts, { id: 3, activity_type_id: 54384, title: "Reunião", start_at: "2026-11-12 14:00:00" }], NOW, { strictType: true });
   assertEquals(ok?.activityId, 3);
 });
+
+Deno.test("ficha mostra o nome da conversão como origem, nunca o rótulo técnico", () => {
+  const base = { history: [], activities: [], meetUrl: null, slot: null };
+  const conv = buildDossierNote({ ...base, deal: { id: 1 }, lead: { origem_primeiro_contato: "piperun", origem_campanha: "# - [CHATLOJA] - Oportunidade" } });
+  if (!conv.includes("• Origem: # - [CHATLOJA] - Oportunidade")) throw new Error(conv);
+  const deal = buildDossierNote({ ...base, deal: { id: 1, origin: "# - KOL - Indicação" }, lead: { origem_campanha: "# - Outra" } });
+  if (!deal.includes("• Origem: # - KOL - Indicação")) throw new Error(deal);
+  const none = buildDossierNote({ ...base, deal: { id: 1 }, lead: { origem_primeiro_contato: "piperun_webhook" } });
+  if (none.includes("Origem")) throw new Error(none);
+});

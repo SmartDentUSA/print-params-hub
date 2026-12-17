@@ -158,7 +158,10 @@ export function buildDossierNote(i: DossierInput): string {
   add("Produto de interesse", v(L.produto_interesse) ?? v(L.produto_interesse_auto));
   add("Scanner atual", L.equip_scanner);
   add("Impressora atual", L.equip_impressora);
-  add("Origem", v(i.deal.origin) ?? v(L.origem_primeiro_contato));
+  // Origem = nome da conversão (negócio, depois última conversão do lead); rótulo técnico de ingestão nunca aparece.
+  const firstTouch = v(L.origem_primeiro_contato);
+  add("Origem", v(i.deal.origin) ?? v(L.origem_campanha) ?? v(L.form_name) ?? v(L.piperun_origin_name)
+    ?? (firstTouch && !/^[a-z0-9_-]+$/.test(firstTouch) ? firstTouch : null));
   add("No sistema desde", fmtBR(v(L.created_at)));
   add("Vendedor responsável", i.deal.ownerName);
   const hist = i.history.filter((h) => String(h.piperun_deal_id) !== String(i.deal.id));
