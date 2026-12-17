@@ -1,9 +1,12 @@
 import { DAILY_REPORT_TITLE } from "../_shared/system-notices.ts";
 const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+// Rótulos de ingestão: só chegam aqui quando o lead não tem nenhuma origem real (campanha, formulário ou origem do negócio).
 const SOURCE_LABEL: Record<string, string> = {
-  piperun: "CRM (PipeRun)", piperun_webhook: "CRM (PipeRun)", loja_integrada: "Loja virtual",
-  astron_postback: "Astron (cursos)", "dra-lia": "Dra. LIA", wats: "WhatsApp", whats: "WhatsApp", unknown: "Sem origem",
+  piperun: "Criado direto no PipeRun", piperun_webhook: "Criado direto no PipeRun", loja_integrada: "Loja virtual",
+  astron_postback: "Astron (cursos)", "dra-lia": "Dra. LIA", wats: "WhatsApp", whats: "WhatsApp",
+  wa_inbound: "WhatsApp (mensagem direta)", stripe_checkout: "Pagamento online",
+  smartops_ficha_profissional: "Ficha profissional", unknown: "Sem origem",
 };
 
 /** Origem curta para WhatsApp: tira "# -", troca [TAG] por "Tag ·" e corta nomes longos. */
