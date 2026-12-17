@@ -510,27 +510,15 @@ export default function KbTabCursos() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">
-        {Array.from(
-          visible
-            .reduce((acc, c) => {
-              const key = c.producer_lead_id || '__smartdent';
-              if (!acc.has(key)) acc.set(key, []);
-              acc.get(key)!.push(c);
-              return acc;
-            }, new Map<string, ProfCourse[]>())
-            .entries(),
-        )
-          .sort((a, b) => {
-            const nameA = kols[a[0]]?.nome || 'Smart Dent';
-            const nameB = kols[b[0]]?.nome || 'Smart Dent';
-            return nameA.localeCompare(nameB, 'pt-BR');
-          })
-          .map(([producerId, list]) => {
-            const kol = producerId !== '__smartdent' ? kols[producerId] : undefined;
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 items-start" data-testid="public-course-grid">
+        {visible.map((c) => {
+            const kol = c.producer_lead_id ? kols[c.producer_lead_id] : undefined;
+            const local = [c.city, c.state].filter(Boolean).join(' - ') || c.online_platform || null;
+            const date = fmtDate(c.start_date);
+            const open = () => setDetail({ course: c, kol });
             const handle = igHandle(kol?.instagram);
             return (
-              <section key={producerId} className="pc-card">
+              <section key={c.id} className="pc-card" data-testid="public-course-card">
                 <header className="pc-head">
                   <div className="pc-head-top">
                     <div className="pc-avatar">
@@ -552,7 +540,7 @@ export default function KbTabCursos() {
                     </div>
 
                     <span className="pc-pill pc-count">
-                      <GraduationCap /> {list.length} {list.length === 1 ? 'curso' : 'cursos'}
+                      <GraduationCap /> 1 curso
                     </span>
                   </div>
 
@@ -580,11 +568,6 @@ export default function KbTabCursos() {
                 </header>
 
                 <div className="pc-body">
-                  {list.map((c) => {
-                    const local = [c.city, c.state].filter(Boolean).join(' - ') || c.online_platform || null;
-                    const date = fmtDate(c.start_date);
-                    const open = () => setDetail({ course: c, kol });
-                    return (
                       <article key={c.id} className="pc-course">
                         <div
                           className="pc-cover"
@@ -703,8 +686,6 @@ export default function KbTabCursos() {
                           </div>
                         </div>
                       </article>
-                    );
-                  })}
                 </div>
               </section>
             );
