@@ -9,19 +9,10 @@ const SOURCE_LABEL: Record<string, string> = {
   smartops_ficha_profissional: "Ficha profissional", unknown: "Sem origem",
 };
 
-/** Origem curta para WhatsApp: tira "# -", troca [TAG] por "Tag ·" e corta nomes longos. */
+/** Origem no resumo: o nome exato da conversão, como está no CRM; só os rótulos técnicos de ingestão são traduzidos. */
 export function shortOrigin(raw: string): string {
   const k = String(raw ?? "").trim();
-  if (SOURCE_LABEL[k.toLowerCase()]) return SOURCE_LABEL[k.toLowerCase()];
-  let s = k.replace(/^#\s*-?\s*/, "").replace(/\s+—.*$/, "");
-  const tag = s.match(/^\[\s*([^\]]+?)\s*\]\s*-?\s*/);
-  if (tag) {
-    const t = tag[1].toUpperCase() === "META" ? "Meta" : tag[1].charAt(0) + tag[1].slice(1).toLowerCase();
-    const rest = s.slice(tag[0].length).replace(/^[-\s]+/, "");
-    s = rest ? `${t} · ${rest}` : t;
-  }
-  s = s.replace(/\s+-\s+Smart Dent$/i, "").trim() || "Sem origem";
-  return s.length > 34 ? s.slice(0, 33).trimEnd() + "…" : s;
+  return SOURCE_LABEL[k.toLowerCase()] ?? (k || "Sem origem");
 }
 
 const MAX_ORIGINS = 6;
