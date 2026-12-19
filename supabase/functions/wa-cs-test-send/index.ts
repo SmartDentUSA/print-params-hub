@@ -1,5 +1,6 @@
 // TEMP: teste manual de envio pelo celular do CS (Evolution individual + EvolutionGO grupo + SMS DisparoPro).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireAdminOrService } from "../_shared/require-admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -10,6 +11,8 @@ const strip = (u: string) => (u || "").replace(/\/+$/, "");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await requireAdminOrService(req, corsHeaders);
+  if (denied) return denied;
   const body = await req.json().catch(() => ({}));
   const groupQuery: string = body.group_query ?? "Software Scan BLZ";
   const phone: string = String(body.phone ?? "5519992612348").replace(/\D/g, "");

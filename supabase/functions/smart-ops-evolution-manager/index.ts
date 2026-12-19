@@ -1,6 +1,7 @@
 // smart-ops-evolution-manager — status / QR de instâncias Evolution API (:8080).
 // Ações: get_status | get_qr | logout | restart
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireAdminOrService } from "../_shared/require-admin.ts";
 import QRCode from "https://esm.sh/qrcode@1.5.4";
 
 const corsHeaders = {
@@ -48,6 +49,8 @@ async function toDataUrl(qr: any): Promise<string | null> {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await requireAdminOrService(req, corsHeaders);
+  if (denied) return denied;
 
   try {
     const { action, instance_name, member_id } = await req.json().catch(() => ({} as any));

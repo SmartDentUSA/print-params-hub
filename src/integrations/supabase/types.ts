@@ -44576,6 +44576,10 @@ export type Database = {
         Args: { _user_id: string }
         Returns: boolean
       }
+      fn_can_manage_wa_queue: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       fn_can_use_copilot: { Args: { _user_id: string }; Returns: boolean }
       fn_can_use_lead_dossier: { Args: { _user_id: string }; Returns: boolean }
       fn_check_group_global_dedup: {

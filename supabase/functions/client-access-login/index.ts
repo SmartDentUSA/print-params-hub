@@ -162,6 +162,8 @@ Deno.serve(async (req) => {
 
       if (userId && teamMember) {
         await supabase.auth.admin.updateUserById(userId, {
+          // app_metadata: só o servidor grava; é o que o banco aceita para reconhecer a equipe.
+          app_metadata: { team_member_id: teamMember.id },
           user_metadata: {
             nome: lead?.nome ?? teamMember.nome_completo, phone,
             ...(lead ? { lead_id: lead.id } : {}),

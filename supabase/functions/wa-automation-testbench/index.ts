@@ -2,6 +2,7 @@
 // automação de WhatsApp existente no sistema, usando a instância real de cada uma.
 // Uso: POST { phone?: "5519992612348", only?: ["nps"], dry_run?: false }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireAdminOrService } from "../_shared/require-admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -138,6 +139,8 @@ const CASES: Case[] = [
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await requireAdminOrService(req, corsHeaders);
+  if (denied) return denied;
   const body = await req.json().catch(() => ({}));
   const phone = String(body.phone ?? "5519992612348").replace(/\D/g, "");
   const only: string[] = Array.isArray(body.only) ? body.only : [];

@@ -8,6 +8,7 @@
 // Nunca faz fallback entre provedores e nunca loga credenciais.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireAdminOrService } from "../_shared/require-admin.ts";
 import {
   WA_PROVIDER_COLUMNS,
   resolveProvider,
@@ -91,6 +92,8 @@ async function sendEvoGoText(base: string, token: string, jid: string, text: str
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  const denied = await requireAdminOrService(req, corsHeaders);
+  if (denied) return denied;
 
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const body = await req.json().catch(() => ({} as any))
