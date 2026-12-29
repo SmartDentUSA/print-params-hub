@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.fn_log_equipment_serial_timeline() FROM PUBLIC, anon, authenticated;

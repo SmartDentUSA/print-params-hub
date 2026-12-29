@@ -3,6 +3,10 @@ export type LeadTimelineEntry = { title: string; desc: string; tags: string[]; d
 type Ev = { event_type?: string | null; entity_name?: string | null; source_channel?: string | null; event_data?: Record<string, any> | null };
 
 const KIND: Record<string, string> = { ligacao: "Ligação", reuniao: "Reunião", follow_up: "Follow-up", tarefa: "Tarefa" };
+const EQUIPMENT_LABEL: Record<string, string> = {
+  scanner_intraoral: "Scanner intraoral", scanner_bancada: "Scanner de bancada", impressora_3d: "Impressora 3D",
+  pos_cura: "Pós-impressão", notebook: "Notebook", fresadora: "Fresadora", software_cad: "Software CAD",
+};
 const PROPOSAL_STATUS: Record<string, string> = { emitida: "Emitida", enviada: "Enviada ao cliente", visualizada: "Aberta pelo cliente", assinada: "Aceita pelo cliente", alteracao_solicitada: "Alteração solicitada", recusada: "Recusada pelo cliente", cancelada: "Cancelada" };
 const text = (v: unknown, max = 4000) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : "");
 const when = (v: unknown) => { const d = v ? new Date(String(v)) : null; return d && !isNaN(d.getTime()) ? d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""; };
@@ -12,7 +16,7 @@ const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => text(x, 300)).filt
 /** Eventos do CRM nativo usam o negócio como entidade: vários do mesmo tipo são acontecimentos distintos e não podem ser fundidos. */
 export const isCrmTouch = (ev: Ev) => {
   const t = ev.event_type || "";
-  return ev.source_channel === "crm_nativo" || ev.source_channel === "crm_agente" || t.startsWith("crm_") && ev.source_channel !== "crm" || t.startsWith("reuniao_") || t.startsWith("whatsapp_");
+  return ev.source_channel === "crm_nativo" || ev.source_channel === "crm_agente" || t === "serial_registrado" || t.startsWith("crm_") && ev.source_channel !== "crm" || t.startsWith("reuniao_") || t.startsWith("whatsapp_");
 };
 
 export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
@@ -32,6 +36,15 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
       // Motor atual grava a classificação (com "incompleta" quando faltou informação); eventos antigos só têm o score.
       const cls = ({ quente: "cliente quente", morno: "cliente morno", frio: "cliente frio", incompleta: "qualificação incompleta" } as Record<string, string>)[text(d.classificacao)] ?? `score do cliente ${d.lead_score ?? "—"}`;
       return out(`🧠 Revenue Intelligence — ${cls}`, text(d.resumo) || text(d.title), ["CRM", "Reunião"], { Reunião: text(d.title), Qualificação: d.lead_score != null ? String(d.lead_score) : "", "Informação conhecida": d.cobertura != null ? `${d.cobertura}%` : "", "Nota do vendedor": d.seller_score != null ? String(d.seller_score) : "", "Próximo passo": text(d.proximo_passo), Versão: d.versao != null ? String(d.versao) : "" });
+    }
+    case "serial_registrado": {
+      const serial = text(d.serial ?? d.serial_number, 120);
+      const model = text(d.modelo ?? d.model, 300);
+      const rawCategory = text(d.categoria ?? d.equipment_type, 120);
+      const category = EQUIPMENT_LABEL[rawCategory] ?? (rawCategory || "Equipamento");
+      return out(`🔢 Nº de série registrado — ${category}`, [model, serial ? `S/N ${serial}` : ""].filter(Boolean).join(" · "), ["Equipamento"], {
+        "Nº de série": serial, Equipamento: category, Modelo: model, "Nota fiscal": text(d.nfe_number, 80),
+      });
     }
     case "crm_note_added": {
       const body = text(d.transcricao) || text(d.note);

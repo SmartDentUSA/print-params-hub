@@ -18,6 +18,15 @@ describe("linha do tempo do lead — eventos do CRM", () => {
     assert.equal(e.desc, "Cliente quer impressora");
     assert.equal(e.detail.Dores, "falhas");
   });
+  test("mostra o número de série do equipamento na linha do tempo", () => {
+    const e = crmTimelineEntry({ event_type: "serial_registrado", event_data: { categoria: "scanner_intraoral", modelo: "BLZ INO200", serial: "JOP068243450", deal_id: "66063976", nfe_number: "12345" } })!;
+    assert.match(e.title, /Scanner intraoral/);
+    assert.equal(e.detail["Nº de série"], "JOP068243450");
+    assert.equal(e.detail.Modelo, "BLZ INO200");
+    assert.equal(e.detail["Negócio"], "#66063976");
+    assert.equal(e.detail["Nota fiscal"], "12345");
+    assert.equal(isCrmTouch({ event_type: "serial_registrado" }), true);
+  });
   test("não trata como toque do CRM a sincronização do PipeRun nem tipos desconhecidos", () => {
     assert.equal(isCrmTouch({ event_type: "crm_deal_snapshot", source_channel: "crm" }), false);
     assert.equal(isCrmTouch({ event_type: "crm_activity_done", source_channel: "crm_nativo" }), true);
