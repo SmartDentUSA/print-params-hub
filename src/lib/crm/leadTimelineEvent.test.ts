@@ -2,6 +2,20 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { crmTimelineEntry, isCrmTouch } from "./leadTimelineEvent.ts";
 
+describe("linha do tempo do lead — Sentinela", () => {
+  test("interação monitorada mostra grupo, mensagem, transcrição e análise, sem se fundir a outros eventos", () => {
+    const ev = { event_type: "sentinela_interacao_monitorada", source_channel: "sentinela", event_data: { fonte: "Grupo de WhatsApp monitorado", grupo: "Grupo de teste", media_type: "audio", transcricao: "quero comprar", produtos: ["Resina"], objecoes: ["prazo"], drive_link: "https://drive.google.com/file/d/F1/view" } };
+    const e = crmTimelineEntry(ev)!;
+    assert.equal(e.title, "🛰️ Sentinela – interação monitorada");
+    assert.equal(e.desc, "quero comprar");
+    assert.equal(e.detail["Grupo"], "Grupo de teste");
+    assert.equal(e.detail["Produtos"], "Resina");
+    assert.equal(e.detail["Objeções"], "prazo");
+    assert.equal(e.detail["Arquivo no Drive"], "https://drive.google.com/file/d/F1/view");
+    assert.equal(isCrmTouch(ev), true);
+  });
+});
+
 describe("linha do tempo do lead — eventos do CRM", () => {
   test("mostra a atividade do CRM com nome legível e responsável", () => {
     const e = crmTimelineEntry({ event_type: "crm_activity_created", source_channel: "crm_nativo", event_data: { by: "Danilo", done: true, kind: "ligacao", title: "Ligação com cliente", deal_id: "58968895" } })!;

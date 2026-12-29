@@ -1,0 +1,6 @@
+# sentinela-media-archive
+- Runs only with the Sentinela archive key (checked in the database against the vault), under a single-run lock; it reuses the Drive connection and the transcription model of `wa-media-archive`, so no new provider, secret or public endpoint exists.
+- A media file counts as stored only after its bytes match the SHA-256 WhatsApp declared for the message, were uploaded and were downloaded back with the same hash; embedded base64, URLs and HTTP success are never proof, and unproven items stay listed (`failed`, `unrecoverable`, `too_large`) and are never cleaned.
+- Uploads stop while the official Drive folder is shared by link or domain (`folderIsRestricted`); the worker never changes Drive permissions.
+- Timeline events (`sentinela_interacao_monitorada`) require a proven lead link (`decideTimeline`): one canonical lead for the phone, or the lead's own WhatsApp identifier; they never create leads, move deals or send messages, and dedupe by group + message + lead.
+- Cleanup lives in the database (`sentinela_archive.cleanup_batch`), only shrinks `raw_payload`, at most 100 rows per run, and pauses itself on any divergence; rules must stay in `is_cleanup_eligible` so the report and the cleanup never disagree.

@@ -16,7 +16,7 @@ const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => text(x, 300)).filt
 /** Eventos do CRM nativo usam o negócio como entidade: vários do mesmo tipo são acontecimentos distintos e não podem ser fundidos. */
 export const isCrmTouch = (ev: Ev) => {
   const t = ev.event_type || "";
-  return ev.source_channel === "crm_nativo" || ev.source_channel === "crm_agente" || t === "serial_registrado" || t.startsWith("crm_") && ev.source_channel !== "crm" || t.startsWith("reuniao_") || t.startsWith("whatsapp_");
+  return ev.source_channel === "crm_nativo" || ev.source_channel === "crm_agente" || t === "serial_registrado" || t.startsWith("crm_") && ev.source_channel !== "crm" || t.startsWith("reuniao_") || t.startsWith("whatsapp_") || t.startsWith("sentinela_");
 };
 
 export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
@@ -97,6 +97,16 @@ export function crmTimelineEntry(ev: Ev): LeadTimelineEntry | null {
       const sent = d.direction === "outbound";
       const tr = text(d.transcricao);
       return out(`🎧 Áudio ${sent ? "enviado" : "recebido"} pelo WhatsApp`, tr || "Transcrição indisponível", ["WhatsApp"], { "Transcrição": tr, [sent ? "Enviado por" : "De"]: text(d.sender_name, 120) });
+    }
+    case "sentinela_interacao_monitorada": {
+      const kind = ({ audio: "Áudio", image: "Imagem", video: "Vídeo", document: "Arquivo", sticker: "Figurinha" } as Record<string, string>)[String(d.media_type)] ?? "";
+      const tr = text(d.transcricao);
+      const body = text(d.mensagem) || tr || (kind ? `${kind} enviado no grupo` : "");
+      return out("🛰️ Sentinela – interação monitorada", body, ["WhatsApp", "Sentinela"], {
+        Fonte: text(d.fonte, 120), Grupo: text(d.grupo, 200), Mensagem: text(d.mensagem), "Transcrição": tr, "Mídia": kind,
+        Produtos: list(d.produtos), "Objeções": list(d.objecoes), "Intenção": text(d.intencao, 120), Concorrentes: list(d.concorrentes),
+        "Arquivo no Drive": text(d.drive_link, 300), "Documento do dia": text(d.drive_doc_link, 300),
+      });
     }
     case "whatsapp_imagem": return out(`🖼️ Imagem ${d.direction === "outbound" ? "enviada" : "recebida"} pelo WhatsApp`, text(d.transcricao), ["WhatsApp"], { "Descrição": text(d.transcricao) });
     case "whatsapp_media_transcribed": return out(d.media_type === "image" ? "🖼️ Imagem lida pelo agente" : "🎧 Áudio transcrito pelo agente", preview, ["WhatsApp", "Agente"], { "Transcrição": preview, Agente: text(d.agent, 120) });

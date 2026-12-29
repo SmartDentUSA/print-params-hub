@@ -464,3 +464,48 @@ export async function driveRename(fileId: string, name: string): Promise<void> {
   });
   if (!resp.ok) throw new Error(`Drive rename ${resp.status}: ${await resp.text()}`);
 }
+
+/* ------------------------------------------------------------------ */
+/* Sentinela: consulta livre, permissões e Google Docs nativo          */
+/* ------------------------------------------------------------------ */
+
+/** Consulta arquivos por expressão do Drive, seguindo as páginas (máx. 20). */
+export async function driveQuery(q: string, fields = "id,name,mimeType,size"): Promise<any[]> {
+  const out: any[] = [];
+  let pageToken = "";
+  for (let i = 0; i < 20; i++) {
+    const data = await driveFetch(
+      "gateway",
+      `/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(`nextPageToken,files(${fields})`)}&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+    );
+    out.push(...(data.files || []));
+    pageToken = data.nextPageToken || "";
+    if (!pageToken) break;
+  }
+  return out;
+}
+
+/** Quem pode abrir um arquivo ou pasta (somente tipo e papel). */
+export async function driveListPermissions(fileId: string): Promise<Array<{ type?: string; role?: string }>> {
+  const data = await driveFetch("gateway", `/files/${fileId}/permissions?fields=permissions(type,role)&supportsAllDrives=true`);
+  return data.permissions || [];
+}
+
+/** Cria ou substitui um Google Docs nativo a partir de HTML (pesquisável no Drive). Devolve o id. */
+export async function driveUpsertGoogleDoc(folderId: string, name: string, html: string, existingId?: string | null): Promise<string> {
+  const boundary = `bdry_${crypto.randomUUID()}`;
+  const metadata = existingId ? { name } : { name, parents: [folderId], mimeType: "application/vnd.google-apps.document" };
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n--${boundary}--`;
+  const path = existingId
+    ? `/files/${existingId}?uploadType=multipart&fields=id&supportsAllDrives=true`
+    : `/files?uploadType=multipart&fields=id&supportsAllDrives=true`;
+  const resp = await fetch(`${GATEWAY_BASE}${UPLOAD_PATH}${path}`, {
+    method: existingId ? "PATCH" : "POST",
+    headers: { ...gwHeaders(), "Content-Type": `multipart/related; boundary=${boundary}` },
+    body: new TextEncoder().encode(body),
+  });
+  if (!resp.ok) throw new Error(`Drive doc ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
+  return (await resp.json()).id as string;
+}

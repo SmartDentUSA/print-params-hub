@@ -28614,6 +28614,105 @@ export type Database = {
         }
         Relationships: []
       }
+      sentinela_archive_control: {
+        Row: {
+          key: string
+          updated_at: string
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          updated_at?: string
+          value?: NonNullable<Json>
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      sentinela_backup_proof: {
+        Row: {
+          actual_sha256: string | null
+          attempts: number
+          bytes: number | null
+          created_at: string
+          drive_file_id: string
+          error: string | null
+          expected_sha256: string
+          fragment_next: number | null
+          fragment_offset: number | null
+          is_last: boolean | null
+          kind: string
+          manifest_file_id: string
+          ok: boolean | null
+          row_ids: string[]
+          scope: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actual_sha256?: string | null
+          attempts?: number
+          bytes?: number | null
+          created_at?: string
+          drive_file_id: string
+          error?: string | null
+          expected_sha256: string
+          fragment_next?: number | null
+          fragment_offset?: number | null
+          is_last?: boolean | null
+          kind: string
+          manifest_file_id: string
+          ok?: boolean | null
+          row_ids: string[]
+          scope: string
+          verified_at?: string | null
+        }
+        Update: {
+          actual_sha256?: string | null
+          attempts?: number
+          bytes?: number | null
+          created_at?: string
+          drive_file_id?: string
+          error?: string | null
+          expected_sha256?: string
+          fragment_next?: number | null
+          fragment_offset?: number | null
+          is_last?: boolean | null
+          kind?: string
+          manifest_file_id?: string
+          ok?: boolean | null
+          row_ids?: string[]
+          scope?: string
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
+      sentinela_cleanup_log: {
+        Row: {
+          bytes_after: number | null
+          bytes_before: number
+          cleaned_at: string
+          message_row_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bytes_after?: number | null
+          bytes_before: number
+          cleaned_at?: string
+          message_row_id: string
+        }
+        Update: {
+          bytes_after?: number | null
+          bytes_before?: number
+          cleaned_at?: string
+          message_row_id?: string
+        }
+        Relationships: []
+      }
       sentinela_config: {
         Row: {
           created_at: string
@@ -28927,6 +29026,181 @@ export type Database = {
           instance_name?: string
           label?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      sentinela_media_archive: {
+        Row: {
+          attempts: number
+          bytes_source: string | null
+          caption: string | null
+          created_at: string
+          dedup_of: string | null
+          doc_dirty: boolean
+          doc_file_id: string | null
+          doc_synced_at: string | null
+          drive_file_id: string | null
+          drive_folder_id: string | null
+          duration_seconds: number | null
+          extension: string | null
+          file_name: string | null
+          group_jid: string | null
+          group_name: string | null
+          id: string
+          instance_name: string
+          last_error: string | null
+          local_day: string
+          locked_at: string | null
+          media_type: string
+          message_at: string
+          message_id: string
+          message_row_id: string
+          mime_type: string | null
+          next_attempt_at: string | null
+          restored_verified_at: string | null
+          sender_name: string | null
+          sha256_declared: string | null
+          sha256_original: string | null
+          sha256_restored: string | null
+          size_bytes: number | null
+          stable_key: string
+          status: string
+          transcript: string | null
+          transcript_attempts: number
+          transcript_error: string | null
+          transcript_language: string | null
+          transcript_model: string | null
+          transcript_reused_from: string | null
+          transcript_status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          bytes_source?: string | null
+          caption?: string | null
+          created_at?: string
+          dedup_of?: string | null
+          doc_dirty?: boolean
+          doc_file_id?: string | null
+          doc_synced_at?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          duration_seconds?: number | null
+          extension?: string | null
+          file_name?: string | null
+          group_jid?: string | null
+          group_name?: string | null
+          id?: string
+          instance_name: string
+          last_error?: string | null
+          local_day: string
+          locked_at?: string | null
+          media_type: string
+          message_at: string
+          message_id: string
+          message_row_id: string
+          mime_type?: string | null
+          next_attempt_at?: string | null
+          restored_verified_at?: string | null
+          sender_name?: string | null
+          sha256_declared?: string | null
+          sha256_original?: string | null
+          sha256_restored?: string | null
+          size_bytes?: number | null
+          stable_key: string
+          status?: string
+          transcript?: string | null
+          transcript_attempts?: number
+          transcript_error?: string | null
+          transcript_language?: string | null
+          transcript_model?: string | null
+          transcript_reused_from?: string | null
+          transcript_status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          bytes_source?: string | null
+          caption?: string | null
+          created_at?: string
+          dedup_of?: string | null
+          doc_dirty?: boolean
+          doc_file_id?: string | null
+          doc_synced_at?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          duration_seconds?: number | null
+          extension?: string | null
+          file_name?: string | null
+          group_jid?: string | null
+          group_name?: string | null
+          id?: string
+          instance_name?: string
+          last_error?: string | null
+          local_day?: string
+          locked_at?: string | null
+          media_type?: string
+          message_at?: string
+          message_id?: string
+          message_row_id?: string
+          mime_type?: string | null
+          next_attempt_at?: string | null
+          restored_verified_at?: string | null
+          sender_name?: string | null
+          sha256_declared?: string | null
+          sha256_original?: string | null
+          sha256_restored?: string | null
+          size_bytes?: number | null
+          stable_key?: string
+          status?: string
+          transcript?: string | null
+          transcript_attempts?: number
+          transcript_error?: string | null
+          transcript_language?: string | null
+          transcript_model?: string | null
+          transcript_reused_from?: string | null
+          transcript_status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sentinela_media_archive_dedup_of_fkey"
+            columns: ["dedup_of"]
+            isOneToOne: false
+            referencedRelation: "sentinela_media_archive"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sentinela_timeline_log: {
+        Row: {
+          attempts: number
+          dedupe_hash: string | null
+          lead_id: string | null
+          logged_at: string
+          message_row_id: string
+          reason: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          dedupe_hash?: string | null
+          lead_id?: string | null
+          logged_at?: string
+          message_row_id: string
+          reason?: string | null
+          status: string
+        }
+        Update: {
+          attempts?: number
+          dedupe_hash?: string | null
+          lead_id?: string | null
+          logged_at?: string
+          message_row_id?: string
+          reason?: string | null
+          status?: string
         }
         Relationships: []
       }
@@ -47776,6 +48050,7 @@ export type Database = {
           title: string
         }[]
       }
+      sentinela_archive_check_key: { Args: { p_key: string }; Returns: boolean }
       sentinela_archive_daily_text: { Args: { p_day: string }; Returns: Json }
       sentinela_archive_original_fragment: {
         Args: { p_chars: number; p_id: string; p_offset: number }
@@ -47792,6 +48067,129 @@ export type Database = {
           row_id: string
         }[]
       }
+      sentinela_canonical_lead: { Args: { p_lead: string }; Returns: string }
+      sentinela_media_claim: {
+        Args: { p_limit: number }
+        Returns: {
+          attempts: number
+          bytes_source: string | null
+          caption: string | null
+          created_at: string
+          dedup_of: string | null
+          doc_dirty: boolean
+          doc_file_id: string | null
+          doc_synced_at: string | null
+          drive_file_id: string | null
+          drive_folder_id: string | null
+          duration_seconds: number | null
+          extension: string | null
+          file_name: string | null
+          group_jid: string | null
+          group_name: string | null
+          id: string
+          instance_name: string
+          last_error: string | null
+          local_day: string
+          locked_at: string | null
+          media_type: string
+          message_at: string
+          message_id: string
+          message_row_id: string
+          mime_type: string | null
+          next_attempt_at: string | null
+          restored_verified_at: string | null
+          sender_name: string | null
+          sha256_declared: string | null
+          sha256_original: string | null
+          sha256_restored: string | null
+          size_bytes: number | null
+          stable_key: string
+          status: string
+          transcript: string | null
+          transcript_attempts: number
+          transcript_error: string | null
+          transcript_language: string | null
+          transcript_model: string | null
+          transcript_reused_from: string | null
+          transcript_status: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "sentinela_media_archive"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      sentinela_media_doc_groups: {
+        Args: { p_limit: number }
+        Returns: {
+          group_jid: string
+          local_day: string
+        }[]
+      }
+      sentinela_media_source: {
+        Args: { p_max_chars: number; p_row: string }
+        Returns: Json
+      }
+      sentinela_timeline_candidates: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
+      sentinela_transcript_claim: {
+        Args: { p_limit: number }
+        Returns: {
+          attempts: number
+          bytes_source: string | null
+          caption: string | null
+          created_at: string
+          dedup_of: string | null
+          doc_dirty: boolean
+          doc_file_id: string | null
+          doc_synced_at: string | null
+          drive_file_id: string | null
+          drive_folder_id: string | null
+          duration_seconds: number | null
+          extension: string | null
+          file_name: string | null
+          group_jid: string | null
+          group_name: string | null
+          id: string
+          instance_name: string
+          last_error: string | null
+          local_day: string
+          locked_at: string | null
+          media_type: string
+          message_at: string
+          message_id: string
+          message_row_id: string
+          mime_type: string | null
+          next_attempt_at: string | null
+          restored_verified_at: string | null
+          sender_name: string | null
+          sha256_declared: string | null
+          sha256_original: string | null
+          sha256_restored: string | null
+          size_bytes: number | null
+          stable_key: string
+          status: string
+          transcript: string | null
+          transcript_attempts: number
+          transcript_error: string | null
+          transcript_language: string | null
+          transcript_model: string | null
+          transcript_reused_from: string | null
+          transcript_status: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "sentinela_media_archive"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      sentinela_worker_lock: { Args: { p_seconds: number }; Returns: boolean }
       set_origin_acquisition_type: {
         Args: { p_origin_key: string; p_origin_name?: string; p_type: string }
         Returns: undefined

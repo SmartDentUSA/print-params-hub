@@ -66,6 +66,9 @@ verify_jwt = false
 [functions.sentinela-register-webhooks]
 verify_jwt = false
 
+[functions.sentinela-media-archive]
+verify_jwt = false
+
 [functions.flow-executor]
 verify_jwt = false
 
