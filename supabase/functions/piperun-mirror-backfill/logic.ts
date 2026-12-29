@@ -45,7 +45,8 @@ export function initialState(now: Date): State {
 }
 
 /** Depois que a fila esvazia: nova conferência completa ou encerramento. */
-export function afterDrain(state: State, now: Date): State {
+export function afterDrain(state: State, now: Date, failures = 0): State {
+  if (failures > 0) return state;
   if (state.pass < MAX_PASSES) return { ...state, pass: state.pass + 1, idx: 0, page: 1, listing_done: false };
   return { ...state, finished: true, finished_at: now.toISOString() };
 }

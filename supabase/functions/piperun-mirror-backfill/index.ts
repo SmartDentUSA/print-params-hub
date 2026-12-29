@@ -142,7 +142,7 @@ Deno.serve(async (req) => {
             await db.from("piperun_mirror_backfill_queue").update({ status: "done", processed_at: now, last_error: r?.deleted ? "excluido_no_piperun" : null }).eq("piperun_deal_id", item.deal_id);
           } else {
             failed++;
-            await db.from("piperun_mirror_backfill_queue").update({ status: item.attempts >= 3 ? "failed" : "pending", processed_at: now, last_error: String(problem).slice(0, 300) }).eq("piperun_deal_id", item.deal_id);
+            await db.from("piperun_mirror_backfill_queue").update({ status: r?.status === 429 ? "pending" : item.attempts >= 3 ? "failed" : "pending", ...(r?.status === 429 ? { attempts: Math.max(0, item.attempts - 1) } : {}), processed_at: now, last_error: String(problem).slice(0, 300) }).eq("piperun_deal_id", item.deal_id);
           }
         }
         // PipeRun recusando consultas: para o lote e volta na próxima fatia.
@@ -153,6 +153,10 @@ Deno.serve(async (req) => {
       if (state.listing_done) {
         const counts = await queueCounts();
         if (counts.pending + counts.processing === 0) {
+          if (counts.failed > 0) {
+            await db.rpc("fn_piperun_mirror_backfill_stop");
+            return json({ ok: false, blocked: "falhas_na_carga", state, queue: counts });
+          }
           state = afterDrain(state, new Date());
           await saveState(state);
           await db.from("system_health_logs").insert({

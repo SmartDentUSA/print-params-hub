@@ -2,7 +2,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" }
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors"
+import { equipmentField } from "../_shared/equipment-classification.ts"
+const CORS = { ...corsHeaders, "Content-Type": "application/json" }
 
 // ─── Omie API somente leitura ─────────────────────────────────────────────────
 async function omieGet(endpoint: string, call: string, params: object) {
@@ -228,26 +230,7 @@ async function resolveLeadFromOmieCliente(
 }
 
 // ─── Detecta equipamento ──────────────────────────────────────────────────────
-function detectEquipField(desc: string): "equip_impressora" | "equip_scanner" | "equip_cad" | null {
-  const d = desc.toUpperCase()
-  if (
-    d.includes("VITALITY") || d.includes("IMPRESSORA") || d.includes("BIO")       ||
-    d.includes("MIICRAFT") || d.includes("EDGEMINI")  || d.includes("IOCONNECT") ||
-    d.includes("ELEGOO")   || d.includes("PIONEXT")   || d.includes("HALOT")     ||
-    d.includes("MARS ")    || d.includes("IMPRESS 3D")|| d.includes("WASH AND CURE") ||
-    d.includes("BAND. IMPRESS") || d.includes("IMPRESSORA 3D")
-  ) return "equip_impressora"
-  if (
-    d.includes("SCANNER") || d.includes("MEDIT") || d.includes("INTRAORAL") ||
-    d.includes("I600")    || d.includes("I700")  || d.includes("TRIOS")     ||
-    d.includes("INO")     || d.includes("BLZ")
-  ) return "equip_scanner"
-  if (
-    d.includes("EXOCAD") || d.includes("CAD") ||
-    d.includes("SOFTWARE") || d.includes("LICEN")
-  ) return "equip_cad"
-  return null
-}
+const detectEquipField = equipmentField;
 
 // ─── Mapeamento de eventos Omie → erp_status ─────────────────────────────────
 function mapOmieEventToErpStatus(topic: string): string | null {
@@ -491,7 +474,7 @@ async function enrichFromPedido(
 
   const seriais = extractSeriaisFromNF(pedido)
   const { data: cur } = await (supabase as any).from("lia_attendances")
-    .select("equip_impressora,equip_scanner,equip_cad,omie_nf_count")
+    .select("equip_impressora,equip_scanner,equip_scanner_bancada,equip_pos_impressao,equip_notebook,equip_fresadora,equip_cad,equip_scanner_serial,equip_scanner_bancada_serial,equip_impressora_serial,equip_pos_impressao_serial,equip_notebook_serial,equip_fresadora_serial,equip_cad_serial,omie_nf_count")
     .eq("id", leadId).single()
 
   const patch: Record<string, any> = {
@@ -505,7 +488,7 @@ async function enrichFromPedido(
     }
   }
   for (const [campo, serial] of Object.entries(seriais)) {
-    if (!campo.startsWith("serial_")) patch[`${campo}_serial`] = serial
+    if (!campo.startsWith("serial_") && !cur?.[`${campo}_serial`]) patch[`${campo}_serial`] = serial
   }
   await (supabase as any).from("lia_attendances").update(patch).eq("id", leadId)
   await upsertParcelas(supabase, leadId, pedido)

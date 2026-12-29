@@ -248,9 +248,11 @@
 
 - [x] Nome público dos profissionais: portal e seleção de palestrantes preferem nome público; agendas sincronizam pelo vínculo do profissional sem alterar horários, mídia e links. CIOSP conferido no navegador com dados reais; portal conferido com serviço simulado, não com sessão real do profissional.
 
-- [ ] CS e Estagnados: rotina de carga histórica preparada e piloto real executado (5 negócios); ativação temporária a cada minuto aguarda aprovação do usuário. Duas conferências por código antes de declarar espelho completo; erros precisam ser zerados.
+- [ ] CS e Estagnados: carga histórica ativada em 29/12/2026 pelo job temporário 228, uma rodada por minuto, com bilhete de uso único; em execução. Duas conferências por código antes de declarar espelho completo; erros precisam ser zerados.
 - [ ] Desligamento do PipeRun: após espelho completo, substituir leituras/escritas da Regra de Ouro e ações do CRM por caminhos locais, testando reconversão, CS protegido, transferência, ganho/perda, notas e propostas com PipeRun indisponível. Não desligado neste pedido.
 
 - [x] Carga CS/Estagnados: histórico aditivo, propostas/itens e notas preservados, atualização concorrente com versão curta e datas reais. Piloto real do negócio 66063976: ficha idêntica, 3 negócios e 1 proposta preservados, 5 notas adicionadas (86→91 eventos), segunda importação sem duplicatas. 8 testes aprovados. Auditoria dos 30.383 leads: 11 formatos inválidos, 93 brasileiros com tamanho inadequado, 8 DDDs inválidos, 8 celulares legados sem nono dígito, 845 sem telefone normalizado; nenhuma correção em massa feita.
 
 - [ ] Antes da virada: concluir carga e comparação dos dois funis, conferir telefones suspeitos com o cadastro de origem e copiar os arquivos dos anexos (o piloto preserva referências e metadados; não fez cópia dos arquivos). O agendamento da carga ainda aguarda aprovação.
+
+- [ ] Equipamentos: corrigir classificação por modelo, separar declarações misturadas com origem preservada e ligar séries somente por correspondência única de modelo; ERP intocado.

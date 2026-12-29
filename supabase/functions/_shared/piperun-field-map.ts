@@ -6,6 +6,7 @@
 
 import { normalizeAreaAtuacao, normalizeEspecialidade } from "./zernio-field-normalizer.ts";
 import { isValidEquipmentLabel, sanitizeEquipmentLabel } from "./equipment-field-guard.ts";
+import { equipmentType } from "./equipment-classification.ts";
 import { normalizeBrazilianPhone } from "./phone-normalize.ts";
 
 export const PIPERUN_API_BASE = "https://api.pipe.run/v1";
@@ -1048,6 +1049,7 @@ export function mapDealToAttendance(
         if (clean) (fields as Record<string, unknown>)[col] = clean;
       };
       setEquip("equip_scanner", parsed.equipments.scanner);
+      setEquip("equip_scanner_bancada", parsed.equipments.scanner_bancada);
       setEquip("equip_impressora", parsed.equipments.impressora);
       setEquip("equip_cad", parsed.equipments.cad);
       setEquip("equip_pos_impressao", parsed.equipments.pos_impressao);
@@ -1095,6 +1097,7 @@ export function mapDealToAttendance(
           if (clean) (fields as Record<string, unknown>)[col] = clean;
         };
         setEquip("equip_scanner", parsed.equipments.scanner);
+      setEquip("equip_scanner_bancada", parsed.equipments.scanner_bancada);
         setEquip("equip_impressora", parsed.equipments.impressora);
         setEquip("equip_cad", parsed.equipments.cad);
         setEquip("equip_pos_impressao", parsed.equipments.pos_impressao);
@@ -1112,23 +1115,13 @@ export function mapDealToAttendance(
 export interface ParsedProposalItem {
   name: string;
   qty: number;
-  category: "scanner" | "impressora" | "cad" | "pos_impressao" | "notebook" | "insumos" | "outro";
+  category: "scanner" | "scanner_bancada" | "impressora" | "cad" | "pos_impressao" | "notebook" | "insumos" | "outro";
 }
 
-const CATEGORY_KEYWORDS: Array<{ category: ParsedProposalItem["category"]; patterns: RegExp }> = [
-  { category: "scanner", patterns: /scanner|medit|i[- ]?[3567]00|i[- ]?700|trios|primescan|aoralscan/i },
-  { category: "impressora", patterns: /halot|mars|miicraft|ino\s?\d|prusa|phrozen|impressora|printer|anycubic|elegoo|creality|sonic|ultra\s?\d/i },
-  { category: "pos_impressao", patterns: /wash.*cure|mercury|uw\s?\d|cura|pos.?impress|lavadora|polymeriz/i },
-  { category: "notebook", patterns: /notebook|avell|laptop/i },
-  { category: "cad", patterns: /\bcad\b|smartmake|exocad|3shape|meshmixer|software|licen[cç]/i },
-  { category: "insumos", patterns: /resina|kit|glaze|nano|consumiv|insumo|pelicul|fep|vat|parafuso|spray|ipa|alcool/i },
-];
-
 function classifyItem(name: string): ParsedProposalItem["category"] {
-  for (const { category, patterns } of CATEGORY_KEYWORDS) {
-    if (patterns.test(name)) return category;
-  }
-  return "outro";
+  const t = equipmentType(name);
+  if (t) return ({ scanner_intraoral: "scanner", scanner_bancada: "scanner_bancada", impressora_3d: "impressora", pos_cura: "pos_impressao", notebook: "notebook", software_cad: "cad", fresadora: "outro" } as const)[t];
+  return /resina|consumiv|insumo|pelicul|fep|vat|parafuso|spray|ipa|alcool/i.test(name) ? "insumos" : "outro";
 }
 
 // CSS/HTML garbage patterns to filter out after stripping HTML
@@ -1136,16 +1129,16 @@ const CSS_GARBAGE_RE = /^(rgb\(|rgba\(|font-size|font-family|font-weight|font-st
 
 export function parseProposalItems(rawText: string): {
   parsed: ParsedProposalItem[];
-  equipments: { scanner: string | null; impressora: string | null; cad: string | null; pos_impressao: string | null; notebook: string | null; insumos: string | null };
+  equipments: { scanner_bancada: string | null; scanner: string | null; impressora: string | null; cad: string | null; pos_impressao: string | null; notebook: string | null; insumos: string | null };
 } {
   if (!rawText || rawText.trim() === "") {
-    return { parsed: [], equipments: { scanner: null, impressora: null, cad: null, pos_impressao: null, notebook: null, insumos: null } };
+    return { parsed: [], equipments: { scanner_bancada: null, scanner: null, impressora: null, cad: null, pos_impressao: null, notebook: null, insumos: null } };
   }
 
   // Strip HTML first to avoid CSS garbage in splits
   const cleanedText = stripHtmlShared(rawText);
   if (!cleanedText) {
-    return { parsed: [], equipments: { scanner: null, impressora: null, cad: null, pos_impressao: null, notebook: null, insumos: null } };
+    return { parsed: [], equipments: { scanner_bancada: null, scanner: null, impressora: null, cad: null, pos_impressao: null, notebook: null, insumos: null } };
   }
 
   // Split by comma or semicolon
@@ -1176,7 +1169,7 @@ export function parseProposalItems(rawText: string): {
   }
 
   // Group equipment names by category
-  const equipments = { scanner: null as string | null, impressora: null as string | null, cad: null as string | null, pos_impressao: null as string | null, notebook: null as string | null, insumos: null as string | null };
+  const equipments = { scanner_bancada: null as string | null, scanner: null as string | null, impressora: null as string | null, cad: null as string | null, pos_impressao: null as string | null, notebook: null as string | null, insumos: null as string | null };
   const byCategory: Record<string, string[]> = {};
   for (const item of parsed) {
     if (item.category !== "outro") {
@@ -1184,6 +1177,7 @@ export function parseProposalItems(rawText: string): {
       byCategory[item.category].push(item.name);
     }
   }
+  if (byCategory.scanner_bancada) equipments.scanner_bancada = byCategory.scanner_bancada.join(", ");
   if (byCategory.scanner) equipments.scanner = byCategory.scanner.join(", ");
   if (byCategory.impressora) equipments.impressora = byCategory.impressora.join(", ");
   if (byCategory.cad) equipments.cad = byCategory.cad.join(", ");

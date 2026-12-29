@@ -20,3 +20,10 @@ Deno.test("fila vazia: confere uma segunda vez e só então encerra", () => {
   assertEquals([first.pass, first.idx, first.page, first.listing_done, first.finished], [2, 0, 1, false, false]);
   assertEquals(afterDrain({ ...first, listing_done: true }, now).finished, true);
 });
+
+Deno.test("falha na carga nunca permite confirmar espelho completo", () => {
+  const now = new Date("2026-12-29T00:00:00Z");
+  const state = { ...initialState(now), pass: 2, listing_done: true };
+  assertEquals(afterDrain(state, now, 1), state);
+  assertEquals(afterDrain(state, now, 0).finished, true);
+});

@@ -45095,6 +45095,7 @@ export type Database = {
         Returns: undefined
       }
       fn_equipment_brand: { Args: { p_name: string }; Returns: string }
+      fn_equipment_model_key: { Args: { p_name: string }; Returns: string }
       fn_equipment_type: {
         Args: { p_cat: string; p_name: string }
         Returns: string
