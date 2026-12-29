@@ -1097,7 +1097,7 @@ export function mapDealToAttendance(
           if (clean) (fields as Record<string, unknown>)[col] = clean;
         };
         setEquip("equip_scanner", parsed.equipments.scanner);
-      setEquip("equip_scanner_bancada", parsed.equipments.scanner_bancada);
+        setEquip("equip_scanner_bancada", parsed.equipments.scanner_bancada);
         setEquip("equip_impressora", parsed.equipments.impressora);
         setEquip("equip_cad", parsed.equipments.cad);
         setEquip("equip_pos_impressao", parsed.equipments.pos_impressao);
@@ -2047,7 +2047,16 @@ export function upsertDealHistory(
   const history = (Array.isArray(currentHistory) ? [...currentHistory] : []) as RichDealSnapshot[];
   const idx = history.findIndex((d) => String(d.deal_id) === String(snapshot.deal_id));
   if (idx >= 0) {
-    history[idx] = snapshot;
+    // The scheduled sync/webhook do not read notes, files or raw proposals: keep the
+    // archive saved by the historical load instead of erasing it with a shorter snapshot.
+    const before = history[idx] as unknown as Record<string, unknown>;
+    const kept: Record<string, unknown> = {};
+    if (before?.backfill_archive_v1) {
+      for (const k of ["backfill_archive_v1", "notes", "activities", "files", "proposals_raw"]) {
+        if (!(k in snapshot) && k in before) kept[k] = before[k];
+      }
+    }
+    history[idx] = { ...snapshot, ...kept };
   } else {
     history.push(snapshot);
   }

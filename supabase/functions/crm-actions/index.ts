@@ -412,15 +412,29 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     }
     csSignals = csSignalsIndex(enrollments, responses, trainingScope);
   }
+  const equipment = isCs ? await ownedEquipment(leadIds) : null;
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
   const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
   const leadPhotos = await leadPhotoUrls(sb, leadIds);
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}) })) };
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}), ...(equipment ? { equipamentos: equipment.get(card.lead_id ?? "") ?? [] } : {}) })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,
   };
+}
+
+/** Equipamentos comprados (ou com série registrada) por lead; uma falha aqui não impede o CRM de abrir. */
+async function ownedEquipment(leadIds: string[]) {
+  const byLead = new Map<string, { tipo: string; modelo: string | null; serie: string | null }[]>();
+  for (let offset = 0; offset < leadIds.length; offset += 200) {
+    const { data, error } = await sb.from("lead_equipment_units").select("lead_id, equipment_type, model, serial_number")
+      .in("lead_id", leadIds.slice(offset, offset + 200)).eq("status", "active").neq("equipment_type", "software_cad")
+      .or("origin.eq.smartdent,serial_number.not.is.null").order("purchase_date", { ascending: false, nullsFirst: false });
+    if (error) console.error("[crm-actions] equipamentos:", error.message);
+    for (const u of data ?? []) byLead.set(u.lead_id, [...(byLead.get(u.lead_id) ?? []), { tipo: u.equipment_type, modelo: u.model, serie: u.serial_number }]);
+  }
+  return byLead;
 }
 
 const DashboardIn = z.object({ period: z.enum(DASHBOARD_PERIODS).optional(), pipeline_id: z.number().int().optional(), owner: z.string().max(64).optional().nullable() });
@@ -495,13 +509,14 @@ async function actionDeal(ctx: Ctx, raw: unknown) {
     for (const n of notes as any[]) n.audio = byNote.get(n.id) ?? null;
   }
   const entity = defaultContractEntity(deal.crm_contract_entity, deal.billing_entity);
+  const equipamentos = leadId ? (await ownedEquipment([leadId])).get(leadId) ?? [] : [];
   const leadPhoto = leadId ? (await leadPhotoUrls(sb, [leadId])).get(leadId) ?? null : null;
   return {
     deal: { ...deal, lead_id: leadId, crm_stage_id: stage?.id ?? null, contract_entity: entity },
     contract: { pf: contractParty("pf", lead as any), pj: contractParty("pj", lead as any) },
     proposals,
     // deno-lint-ignore no-explicit-any
-    lead: lead ? { ...(lead as any), lead_photo: leadPhoto } : lead, person, company, activities, notes, files, events, media,
+    lead: lead ? { ...(lead as any), lead_photo: leadPhoto, equipamentos } : lead, person, company, activities, notes, files, events, media,
     pipeline: stageInfo.pipeline, stages: stageInfo.stages,
     pipelines,
     can_edit_owner: ctx.actor.isAdmin,

@@ -17,7 +17,7 @@ import {
   type RichProposalSnapshot,
   type RichProposalItem,
 } from "../_shared/piperun-field-map.ts";
-import { checkedPhone, saveBackfill } from "./backfill.ts";
+import { checkedPhone, findLeadByCodes, findLeadByContact, RateLimitedError, saveBackfill } from "./backfill.ts";
 import { computeTagsFromStage, mergeTagsCrm, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/sellflux-field-map.ts";
 // logEnrichmentAudit no longer used here — primary snapshot is applied inline.
 
@@ -471,6 +471,16 @@ async function processDeal(
 
   const dealId = String(deal.id);
 
+  // Historical load: a deal already tied to a record by code needs no contact lookup
+  // (two PipeRun reads saved) and never competes with another record's e-mail.
+  const codes = {
+    dealId,
+    personId: deal.person_id ? Number(deal.person_id) : null,
+    companyId: (deal as any).company_id ? Number((deal as any).company_id) : null,
+    hash: deal.person?.hash ? String(deal.person.hash) : null,
+  };
+  const known = backfill ? await findLeadByCodes(supabase, codes) : null;
+
   // Extract identity keys for cascade BEFORE mapping (so we can pass currentLead
   // to mapDealToAttendance and trigger the person-mismatch guard).
   // Hydrate person contacts: the deal include often returns `emails: []` and no
@@ -480,9 +490,10 @@ async function processDeal(
     const hasEmail = !!(p0?.contact_emails?.[0]?.address || p0?.emails?.[0]?.email || p0?.email);
     const hasPhone = !!(p0?.contact_phones?.[0]?.number || p0?.phones?.[0]?.phone || p0?.phone || p0?.mobile);
     const key = Deno.env.get("PIPERUN_API_KEY");
-    if (deal.person_id && key && (!hasEmail || !hasPhone)) {
+    if (!known && deal.person_id && key && (!hasEmail || !hasPhone)) {
       try {
         const r = await piperunGet(key, `persons/${deal.person_id}`, undefined, { "with[]": ["contactEmails", "contactPhones", "emails", "phones"] });
+        if (backfill && r.status === 429) throw new RateLimitedError();
         const full: any = (r.data as any)?.data;
         const fp: any = Array.isArray(full) ? full[0] : full;
         if (fp) {
@@ -495,7 +506,7 @@ async function processDeal(
             contact_phones: (phones as any[]).map((ph) => ({ number: ph?.number || ph?.phone })).filter((ph) => ph.number),
           };
         }
-      } catch (_) { /* keep original payload */ }
+      } catch (e) { if (e instanceof RateLimitedError) throw e; /* else keep original payload */ }
     }
   }
   // Company contacts belong to the company, not necessarily to the person.
@@ -505,9 +516,10 @@ async function processDeal(
     const companyId = (deal as any).company_id || company?.id;
     const key = Deno.env.get("PIPERUN_API_KEY");
     const hasEmail = company?.contact_emails?.[0]?.address || company?.emails?.[0]?.email || company?.email;
-    if (companyId && key && !hasEmail) {
+    if (!known && companyId && key && !hasEmail) {
       try {
         const response = await piperunGet(key, `companies/${companyId}`, undefined, { "with[]": ["emails", "phones"] });
+        if (backfill && response.status === 429) throw new RateLimitedError();
         const full: any = (response.data as any)?.data;
         const hydrated: any = Array.isArray(full) ? full[0] : full;
         if (response.success && hydrated) {
@@ -517,7 +529,7 @@ async function processDeal(
             contact_emails: emails.map((item) => ({ address: item?.address || item?.email })).filter((item) => item.address),
           };
         }
-      } catch (_) { /* keep the original company contact */ }
+      } catch (e) { if (e instanceof RateLimitedError) throw e; /* else keep the original company contact */ }
     }
   }
   const person = deal.person;
@@ -534,18 +546,26 @@ async function processDeal(
   const remoteEmail = remoteEmailRaw ? String(remoteEmailRaw).trim().toLowerCase() : null;
   const initialEmail = remoteEmail?.includes(",") ? remoteEmail.split(",")[0].trim() : remoteEmail;
 
-  let currentLead = await findLeadByCascade(supabase, dealId, pessoaHash, pessoaPiperunId, initialEmail);
-  if (backfill && currentLead && pessoaPiperunId && (currentLead as any).pessoa_piperun_id
-      && Number((currentLead as any).pessoa_piperun_id) !== pessoaPiperunId) {
-    throw new Error("identidade_piperun_divergente_preservada");
+  const rawPhoneForMatch = (person as any)?.contact_phones?.[0]?.number || (person as any)?.phones?.[0]?.phone || (person as any)?.phone || (person as any)?.mobile || null;
+  let currentLead: LeadRecord | null = null;
+  if (backfill) {
+    const own = person?.contact_emails?.[0]?.address || person?.emails?.[0]?.email || person?.email;
+    const co: any = deal.company;
+    const mail = (v: unknown) => v ? String(v).split(",")[0].trim().toLowerCase() : null;
+    currentLead = (known ?? await findLeadByContact(supabase, {
+      ...codes, personName: person?.name ?? null, personEmail: mail(own),
+      companyEmail: mail(co?.contact_emails?.[0]?.address || co?.emails?.[0]?.email || co?.email),
+      phone: checkedPhone(rawPhoneForMatch),
+    })) as LeadRecord | null;
+  } else {
+    currentLead = await findLeadByCascade(supabase, dealId, pessoaHash, pessoaPiperunId, initialEmail);
   }
 
   // Phone fallback (identity cascade piperun_id > email > phone): deals created
   // directly in PipeRun without e-mail would otherwise never reach the system.
-  const rawPhoneForMatch = (person as any)?.contact_phones?.[0]?.number || (person as any)?.phones?.[0]?.phone || (person as any)?.phone || (person as any)?.mobile || null;
   let phoneDigits = backfill ? (checkedPhone(rawPhoneForMatch)?.replace(/\D/g, "") ?? "") : rawPhoneForMatch ? String(rawPhoneForMatch).replace(/\D/g, "") : "";
   if (!backfill && phoneDigits && !phoneDigits.startsWith("55") && phoneDigits.length <= 11) phoneDigits = `55${phoneDigits}`;
-  if (!currentLead && phoneDigits.length >= 12) {
+  if (!backfill && !currentLead && phoneDigits.length >= 12) {
     const { data: byPhone } = await supabase
       .from("lia_attendances")
       .select("*")
@@ -554,11 +574,7 @@ async function processDeal(
       .order("created_at", { ascending: true })
       .limit(1);
     if (byPhone && byPhone.length) {
-      const found = byPhone[0] as any;
-      // Never join different PipeRun persons merely because they share a phone.
-      if (backfill && pessoaPiperunId && found.pessoa_piperun_id && Number(found.pessoa_piperun_id) !== pessoaPiperunId)
-        throw new Error("telefone_compartilhado_entre_pessoas");
-      currentLead = found;
+      currentLead = byPhone[0] as any;
     }
   }
 
@@ -576,8 +592,6 @@ async function processDeal(
       || (!(currentLead as any).telefone_raw && rawPhoneForMatch);
     if (localSig && remoteSig === localSig && !missingContactAvailable) {
       counters.skippedUnchanged++;
-      // O histórico pode já ter o negócio sem ele existir na tabela de negócios.
-      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
       return;
     }
   }
@@ -693,7 +707,6 @@ async function processDeal(
     const diff = diffPayload(smartPayload, currentLead as unknown as Record<string, unknown>);
     if (Object.keys(diff).length === 0) {
       counters.skippedUnchanged++;
-      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
       return;
     }
     diff.updated_at = new Date().toISOString();
@@ -705,12 +718,10 @@ async function processDeal(
 
     if (!error) {
       counters.updated++;
-      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
-      else callNormalizeFromLead(supabase, currentLead.id).catch(() => {});
+      callNormalizeFromLead(supabase, currentLead.id).catch(() => {});
 
       // Row-level snapshot already aligned via applyPrimarySnapshot above.
     } else if (error.code === "23505" && email) {
-      if (backfill) throw new Error("conflito_email_preservado");
       const resolved = await resolveDuplicateEmailConflict(supabase, email, smartPayload, currentLead, dealId);
       if (resolved) {
         counters.updated++;
@@ -751,13 +762,18 @@ async function processDeal(
       else delete insertPayload.telefone_normalized;
     }
 
-    const { data: newLead, error } = await supabase.from("lia_attendances").insert(insertPayload).select("id").maybeSingle();
+    let { data: newLead, error } = await supabase.from("lia_attendances").insert(insertPayload).select("id").maybeSingle();
+    if (backfill && error?.code === "23505" && insertPayload.email) {
+      // The e-mail belongs to someone else's record and nothing proves it is the same person:
+      // keep both apart. The address stays in piperun_raw_payload.
+      ({ data: newLead, error } = await supabase.from("lia_attendances").insert({ ...insertPayload, email: null }).select("id").maybeSingle());
+    }
     if (!error && newLead) {
       counters.created++;
       if (backfill) await saveBackfill(supabase, newLead.id, dealSnapshot, deal as any);
       else callNormalizeFromLead(supabase, newLead.id).catch(() => {});
     } else if (error?.code === "23505") {
-      if (backfill) throw new Error("conflito_identidade_preservado");
+      if (backfill) throw new Error(`conflito_identidade_preservado: ${error.message}`);
       const resolved = await resolveDuplicateEmailConflict(supabase, email, insertPayload, null, dealId);
       if (resolved) {
         counters.updated++;
@@ -765,6 +781,7 @@ async function processDeal(
         console.error(`[sync-piperun] Insert error deal ${dealId}:`, error.message);
       }
     } else {
+      if (backfill) throw new Error(`ficha_nao_criada: ${error?.message ?? "sem retorno"}`);
       console.error(`[sync-piperun] Insert error deal ${dealId}:`, error.message);
     }
   }
@@ -822,10 +839,14 @@ Deno.serve(async (req) => {
       const perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean; pipeline_id?: number; stage_id?: number; deal_status?: string }> = [];
       const backfill = url.searchParams.get("backfill") === "1";
       if (backfill) arrayParams["with[]"].push("proposals.items", "notes", "files");
+      let throttled = false;
       for (const id of dealIds) {
+        // Historical load yields the shared quota to production on the first refusal.
+        if (backfill && throttled) { perDeal.push({ deal_id: id, ok: false, status: 429 }); continue; }
         try {
           const res = await piperunGet(PIPERUN_API_KEY, `deals/${id}`, undefined, arrayParams);
           if (!res.success) {
+            throttled = res.status === 429;
             perDeal.push({ deal_id: id, ok: false, status: res.status });
             continue;
           }
@@ -841,7 +862,8 @@ Deno.serve(async (req) => {
           const removed = (deal as any).deleted;
           perDeal.push({ deal_id: id, ok: true, pipeline_id: deal.pipeline_id, stage_id: deal.stage_id, deal_status: DEAL_STATUS_MAP[Number(deal.status)] ?? "aberta", deleted: removed === 1 || removed === true || removed === "1", ...(counters.skippedNoData > before && url.searchParams.get("debug") === "1" ? { error: JSON.stringify({ person_id: (deal as any).person_id, keys: p ? Object.keys(p) : null, phones: p?.phones ?? p?.contact_phones ?? p?.cellphone ?? null, emails: p?.emails ?? p?.contact_emails ?? null }).slice(0, 600) } : {}) });
         } catch (e) {
-          perDeal.push({ deal_id: id, ok: false, error: String(e) });
+          throttled = e instanceof RateLimitedError;
+          perDeal.push({ deal_id: id, ok: false, ...(throttled ? { status: 429 } : {}), error: String(e) });
         }
       }
       await supabase.from("system_health_logs").insert({

@@ -3,10 +3,24 @@ export function declaredEquipment(...values: unknown[]): string {
   for (const value of values) {
     if (typeof value !== "string") continue;
     const label = value.trim();
-    if (!label || /^(sim|não|nao|true|false|yes|no|não informado|nao informado|nenhum|nenhuma|n\/a|-)$/i.test(label)) continue;
+    if (!label || /^(sim|não|nao|true|false|yes|no|não informado|nao informado|(ainda )?n[ãa]o tenho|nenhum|nenhuma|n\/a|-)$/i.test(label)) continue;
     return label;
   }
   return "Marca não informada";
+}
+
+export type OwnedEquipment = { tipo: string; modelo: string | null; serie: string | null };
+/** One line per unit the client owns: model and serial; identical units without serial are grouped. */
+export function ownedLines(units: OwnedEquipment[] | null | undefined): { tipo: string; text: string }[] {
+  const lines = new Map<string, { tipo: string; name: string; serie: string | null; n: number }>();
+  for (const u of units ?? []) {
+    const name = u.modelo?.trim() || "Modelo não registrado";
+    const serie = u.serie?.trim() || null;
+    const key = `${u.tipo}|${name.toLowerCase()}|${serie ?? ""}`;
+    const cur = lines.get(key);
+    if (cur) cur.n++; else lines.set(key, { tipo: u.tipo, name, serie, n: 1 });
+  }
+  return [...lines.values()].map((l) => ({ tipo: l.tipo, text: `${l.n > 1 ? `${l.n}× ` : ""}${l.name} · ${l.serie ? `Nº série ${l.serie}` : "sem nº de série"}` }));
 }
 
 /** Saved answers sometimes arrive as a JSON list ('["IMPLANTODONTISTA"]'); show them as plain text. */

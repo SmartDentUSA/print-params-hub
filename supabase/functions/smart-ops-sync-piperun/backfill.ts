@@ -28,7 +28,8 @@ export function mergeHistoryValue(old: any, incoming: any): any {
 export function appendHistory(history: unknown, snapshot: Row): Row[] {
   const rows: Row[] = Array.isArray(history) ? [...history] : [];
   const i = rows.findIndex((r) => String(r?.deal_id) === String(snapshot.deal_id));
-  if (i < 0) return [...rows, snapshot];
+  // In front: triggers and readers treat the last element as the lead's latest movement.
+  if (i < 0) return [snapshot, ...rows];
   const before = rows[i];
   const oldTime = Date.parse(String(before.updated_at ?? ""));
   const newTime = Date.parse(String(snapshot.updated_at ?? ""));
@@ -36,6 +37,86 @@ export function appendHistory(history: unknown, snapshot: Row): Row[] {
   const older = Number.isFinite(oldTime) && (!Number.isFinite(newTime) || newTime < oldTime);
   rows[i] = older ? mergeHistoryValue(snapshot, before) : mergeHistoryValue(before, snapshot);
   return rows;
+}
+
+/** PipeRun throttled a read: the deal goes back to the queue without losing an attempt. */
+export class RateLimitedError extends Error {
+  constructor() { super("piperun_429"); }
+}
+
+const plainName = (v: unknown) =>
+  String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+
+/** Full names only: a single shared first name never identifies a person. */
+export function samePersonName(a: unknown, b: unknown): boolean {
+  const x = plainName(a);
+  return x.includes(" ") && x === plainName(b);
+}
+
+export type DealIdentity = {
+  dealId: string; personId: number | null; companyId: number | null; hash: string | null;
+  personName?: string | null; personEmail?: string | null; companyEmail?: string | null; phone?: string | null;
+};
+
+const LEAD_COLS = "id,nome,email,source,pessoa_piperun_id,empresa_piperun_id,merged_into";
+
+async function rows(q: any): Promise<Row[]> {
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** Follows merged_into up to the current record. */
+async function canonical(db: any, id: string | null | undefined): Promise<Row | null> {
+  for (let hop = 0; id && hop < 6; hop++) {
+    const [lead] = await rows(db.from("lia_attendances").select(LEAD_COLS).eq("id", id).limit(1));
+    if (!lead) return null;
+    if (!lead.merged_into) return lead;
+    id = lead.merged_into;
+  }
+  return null;
+}
+
+/** Proof by code: existing deal link, deal ID, PipeRun person ID/hash. Needs no contact data. */
+export async function findLeadByCodes(db: any, who: DealIdentity): Promise<Row | null> {
+  const [deal] = await rows(db.from("deals").select("lead_id").eq("piperun_deal_id", who.dealId).limit(1));
+  const linked = await canonical(db, deal?.lead_id);
+  if (linked) return linked;
+  // Includes merged records: they may still hold the unique deal code.
+  const [byDeal] = await rows(db.from("lia_attendances").select("id").eq("piperun_id", who.dealId).limit(1));
+  const owner = await canonical(db, byDeal?.id);
+  if (owner) return owner;
+  for (const [column, value] of [["pessoa_piperun_id", who.personId], ["pessoa_hash", who.hash]] as const) {
+    if (!value) continue;
+    const [lead] = await rows(db.from("lia_attendances").select(LEAD_COLS).eq(column, value).is("merged_into", null)
+      .order("created_at", { ascending: true }).limit(1));
+    if (lead) return lead;
+  }
+  return null;
+}
+
+/** Contact evidence. Sharing a company, phone or company e-mail alone never joins people. */
+export async function findLeadByContact(db: any, who: DealIdentity): Promise<Row | null> {
+  const open = (column: string, value: unknown) =>
+    rows(db.from("lia_attendances").select(LEAD_COLS).eq(column, value).is("merged_into", null).order("created_at", { ascending: true }).limit(20));
+  const compatible = (l: Row) => !l.pessoa_piperun_id || !who.personId || Number(l.pessoa_piperun_id) === who.personId;
+  if (who.personId) {
+    if (who.personEmail) {
+      const { data: id, error } = await db.rpc("find_lead_id_by_email_ci", { p_email: who.personEmail, p_exclude_id: null });
+      if (error) throw new Error(error.message);
+      const lead = await canonical(db, id);
+      // PipeRun has duplicate person records: same personal e-mail and full name is the same person.
+      if (lead && (compatible(lead) || samePersonName(lead.nome, who.personName))) return lead;
+    }
+    if (who.phone) return (await open("telefone_normalized", who.phone)).find((l) => compatible(l) && samePersonName(l.nome, who.personName)) ?? null;
+    return null;
+  }
+  if (!who.companyId) return null;
+  const sameCompany = (await open("empresa_piperun_id", who.companyId)) as Row[];
+  const mail = who.companyEmail?.toLowerCase();
+  return sameCompany.find((l) => mail && String(l.email ?? "").toLowerCase() === mail)
+    ?? sameCompany.find((l) => !l.pessoa_piperun_id && !l.email && l.source === "piperun") // record opened by another person-less deal
+    ?? null;
 }
 
 /** Audit only: no letters, concatenated numbers, or assumed Brazilian prefix for explicit foreign numbers. */
@@ -62,6 +143,20 @@ export function historyTimeline(leadId: string, deal: Row): Row[] {
   return rows;
 }
 
+/** Attachments and proposal PDFs to copy before PipeRun goes away. Only PipeRun hosts. */
+export function dealFiles(deal: Row): Row[] {
+  const files: Row[] = Array.isArray(deal.files) ? deal.files : [];
+  const list = files.map((f) => ({ key: `file:${f.id}`, name: f.name, url: f.url_resource || f.url, at: f.created_at }));
+  for (const p of Array.isArray(deal.proposals) ? deal.proposals : []) {
+    if (p?.url && !list.some((f) => String(f.url).includes(`/proposal-document/${p.id}/`)))
+      list.push({ key: `proposal:${p.id}`, name: `${p.name || p.id}.pdf`, url: p.url, at: p.created_at });
+  }
+  return list.filter((f) => /^https:\/\/([a-z0-9-]+\.)*pipe\.run\//i.test(String(f.url ?? ""))).map((f) => ({
+    file_key: f.key, piperun_deal_id: String(deal.id), file_name: String(f.name || f.key).slice(0, 200), url: f.url,
+    source_created_at: activityTimestamp({ created_at: f.at }) ?? null,
+  }));
+}
+
 /** Optimistic compare-and-set: concurrent updates cannot lose another deal's history. */
 export async function saveBackfill(db: any, leadId: string, snapshot: Row, deal: Row): Promise<void> {
   // Some old proposals exist only in deals, not yet in the lead history.
@@ -82,6 +177,11 @@ export async function saveBackfill(db: any, leadId: string, snapshot: Row, deal:
   if (!saved) throw new Error("historico_concorrente_tente_novamente");
   const { error } = await db.rpc("fn_sync_normalized_from_lead", { p_lead_id: leadId });
   if (error) throw new Error(error.message);
+  const files = dealFiles(deal);
+  if (files.length) {
+    const { error: fileError } = await db.from("piperun_file_archive").upsert(files, { onConflict: "file_key", ignoreDuplicates: true });
+    if (fileError) throw new Error(fileError.message);
+  }
   const rows = historyTimeline(leadId, deal);
   // Entity type + ID prevents a note and an activity with the same numeric ID colliding.
   for (const type of ["piperun_activity", "piperun_note"]) {
