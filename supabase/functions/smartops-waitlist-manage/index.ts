@@ -1,5 +1,6 @@
 // Gestão da lista de espera: cancelar inscrição (avisa o 1º da fila) e confirmar inscrição de quem espera.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -72,6 +73,7 @@ async function notifyVacancy(db: any, turmaId: string) {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const url = Deno.env.get("SUPABASE_URL")!;
   const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {

@@ -1,10 +1,12 @@
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const CF_PESSOA_IMPRESSORA = 772728
 const CF_PESSOA_SCANNER = 772727
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const key = Deno.env.get('PIPERUN_API_KEY')!
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)

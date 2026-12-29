@@ -2,6 +2,7 @@ import {
   ETAPA_TO_STAGE,
   piperunPut,
 } from "../_shared/piperun-field-map.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,6 +10,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }

@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendCampaignViaSellFlux, mergeTagsCrm, computeStagnationTag } from "../_shared/sellflux-field-map.ts";
 import { moveDealToStage, ETAPA_TO_STAGE } from "../_shared/piperun-field-map.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +21,7 @@ const PROGRESSION: Record<string, string> = {
 const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }

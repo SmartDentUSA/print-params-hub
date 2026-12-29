@@ -4,6 +4,7 @@
 // NUNCA altera deals nem funis (somente escreve eventos de timeline).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordUnresolved } from "../_shared/crm-timeline-events.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -61,6 +62,7 @@ function classify(tipo: string | null, titulo: string | null): string {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(

@@ -3,6 +3,7 @@
 // into a single short sentence (≤160 chars) using Lovable AI Gateway.
 // Preserves the original text in extra_data.description_original.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -98,6 +99,7 @@ REGRAS ESTRITAS:
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {

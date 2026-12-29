@@ -23,6 +23,7 @@ function splitIntoChunks(text: string, size = 900, overlap = 150): string[] {
 
 // ── Generate embedding via shared utility ────────────────────────────────────
 import { generateTextEmbedding } from "../_shared/generate-embedding.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 async function generateEmbedding(text: string): Promise<number[]> {
   return generateTextEmbedding(text, "RETRIEVAL_DOCUMENT");
@@ -33,6 +34,7 @@ async function sleep(ms: number) {
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }

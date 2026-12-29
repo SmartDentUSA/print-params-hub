@@ -3,6 +3,7 @@ const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-
 import { z } from "npm:zod";
 import { callPoe } from "../_shared/providers/poe.ts";
 import { getBrandIdentity, brandPromptBlock, brandOrange, brandNavy, brandSlate } from "../_shared/brand-identity.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -39,6 +40,7 @@ function aspectHint(a: string, w?: number, h?: number, presetId?: string): strin
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const parsed = BodySchema.safeParse(await req.json());

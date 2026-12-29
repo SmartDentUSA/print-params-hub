@@ -16,6 +16,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders, EVO_BASE, EVO_KEY } from '../_shared/evolution.ts'
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const enc = (s: string) => encodeURIComponent(s)
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '')
@@ -64,6 +65,7 @@ async function evoPost(path: string, apikey: string, body: unknown) {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   const supabase = createClient(

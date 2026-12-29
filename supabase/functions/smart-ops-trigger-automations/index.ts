@@ -6,6 +6,7 @@
 // RPC atômica try_claim_trigger_automation_send — mesmo padrão dos envios
 // para grupos de WhatsApp e dos fluxos de Instagram.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -307,6 +308,7 @@ async function sendEmail(destino: string, subject: string, html: string) {
 // ───────────────────────── Handler ─────────────────────────
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);

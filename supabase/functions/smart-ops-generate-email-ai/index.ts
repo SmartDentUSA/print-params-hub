@@ -9,6 +9,7 @@ import {
 } from "../_shared/email-countdown.ts";
 import { publishLandingArt } from "./landing-art.ts";
 import { landingToEmail } from "./landing-email.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -805,6 +806,7 @@ function buildLpEmailHtml(opts: {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");

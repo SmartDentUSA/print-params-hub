@@ -17,6 +17,7 @@ import {
   renderDiagnosisWhatsApp,
   renderDiagnosisForPrompt,
 } from "../_shared/workflow-diagnosis.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -25,6 +26,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const url = new URL(req.url);

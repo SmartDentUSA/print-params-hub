@@ -2,6 +2,7 @@
 // (RAG: system_a_catalog + products_catalog), reaproveitando landing-page-generator
 // em modo "rag". A landing page do exocad DentalCAD RMS é PROTEGIDA e nunca é tocada.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -17,6 +18,7 @@ const PROTECTED_SLUGS = ["exocad_dentalcad_rms"];
 const PROTECTED_RE = /exocad[^|]*rms|dentalcad[^|]*rms|ultimate\s*lab\s*bundle/i;
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

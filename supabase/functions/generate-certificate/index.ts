@@ -23,6 +23,7 @@ import {
   driveUploadFile,
   slugForFilename,
 } from "../_shared/drive.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const BUCKET = "training-certificates";
 const ASSETS_PATH = "";
@@ -199,6 +200,7 @@ async function generateCertificatePdf(opts: {
 }
 
 Deno.serve(async (req: Request) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

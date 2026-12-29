@@ -15,6 +15,7 @@ import {
   TabStopPosition,
   BorderStyle,
 } from "npm:docx@8.5.0";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -379,6 +380,7 @@ function buildDocx(args: {
 }
 
 Deno.serve(async (req: Request) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

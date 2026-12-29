@@ -1,5 +1,6 @@
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { z } from "npm:zod";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
 const GOOGLE_AI_KEY = Deno.env.get("GOOGLE_AI_KEY");
@@ -9,6 +10,7 @@ const BodySchema = z.object({
 });
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     if (!FIRECRAWL_API_KEY) {

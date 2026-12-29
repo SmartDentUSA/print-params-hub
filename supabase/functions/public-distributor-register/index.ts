@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sniffLogo } from "./logo.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -134,12 +135,12 @@ Deno.serve(async (req) => {
     // Logo upload (optional)
     if (body?.logoBase64) {
       const bytes = decodeBase64DataUrl(body.logoBase64);
-      if (bytes && bytes.length > 0 && bytes.length <= 5 * 1024 * 1024) {
-        const ext = (body.logoExt || "png").toString().replace(/[^a-zA-Z0-9]/g, "").slice(0, 5) || "png";
-        const path = `${crypto.randomUUID()}.${ext}`;
+      const logo = bytes && bytes.length > 0 && bytes.length <= 5 * 1024 * 1024 ? sniffLogo(bytes) : null;
+      if (bytes && logo) {
+        const path = `${crypto.randomUUID()}.${logo.ext}`;
         const { error: upErr } = await supabase.storage
           .from("distributor-logos")
-          .upload(path, bytes, { contentType: contentTypeFromExt(ext), cacheControl: "3600", upsert: false });
+          .upload(path, bytes, { contentType: logo.type, cacheControl: "3600", upsert: false });
         if (!upErr) {
           const { data: pub } = supabase.storage.from("distributor-logos").getPublicUrl(path);
           payload.logo_url = pub.publicUrl;

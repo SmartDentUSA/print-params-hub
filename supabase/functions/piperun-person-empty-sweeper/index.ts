@@ -22,12 +22,14 @@ import {
   getPersonContact,
 } from "../_shared/piperun-person-resolver.ts";
 import { piperunPost } from "../_shared/piperun-field-map.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const PIPERUN_API_KEY = Deno.env.get("PIPERUN_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE);

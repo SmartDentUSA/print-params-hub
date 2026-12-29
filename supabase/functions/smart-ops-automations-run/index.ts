@@ -3,6 +3,7 @@
 // com variáveis do lead e envia. Cada envio recebe um identificador único (run_uid)
 // gravado em smartops_automation_runs, que alimenta a Timeline do Lead via trigger.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -174,6 +175,7 @@ async function sendEmail(to: string, subject: string, html: string, fromName: st
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);

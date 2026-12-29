@@ -1,6 +1,7 @@
 // smart-ops-evogo-qr — QR de pareamento da instância EvolutionGO (wuzapi, :8081).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import QRCode from "https://esm.sh/qrcode@1.5.4";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,6 +38,7 @@ async function toDataUrl(body: any): Promise<string | null> {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const { member_id, instance_token, base_url } = await req.json().catch(() => ({} as any));
