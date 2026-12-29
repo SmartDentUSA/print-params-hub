@@ -805,7 +805,7 @@ Deno.serve(async (req) => {
       const startedAt = Date.now();
       const arrayParams = { "with[]": ["person", "person.phones", "person.emails", "person.company", "company", "company.phones", "company.emails", "origin", "stage", "proposals", "activities", "tags"] };
       const counters = { updated: 0, created: 0, skippedNoData: 0, stagnantStarted: 0, stagnantRescued: 0, skippedUnchanged: 0 };
-      const perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean }> = [];
+      const perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean; pipeline_id?: number; stage_id?: number; deal_status?: string }> = [];
       const backfill = url.searchParams.get("backfill") === "1";
       for (const id of dealIds) {
         try {
@@ -824,7 +824,7 @@ Deno.serve(async (req) => {
           await processDeal(supabase, deal as PipeRunDealData, counters, { backfill });
           const p: any = (deal as any).person;
           const removed = (deal as any).deleted;
-          perDeal.push({ deal_id: id, ok: true, deleted: removed === 1 || removed === true || removed === "1", ...(counters.skippedNoData > before && url.searchParams.get("debug") === "1" ? { error: JSON.stringify({ person_id: (deal as any).person_id, keys: p ? Object.keys(p) : null, phones: p?.phones ?? p?.contact_phones ?? p?.cellphone ?? null, emails: p?.emails ?? p?.contact_emails ?? null }).slice(0, 600) } : {}) });
+          perDeal.push({ deal_id: id, ok: true, pipeline_id: deal.pipeline_id, stage_id: deal.stage_id, deal_status: DEAL_STATUS_MAP[Number(deal.status)] ?? "aberta", deleted: removed === 1 || removed === true || removed === "1", ...(counters.skippedNoData > before && url.searchParams.get("debug") === "1" ? { error: JSON.stringify({ person_id: (deal as any).person_id, keys: p ? Object.keys(p) : null, phones: p?.phones ?? p?.contact_phones ?? p?.cellphone ?? null, emails: p?.emails ?? p?.contact_emails ?? null }).slice(0, 600) } : {}) });
         } catch (e) {
           perDeal.push({ deal_id: id, ok: false, error: String(e) });
         }

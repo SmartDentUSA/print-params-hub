@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
         const items = (claimed ?? []) as Array<{ deal_id: string; reason: string; attempts: number }>;
         if (!items.length) break;
         const ids = items.map((i) => i.deal_id);
-        let perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean }> = [];
+        let perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean; pipeline_id?: number; stage_id?: number; deal_status?: string }> = [];
         let callError: string | null = null;
         try {
           const res = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-sync-piperun?backfill=1&deal_ids=${ids.join(",")}`, {
@@ -130,12 +130,12 @@ Deno.serve(async (req) => {
           if (!res.ok || !perDeal.length) callError = `sync ${res.status}`;
         } catch (e) { callError = e instanceof Error ? e.message : String(e); }
 
-        const { data: present } = await db.from("deals").select("piperun_deal_id").in("piperun_deal_id", ids);
-        const have = new Set((present ?? []).map((r: { piperun_deal_id: string }) => String(r.piperun_deal_id)));
+        const { data: present } = await db.from("deals").select("piperun_deal_id,pipeline_id,stage_id,status").in("piperun_deal_id", ids);
+        const have = new Map((present ?? []).map((r) => [String(r.piperun_deal_id), r]));
         const now = new Date().toISOString();
         for (const item of items) {
           const r = perDeal.find((p) => String(p.deal_id) === item.deal_id);
-          const problem = callError ?? (!r ? "sem_resposta" : !r.ok ? (r.error ?? `piperun ${r.status ?? "?"}`) : !have.has(item.deal_id) ? "negocio_nao_gravado" : null);
+          const problem = callError ?? (!r ? "sem_resposta" : !r.ok ? (r.error ?? `piperun ${r.status ?? "?"}`) : !have.has(item.deal_id) ? "negocio_nao_gravado" : (have.get(item.deal_id)?.pipeline_id !== r.pipeline_id || have.get(item.deal_id)?.status !== r.deal_status || (r.stage_id != null && have.get(item.deal_id)?.stage_id !== r.stage_id)) ? "espelho_ainda_divergente" : null);
           if (!problem) {
             processed++;
             if (r?.deleted) await db.from("deals").update({ is_deleted: true }).eq("piperun_deal_id", item.deal_id);

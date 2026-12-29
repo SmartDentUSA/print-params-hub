@@ -247,3 +247,6 @@
 - [x] Casos clínicos e Step by step: envio por arquivo ao Panda Video, pasta própria de casos clínicos/KOLs e subpasta por autor; antes/depois e links antigos preservados. Testes de regras, envio simulado, conversão e tela passaram; serviço publicado e acesso inválido recusado. Pasta real e envio real ao Panda não executados nesta conferência: criados no primeiro envio do profissional.
 
 - [x] Nome público dos profissionais: portal e seleção de palestrantes preferem nome público; agendas sincronizam pelo vínculo do profissional sem alterar horários, mídia e links. CIOSP conferido no navegador com dados reais; portal conferido com serviço simulado, não com sessão real do profissional.
+
+- [ ] CS e Estagnados: rotina de carga histórica preparada e piloto real executado (5 negócios); ativação temporária a cada minuto aguarda aprovação do usuário. Duas conferências por código antes de declarar espelho completo; erros precisam ser zerados.
+- [ ] Desligamento do PipeRun: após espelho completo, substituir leituras/escritas da Regra de Ouro e ações do CRM por caminhos locais, testando reconversão, CS protegido, transferência, ganho/perda, notas e propostas com PipeRun indisponível. Não desligado neste pedido.
