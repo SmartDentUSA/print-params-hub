@@ -17,6 +17,7 @@ import {
   type RichProposalSnapshot,
   type RichProposalItem,
 } from "../_shared/piperun-field-map.ts";
+import { pickPrimaryDeal } from "../_shared/piperun-primary-deal.ts";
 import { computeTagsFromStage, mergeTagsCrm, ALL_STAGNATION_TAGS, JOURNEY_TAGS } from "../_shared/sellflux-field-map.ts";
 // logEnrichmentAudit no longer used here — primary snapshot is applied inline.
 
@@ -460,7 +461,11 @@ async function processDeal(
   supabase: ReturnType<typeof createClient>,
   rawDeal: PipeRunDealData,
   counters: { updated: number; created: number; skippedNoData: number; stagnantStarted: number; stagnantRescued: number; skippedUnchanged: number },
+  // Carga histórica (espelho dos funis): negócios antigos entram no histórico e na
+  // tabela de negócios, mas só o negócio principal do lead mexe no cadastro.
+  opts: { backfill?: boolean } = {},
 ) {
+  const backfill = opts.backfill === true;
   // GAP 1 FIX: Deep parse stringified fields before mapping
   const deal = deepParseStringifiedFields(rawDeal as unknown as Record<string, unknown>) as unknown as PipeRunDealData;
 
@@ -561,6 +566,8 @@ async function processDeal(
       || (!(currentLead as any).telefone_raw && rawPhoneForMatch);
     if (localSig && remoteSig === localSig && !missingContactAvailable) {
       counters.skippedUnchanged++;
+      // O histórico pode já ter o negócio sem ele existir na tabela de negócios.
+      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
       return;
     }
   }
@@ -589,6 +596,21 @@ async function processDeal(
     product: updatePayload.produto_interesse ? String(updatePayload.produto_interesse) : null,
     ownerName: updatePayload.proprietario_lead_crm ? String(updatePayload.proprietario_lead_crm) : null,
   });
+
+  if (currentLead && backfill) {
+    const mergedHistory = upsertDealHistory(currentLead.piperun_deals_history, dealSnapshot);
+    const primary = pickPrimaryDeal(mergedHistory as unknown[]);
+    if (String(primary?.deal_id ?? "") !== dealId) {
+      // Negócio antigo que não é o principal: só o histórico muda, o cadastro fica como está.
+      const { error } = await supabase.from("lia_attendances")
+        .update({ piperun_deals_history: mergedHistory, updated_at: new Date().toISOString() })
+        .eq("id", currentLead.id);
+      if (error) throw new Error(error.message);
+      counters.updated++;
+      await callNormalizeFromLead(supabase, currentLead.id);
+      return;
+    }
+  }
 
   if (currentLead) {
     // Smart merge: remove null/undefined values but PRESERVE falsy values (0, false, "")
@@ -664,6 +686,7 @@ async function processDeal(
     const diff = diffPayload(smartPayload, currentLead as unknown as Record<string, unknown>);
     if (Object.keys(diff).length === 0) {
       counters.skippedUnchanged++;
+      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
       return;
     }
     diff.updated_at = new Date().toISOString();
@@ -675,7 +698,8 @@ async function processDeal(
 
     if (!error) {
       counters.updated++;
-      callNormalizeFromLead(supabase, currentLead.id).catch(() => {});
+      if (backfill) await callNormalizeFromLead(supabase, currentLead.id);
+      else callNormalizeFromLead(supabase, currentLead.id).catch(() => {});
 
       // Row-level snapshot already aligned via applyPrimarySnapshot above.
     } else if (error.code === "23505" && email) {
@@ -711,11 +735,14 @@ async function processDeal(
       piperun_deals_history: [dealSnapshot],
       tags_crm: initialTags,
     };
+    // Data real do PipeRun: um negócio antigo não pode aparecer como lead criado hoje.
+    if (backfill && deal.created_at) insertPayload.created_at = deal.created_at;
 
     const { data: newLead, error } = await supabase.from("lia_attendances").insert(insertPayload).select("id").maybeSingle();
     if (!error && newLead) {
       counters.created++;
-      callNormalizeFromLead(supabase, newLead.id).catch(() => {});
+      if (backfill) await callNormalizeFromLead(supabase, newLead.id);
+      else callNormalizeFromLead(supabase, newLead.id).catch(() => {});
     } else if (error.code === "23505") {
       const resolved = await resolveDuplicateEmailConflict(supabase, email, insertPayload, null, dealId);
       if (resolved) {
@@ -778,7 +805,8 @@ Deno.serve(async (req) => {
       const startedAt = Date.now();
       const arrayParams = { "with[]": ["person", "person.phones", "person.emails", "person.company", "company", "company.phones", "company.emails", "origin", "stage", "proposals", "activities", "tags"] };
       const counters = { updated: 0, created: 0, skippedNoData: 0, stagnantStarted: 0, stagnantRescued: 0, skippedUnchanged: 0 };
-      const perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string }> = [];
+      const perDeal: Array<{ deal_id: string; ok: boolean; status?: number; error?: string; deleted?: boolean }> = [];
+      const backfill = url.searchParams.get("backfill") === "1";
       for (const id of dealIds) {
         try {
           const res = await piperunGet(PIPERUN_API_KEY, `deals/${id}`, undefined, arrayParams);
@@ -793,9 +821,10 @@ Deno.serve(async (req) => {
             continue;
           }
           const before = counters.skippedNoData;
-          await processDeal(supabase, deal as PipeRunDealData, counters);
+          await processDeal(supabase, deal as PipeRunDealData, counters, { backfill });
           const p: any = (deal as any).person;
-          perDeal.push({ deal_id: id, ok: true, ...(counters.skippedNoData > before && url.searchParams.get("debug") === "1" ? { error: JSON.stringify({ person_id: (deal as any).person_id, keys: p ? Object.keys(p) : null, phones: p?.phones ?? p?.contact_phones ?? p?.cellphone ?? null, emails: p?.emails ?? p?.contact_emails ?? null }).slice(0, 600) } : {}) });
+          const removed = (deal as any).deleted;
+          perDeal.push({ deal_id: id, ok: true, deleted: removed === 1 || removed === true || removed === "1", ...(counters.skippedNoData > before && url.searchParams.get("debug") === "1" ? { error: JSON.stringify({ person_id: (deal as any).person_id, keys: p ? Object.keys(p) : null, phones: p?.phones ?? p?.contact_phones ?? p?.cellphone ?? null, emails: p?.emails ?? p?.contact_emails ?? null }).slice(0, 600) } : {}) });
         } catch (e) {
           perDeal.push({ deal_id: id, ok: false, error: String(e) });
         }

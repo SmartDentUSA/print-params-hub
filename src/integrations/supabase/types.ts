@@ -23066,6 +23066,81 @@ export type Database = {
         }
         Relationships: []
       }
+      piperun_mirror_backfill_queue: {
+        Row: {
+          attempts: number
+          claimed_at: string | null
+          enqueued_at: string
+          last_error: string | null
+          pipeline_id: number
+          piperun_deal_id: string
+          processed_at: string | null
+          reason: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          claimed_at?: string | null
+          enqueued_at?: string
+          last_error?: string | null
+          pipeline_id: number
+          piperun_deal_id: string
+          processed_at?: string | null
+          reason?: string
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string | null
+          enqueued_at?: string
+          last_error?: string | null
+          pipeline_id?: number
+          piperun_deal_id?: string
+          processed_at?: string | null
+          reason?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      piperun_mirror_backfill_seen: {
+        Row: {
+          pass: number
+          pipeline_id: number
+          piperun_deal_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          pass?: number
+          pipeline_id: number
+          piperun_deal_id: string
+        }
+        Update: {
+          pass?: number
+          pipeline_id?: number
+          piperun_deal_id?: string
+        }
+        Relationships: []
+      }
+      piperun_mirror_backfill_ticks: {
+        Row: {
+          created_at: string
+          id: string
+          used_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          used_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          used_at?: string | null
+        }
+        Relationships: []
+      }
       piperun_persons_mirror: {
         Row: {
           area_atuacao: string | null
@@ -44599,6 +44674,14 @@ export type Database = {
         Returns: boolean
       }
       fn_churn_risk: { Args: Record<PropertyKey, never>; Returns: Json }
+      fn_claim_piperun_mirror_backfill: {
+        Args: { p_limit: number }
+        Returns: {
+          attempts: number
+          deal_id: string
+          reason: string
+        }[]
+      }
       fn_claim_testimonial_auto_jobs: {
         Args: { _limit?: number }
         Returns: {
@@ -45779,6 +45862,26 @@ export type Database = {
           valor_pipeline: number
           vendedor: string
         }[]
+      }
+      fn_piperun_mirror_backfill_close_pass: {
+        Args: { p_pass: number; p_pipeline: number }
+        Returns: number
+      }
+      fn_piperun_mirror_backfill_enqueue: {
+        Args: { p_pass: number; p_pipeline: number; p_rows: Json }
+        Returns: number
+      }
+      fn_piperun_mirror_backfill_lock: {
+        Args: { p_take: boolean }
+        Returns: boolean
+      }
+      fn_piperun_mirror_backfill_stop: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      fn_piperun_mirror_backfill_use_tick: {
+        Args: { p_id: string }
+        Returns: boolean
       }
       fn_piperun_stage_order: {
         Args: { p_pipeline_id: number; p_stage_id: number }

@@ -33,6 +33,9 @@ verify_jwt = false
 [functions.piperun-vendas-open-recon]
 verify_jwt = false
 
+[functions.piperun-mirror-backfill]
+verify_jwt = false
+
 [functions.piperun-vendas-status-hydrate]
 verify_jwt = false
 
