@@ -28647,6 +28647,8 @@ export type Database = {
           is_last: boolean | null
           kind: string
           manifest_file_id: string
+          media_attempts: number
+          media_checked_at: string | null
           ok: boolean | null
           row_ids: string[]
           scope: string
@@ -28666,6 +28668,8 @@ export type Database = {
           is_last?: boolean | null
           kind: string
           manifest_file_id: string
+          media_attempts?: number
+          media_checked_at?: string | null
           ok?: boolean | null
           row_ids: string[]
           scope: string
@@ -28684,6 +28688,8 @@ export type Database = {
           is_last?: boolean | null
           kind?: string
           manifest_file_id?: string
+          media_attempts?: number
+          media_checked_at?: string | null
           ok?: boolean | null
           row_ids?: string[]
           scope?: string
@@ -29172,6 +29178,89 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      sentinela_media_cleanup_log: {
+        Row: {
+          bytes_after: number
+          bytes_before: number
+          cleaned_at: string
+          media_bytes: number
+          media_sha256: string
+          message_row_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bytes_after: number
+          bytes_before: number
+          cleaned_at?: string
+          media_bytes: number
+          media_sha256: string
+          message_row_id: string
+        }
+        Update: {
+          bytes_after?: number
+          bytes_before?: number
+          cleaned_at?: string
+          media_bytes?: number
+          media_sha256?: string
+          message_row_id?: string
+        }
+        Relationships: []
+      }
+      sentinela_media_restore_proof: {
+        Row: {
+          declared_match: boolean
+          drive_file_ids: string[]
+          file_sha256s: string[]
+          media_bytes: number | null
+          media_sha256: string | null
+          media_type: string
+          message_row_id: string
+          ok: boolean
+          opened_as: string | null
+          reason: string | null
+          recheck_ok: boolean | null
+          rechecked_at: string | null
+          skip_reason: string | null
+          source_kind: string
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          declared_match?: boolean
+          drive_file_ids: string[]
+          file_sha256s: string[]
+          media_bytes?: number | null
+          media_sha256?: string | null
+          media_type: string
+          message_row_id: string
+          ok: boolean
+          opened_as?: string | null
+          reason?: string | null
+          recheck_ok?: boolean | null
+          rechecked_at?: string | null
+          skip_reason?: string | null
+          source_kind: string
+          verified_at?: string
+        }
+        Update: {
+          declared_match?: boolean
+          drive_file_ids?: string[]
+          file_sha256s?: string[]
+          media_bytes?: number | null
+          media_sha256?: string | null
+          media_type?: string
+          message_row_id?: string
+          ok?: boolean
+          opened_as?: string | null
+          reason?: string | null
+          recheck_ok?: boolean | null
+          rechecked_at?: string | null
+          skip_reason?: string | null
+          source_kind?: string
+          verified_at?: string
+        }
+        Relationships: []
       }
       sentinela_timeline_log: {
         Row: {
@@ -48130,6 +48219,19 @@ export type Database = {
       }
       sentinela_media_source: {
         Args: { p_max_chars: number; p_row: string }
+        Returns: Json
+      }
+      sentinela_restore_current: {
+        Args: { p_ids: string[] }
+        Returns: {
+          db_bytes: number
+          db_sha256: string
+          id: string
+          message_id: string
+        }[]
+      }
+      sentinela_restore_next: {
+        Args: { p_max_bytes: number; p_recheck?: boolean }
         Returns: Json
       }
       sentinela_timeline_candidates: {

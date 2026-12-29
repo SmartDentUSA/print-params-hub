@@ -6,24 +6,30 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { driveDownloadFile, driveEnsureFolder, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
+import { driveDownloadFile, driveEnsureFolder, driveGetFileMeta, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
 import {
   brtStamp, decideTimeline, decodeBase64, type Deps, folderIsRestricted, MAX_B64_CHARS, type MediaRow, parseManifest, processMedia,
   retryTranscript, safeGroupLabel, timelineDedupe, type TimelineCandidate, timelineEvent, TRANSCRIBE_MODEL, verifyProof,
+  sha256Hex,
 } from "./logic.ts";
+import { extractMedia, folderIsPrivate, judgeRestore, orderParts, type Part, splitLines, type Verdict } from "./restore.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const ROOT_FOLDER = "1lxEReEHA-mWmHlN8jtKIdbjCY3f4nfvV"; // pasta oficial "# Sentinela"
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
 const EVO_GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 const BUDGET_MS = 105_000;
-const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs"]).optional() }).strict();
+const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
+const PRIVATE_FOLDER_NAME = "# Sentinela — mídias privadas (desde 29-12-2026)";
+const RESTORE_MAX_BYTES = 70_000_000; // maior cópia relida de uma vez
+const RESTORE_ROUND_BYTES = 45_000_000; // por chamada: a função tem limite de processamento
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const folders = new Map<string, string>();
+let mediaRootId = ROOT_FOLDER;
 async function folder(path: string[]): Promise<string> {
-  let id = ROOT_FOLDER, key = "";
+  let id = mediaRootId, key = mediaRootId;
   for (const name of path) {
     key += `/${name}`;
     let next = folders.get(key);
@@ -215,6 +221,119 @@ async function runDocs(deadline: number) {
   return docs;
 }
 
+/** Onde as mídias novas são guardadas: a pasta oficial se estiver restrita; senão uma pasta NOVA que só o dono da conta enxerga.
+ *  Nunca altera permissão de nada. Sem garantia de privacidade, devolve null e a mídia continua só no banco. */
+async function mediaRoot(): Promise<{ id: string | null; note: string }> {
+  if (folderIsRestricted(await driveListPermissions(ROOT_FOLDER))) return { id: ROOT_FOLDER, note: "pasta oficial restrita" };
+  const { data: ctl } = await sb.from("sentinela_archive_control").select("value").eq("key", "media_folder").maybeSingle();
+  const id: string = ctl?.value?.id || await driveEnsureFolder("gateway", "root", PRIVATE_FOLDER_NAME);
+  const [meta, myDrive, perms] = await Promise.all([driveGetFileMeta("gateway", id), driveGetFileMeta("gateway", "root"), driveListPermissions(id)]);
+  const parentIsMyDrive = Array.isArray(meta?.parents) && meta.parents.length === 1 && meta.parents[0] === myDrive?.id;
+  const priv = parentIsMyDrive && folderIsPrivate(perms) && folderIsPrivate(await driveListPermissions(myDrive.id));
+  await setControl("media_folder", { id, private: priv, checked_at: new Date().toISOString() });
+  return priv ? { id, note: "pasta nova privada (só o dono da conta)" } : { id: null, note: "pasta nova sem garantia de privacidade — envio de mídias suspenso" };
+}
+
+/** Prova de restauração das mídias antigas: relê do Drive a cópia histórica, extrai os bytes de cada mídia e compara com o registro atual.
+ *  Com `recheck`, relê de novo a cópia de mídias já reduzidas e confere com o hash provado. Nada é enviado nem alterado no Drive. */
+async function runRestore(deadline: number, recheck: boolean, maxJobs: number) {
+  const out: Record<string, unknown> = { arquivos: 0, aprovadas: 0, reprovadas: 0 };
+  const bump = (k: string) => { out[k] = Number(out[k] ?? 0) + 1; };
+  const attempts = async (ids: string[], delta: number) => {
+    const { data: cur } = await sb.from("sentinela_backup_proof").select("drive_file_id, media_attempts").in("drive_file_id", ids);
+    for (const c of cur ?? []) await sb.from("sentinela_backup_proof").update({ media_attempts: Math.max(0, c.media_attempts + delta) }).eq("drive_file_id", c.drive_file_id);
+  };
+  let roundBytes = 0;
+  for (let n = 0; n < maxJobs && Date.now() < deadline && roundBytes < RESTORE_ROUND_BYTES; n++) {
+    const { data: job, error } = await sb.rpc("sentinela_restore_next", { p_max_bytes: RESTORE_MAX_BYTES, p_recheck: recheck });
+    if (error) throw new Error(`prova: ${error.message}`);
+    if (!job) { out.fim = true; break; }
+    const files = job.files as Array<Part & { bytes: number | null; row_ids?: string[] | null }>;
+    const targets = job.targets as Array<{ id: string; media_type: string; message_id: string | null; expected_sha256?: string | null }>;
+    const fileIds = files.map((f) => f.drive_file_id);
+    roundBytes += files.reduce((a, f) => a + Number(f.bytes ?? 0), 0);
+    // A tentativa é contada antes: se a função for interrompida no meio, o mesmo arquivo não se repete para sempre.
+    if (!recheck) await attempts(fileIds, 1);
+    try {
+      const fileShas: string[] = [];
+      const lines = new Map<string, Uint8Array>();
+      let problem: string | null = null;
+      if (job.kind === "jsonl") {
+        const f = files[0];
+        const bytes = await driveDownloadFile("gateway", f.drive_file_id);
+        fileShas.push(await sha256Hex(bytes));
+        if (fileShas[0] !== f.expected_sha256) problem = "arquivo relido difere do manifesto";
+        else {
+          const ls = splitLines(bytes);
+          const ids = f.row_ids ?? [];
+          if (ls.length !== ids.length) problem = "linhas do arquivo diferem do manifesto";
+          else for (const t of targets) { const i = ids.indexOf(t.id); if (i >= 0) lines.set(t.id, ls[i]); }
+        }
+      } else {
+        const o = orderParts(files);
+        if (!o.ok) problem = o.reason;
+        else {
+          const sized = o.parts.every((p) => Number((p as { bytes?: number | null }).bytes) > 0);
+          const total = sized ? o.parts.reduce((a, p) => a + Number((p as { bytes?: number }).bytes), 0) : 0;
+          let buf = sized ? new Uint8Array(total) : new Uint8Array(0);
+          const loose: Uint8Array[] = [];
+          let at = 0;
+          for (const p of o.parts) {
+            const b = await driveDownloadFile("gateway", p.drive_file_id);
+            const sha = await sha256Hex(b);
+            fileShas.push(sha);
+            if (sha !== p.expected_sha256) { problem = "fragmento relido difere do manifesto"; break; }
+            if (sized) { if (at + b.length > total) { problem = "tamanho do fragmento difere do manifesto"; break; } buf.set(b, at); } else loose.push(b);
+            at += b.length;
+          }
+          if (!problem && sized && at !== total) problem = "tamanho do fragmento difere do manifesto";
+          if (!problem && !sized) { buf = new Uint8Array(at); let w = 0; for (const b of loose) { buf.set(b, w); w += b.length; } }
+          if (!problem) lines.set(targets[0].id, buf);
+        }
+      }
+      const rows: Array<{ id: string; media_type: string; v: Verdict }> = [];
+      for (const t of targets) {
+        let v: Verdict;
+        if (problem) v = { ok: false, reason: problem, media_sha256: null, media_bytes: null, declared_match: false, opened_as: null };
+        else {
+          let expected = t.expected_sha256 ?? null;
+          if (!recheck) {
+            const { data: cur, error: ce } = await sb.rpc("sentinela_restore_current", { p_ids: [t.id] });
+            if (ce) throw new Error(`registro atual: ${ce.message}`);
+            expected = cur?.[0]?.db_sha256 ?? null;
+          }
+          const line = lines.get(t.id);
+          v = await judgeRestore(line ? extractMedia(line, t.media_type) : { ok: false, reason: "mensagem ausente no arquivo" }, t.id, t.message_id, expected);
+        }
+        rows.push({ id: t.id, media_type: t.media_type, v });
+        bump(v.ok ? "aprovadas" : "reprovadas");
+      }
+      const now = new Date().toISOString();
+      if (recheck) {
+        for (const r of rows) {
+          const { error: ue } = await sb.from("sentinela_media_restore_proof").update({ rechecked_at: now, recheck_ok: r.v.ok, ...(r.v.ok ? {} : { reason: `reconferência: ${r.v.reason}` }) }).eq("message_row_id", r.id);
+          if (ue) throw new Error(`gravação: ${ue.message}`);
+        }
+      } else {
+        const { error: ue } = await sb.from("sentinela_media_restore_proof").upsert(rows.map((r) => ({
+          message_row_id: r.id, media_type: r.media_type, ok: r.v.ok, reason: r.v.reason, source_kind: job.kind, drive_file_ids: fileIds, file_sha256s: fileShas,
+          media_sha256: r.v.media_sha256, media_bytes: r.v.media_bytes, declared_match: r.v.declared_match, opened_as: r.v.opened_as, verified_at: now,
+        })), { onConflict: "message_row_id", ignoreDuplicates: true });
+        if (ue) throw new Error(`gravação: ${ue.message}`);
+        await sb.from("sentinela_backup_proof").update({ media_checked_at: now }).in("drive_file_id", fileIds);
+      }
+      out.arquivos = Number(out.arquivos) + fileIds.length;
+    } catch (e) {
+      const msg = String((e as Error).message ?? e);
+      // Limite de uso do Drive ou instabilidade: para por agora, sem gastar tentativa. Outra falha não é prova nem reprovação.
+      if (/Quota exceeded|rateLimit|Drive download (429|5\d\d)/i.test(msg)) { if (!recheck) await attempts(fileIds, -1); out.pausado = "limite do Drive"; break; }
+      out.falha = msg.slice(0, 200);
+      break;
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -235,15 +354,21 @@ Deno.serve(async (req) => {
   try {
     await step("timeline", !only || only === "timeline", runTimeline);
     await step("manifestos", !only || only === "proofs", indexManifests);
-    await step("conferencia", !only || only === "proofs", () => verifyProofs(start + 40_000));
+    await step("conferencia", !only || only === "proofs", () => verifyProofs(start + (only ? 40_000 : 20_000)));
     let restricted = false;
     await step("pasta", !only || only === "media" || only === "docs", async () => {
-      restricted = folderIsRestricted(await driveListPermissions(ROOT_FOLDER));
-      await setControl("folder_guard", { restricted, checked_at: new Date().toISOString() });
-      return restricted ? "restrita" : "compartilhada por link — envio de mídias suspenso";
+      const root = await mediaRoot();
+      restricted = !!root.id;
+      if (root.id) mediaRootId = root.id;
+      await setControl("folder_guard", { restricted, official: root.id === ROOT_FOLDER, checked_at: new Date().toISOString() });
+      return root.note;
     });
     if (restricted) {
-      await step("midias", !only || only === "media", () => runMedia(start + 85_000));
+      await step("midias", !only || only === "media", () => runMedia(start + (only ? 85_000 : 45_000)));
+    }
+    await step("restauracao", !only || only === "restore", () => runRestore(start + 90_000, false, parsed.data.limit ?? 12));
+    await step("reconferencia", !only || only === "recheck", () => runRestore(start + 98_000, true, parsed.data.limit ?? 4));
+    if (restricted) {
       await step("documentos", !only || only === "docs", () => runDocs(start + BUDGET_MS));
     }
   } finally {
