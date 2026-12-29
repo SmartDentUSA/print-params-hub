@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { csNpsLabel, csTrainingLabel, declaredEquipment, plainValue } from "./contactHeader";
+import { csNpsLabel, csTrainingLabel, declaredEquipment, ownedLines, plainValue } from "./contactHeader";
 
 describe("declared equipment in CRM headers", () => {
   it("shows the declared scanner model instead of yes", () => {
@@ -13,6 +13,17 @@ describe("declared equipment in CRM headers", () => {
     for (const value of [true, false, "Sim", "Não", "nao", null, "", "Não informado"]) {
       assert.equal(declaredEquipment(value), "Marca não informada");
     }
+  });
+});
+
+describe("equipment the client owns", () => {
+  it("shows model and serial, groups equal units without serial and never hides a missing serial", () => {
+    assert.deepEqual(ownedLines([
+      { tipo: "scanner_intraoral", modelo: "INO 200 - BLZ", serie: "ABC123" },
+      { tipo: "notebook", modelo: "Avell A65i", serie: null }, { tipo: "notebook", modelo: "Avell A65i", serie: " " },
+    ]).map((l) => l.text), ["INO 200 - BLZ · Nº série ABC123", "2× Avell A65i · sem nº de série"]);
+    assert.deepEqual(ownedLines(undefined), []);
+    assert.equal(declaredEquipment("NÃO TENHO", "Medit i600"), "Medit i600");
   });
 });
 
