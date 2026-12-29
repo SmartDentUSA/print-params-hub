@@ -170,6 +170,9 @@ Deno.test("mensagem sem lead confiável não vai para a timeline", () => {
   assertEquals(decideTimeline(cand({ canonical_lead_id: null })), { action: "skip", reason: "lead_inexistente" });
   assertEquals(decideTimeline(cand({ phone_matches: ["L1", "L2"] })), { action: "skip", reason: "telefone_compartilhado" });
   assertEquals(decideTimeline(cand({ phone_matches: ["L9"] })), { action: "skip", reason: "vinculo_nao_confirmado" });
+  // remetente da equipe: mesmo com vínculo comprovado, não vira interação do lead
+  assertEquals(decideTimeline(cand({ sender_is_team: true })), { action: "skip", reason: "remetente_interno" });
+  assertEquals(decideTimeline(cand({ sender_is_team: false })).action, "log");
   assertEquals(decideTimeline(cand({ sender_phone: null, lid_match: null })), { action: "skip", reason: "identidade_nao_comprovada" });
   assertEquals(decideTimeline(cand({ message_text: " ", media_type: "unknown" })), { action: "skip", reason: "sem_conteudo" });
 });

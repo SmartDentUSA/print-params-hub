@@ -221,7 +221,7 @@ export async function retryTranscript(row: MediaRow, d: Deps): Promise<Patch> {
 export type TimelineCandidate = {
   id: string; instance_name: string; message_id: string; group_jid: string | null; group_name: string | null; is_group: boolean | null;
   sender_phone: string | null; sender_jid: string | null; sender_name: string | null; lead_id: string; canonical_lead_id: string | null;
-  phone_matches: string[]; lid_match: string | null; message_text: string | null; media_type: string; at: string; attempts?: number;
+  phone_matches: string[]; lid_match: string | null; sender_is_team?: boolean | null; message_text: string | null; media_type: string; at: string; attempts?: number;
   sentiment?: string | null; intent?: string | null; urgency?: string | null; topics?: string[] | null; product_mentions?: string[] | null;
   competitor_mentions?: string[] | null; pain_points?: string[] | null; buy_signals?: boolean | null;
   media?: { status: string; drive_file_id: string | null; transcript: string | null; transcript_status: string; doc_file_id: string | null; sha256: string | null } | null;
@@ -231,6 +231,8 @@ export type TimelineCandidate = {
 export function decideTimeline(c: TimelineCandidate): { action: "log"; leadId: string } | { action: "skip"; reason: string } {
   const lead = c.canonical_lead_id;
   if (!lead) return { action: "skip", reason: "lead_inexistente" };
+  // Remetente da equipe (ou cadastro de lead com celular de alguém da equipe) nunca vira interação do lead.
+  if (c.sender_is_team) return { action: "skip", reason: "remetente_interno" };
   if (c.sender_phone) {
     if (c.phone_matches.length > 1) return { action: "skip", reason: "telefone_compartilhado" };
     if (c.phone_matches[0] !== lead) return { action: "skip", reason: "vinculo_nao_confirmado" };
