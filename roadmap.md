@@ -250,3 +250,7 @@
 
 - [ ] CS e Estagnados: rotina de carga histórica preparada e piloto real executado (5 negócios); ativação temporária a cada minuto aguarda aprovação do usuário. Duas conferências por código antes de declarar espelho completo; erros precisam ser zerados.
 - [ ] Desligamento do PipeRun: após espelho completo, substituir leituras/escritas da Regra de Ouro e ações do CRM por caminhos locais, testando reconversão, CS protegido, transferência, ganho/perda, notas e propostas com PipeRun indisponível. Não desligado neste pedido.
+
+- [x] Carga CS/Estagnados: histórico aditivo, propostas/itens e notas preservados, atualização concorrente com versão curta e datas reais. Piloto real do negócio 66063976: ficha idêntica, 3 negócios e 1 proposta preservados, 5 notas adicionadas (86→91 eventos), segunda importação sem duplicatas. 8 testes aprovados. Auditoria dos 30.383 leads: 11 formatos inválidos, 93 brasileiros com tamanho inadequado, 8 DDDs inválidos, 8 celulares legados sem nono dígito, 845 sem telefone normalizado; nenhuma correção em massa feita.
+
+- [ ] Antes da virada: concluir carga e comparação dos dois funis, conferir telefones suspeitos com o cadastro de origem e copiar os arquivos dos anexos (o piloto preserva referências e metadados; não fez cópia dos arquivos). O agendamento da carga ainda aguarda aprovação.
