@@ -412,12 +412,12 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     }
     csSignals = csSignalsIndex(enrollments, responses, trainingScope);
   }
-  const equipment = isCs ? await ownedEquipment(leadIds) : null;
+  const equipment = await ownedEquipment(leadIds);
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
   const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
   const leadPhotos = await leadPhotoUrls(sb, leadIds);
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}), ...(equipment ? { equipamentos: equipment.get(card.lead_id ?? "") ?? [] } : {}) })) };
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}), equipamentos: equipment.get(card.lead_id ?? "") ?? [] })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,

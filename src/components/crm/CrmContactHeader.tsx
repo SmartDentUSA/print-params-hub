@@ -38,8 +38,8 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
     { label: "Origem do lead", Icon: Megaphone, value: plainValue(contact.origem_lead) || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
     { label: "Área de atuação", Icon: Briefcase, value: plainValue(contact.area_atuacao) || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
     { label: "Especialidade", Icon: Stethoscope, value: plainValue(contact.especialidade) || "Especialidade não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
-    ...(has("scanner_intraoral") ? [] : [{ label: "Scanner declarado", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" }]),
-    ...(has("impressora") ? [] : [{ label: "Impressora declarada", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" }]),
+    ...(has("scanner_intraoral") ? [] : [{ label: "Scanner declarado", Icon: ScanLine, value: declaredEquipment(contact.equip_scanner, contact.scanner_marca, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" }]),
+    ...(has("impressora") ? [] : [{ label: "Impressora declarada", Icon: Printer, value: declaredEquipment(contact.equip_impressora, contact.impressora_modelo, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" }]),
     ...owned.map((o, i) => ({ label: EQUIPMENT[o.tipo]?.label ?? "Equipamento do cliente", Icon: EQUIPMENT[o.tipo]?.Icon ?? Wrench, value: o.text, tone: "border-primary/20 bg-primary/5 text-primary", key: `eq${i}` })),
   ] as { label: string; Icon: typeof Wrench; value: string; tone: string; key?: string }[];
   // Treinamentos só aparecem em leads de soluções e equipamentos (definido no servidor).

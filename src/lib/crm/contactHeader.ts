@@ -2,7 +2,8 @@
 export function declaredEquipment(...values: unknown[]): string {
   for (const value of values) {
     if (typeof value !== "string") continue;
-    const label = value.trim();
+    // "SIM — Medit i600" vale pelo que vem depois do "sim".
+    const label = value.trim().replace(/^sim\s*[—–:-]\s*(?=\S)/i, "");
     if (!label || /^(sim|não|nao|true|false|yes|no|não informado|nao informado|(ainda )?n[ãa]o tenho|nenhum|nenhuma|n\/a|-)$/i.test(label)) continue;
     return label;
   }

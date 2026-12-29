@@ -9,6 +9,9 @@ describe("declared equipment in CRM headers", () => {
   it("falls back to the saved printer equipment label", () => {
     assert.equal(declaredEquipment(null, " CREALITY ", true), "CREALITY");
   });
+  it("drops the yes prefix in front of a model", () => {
+    assert.equal(declaredEquipment("SIM — Medit i600", "Medit"), "Medit i600");
+  });
   it("does not invent a brand for yes, no or missing answers", () => {
     for (const value of [true, false, "Sim", "Não", "nao", null, "", "Não informado"]) {
       assert.equal(declaredEquipment(value), "Marca não informada");
