@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -51,6 +52,7 @@ const ENDPOINTS: Record<string, { endpoint: string; call: string; label: string 
 };
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }

@@ -7,6 +7,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb, degrees } from "npm:pdf-lib@1.17.1";
 import { TEMPLATE_CRACHA_BASE64 } from "./template-cracha.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -213,6 +214,7 @@ async function buildPdf(courseTitle: string, turmaLabel: string, rows: Participa
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

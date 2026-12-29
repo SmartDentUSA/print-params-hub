@@ -44647,6 +44647,26 @@ export type Database = {
           vendas_at: string
         }[]
       }
+      fn_campaign_revenue_detail_unsafe: {
+        Args: { p_campaign_id: string; p_from: string; p_to: string }
+        Returns: {
+          campaign_product: string
+          closed_at: string
+          converted_at: string
+          cross_sell: boolean
+          cs_at: string
+          deal_id: string
+          deal_title: string
+          deal_value: number
+          lead_id: string
+          lead_name: string
+          lead_time_days: number
+          pipeline_name: string
+          piperun_deal_id: string
+          purchased_products: string[]
+          vendas_at: string
+        }[]
+      }
       fn_can_manage_event_media: {
         Args: { _user_id: string }
         Returns: boolean
@@ -44851,6 +44871,20 @@ export type Database = {
       }
       fn_classify_nf_direcao: { Args: { p_nf_id: string }; Returns: string }
       fn_client_access_invites: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          canal: string
+          confirmed_at: string
+          destino: string
+          last_seen_at: string
+          lead_id: string
+          nome: string
+          online: boolean
+          sent_at: string
+          status: string
+        }[]
+      }
+      fn_client_access_invites_unsafe: {
         Args: Record<PropertyKey, never>
         Returns: {
           canal: string
@@ -45531,7 +45565,9 @@ export type Database = {
       }
       fn_increment_course_view: { Args: { _id: string }; Returns: undefined }
       fn_is_cliente: { Args: { p_lead: string }; Returns: boolean }
-      fn_is_internal_staff: { Args: { _user_id: string }; Returns: boolean }
+      fn_is_internal_staff:
+        | { Args: Record<PropertyKey, never>; Returns: boolean }
+        | { Args: { _user_id: string }; Returns: boolean }
       fn_is_pipeline_venda: { Args: { pipeline: string }; Returns: boolean }
       fn_is_rayshape_edge_printer: {
         Args: { p_name: string }
@@ -45882,6 +45918,10 @@ export type Database = {
       }
       fn_piperun_mirror_backfill_use_tick: {
         Args: { p_id: string }
+        Returns: boolean
+      }
+      fn_piperun_mirror_is_backfill: {
+        Args: { p_deal: string; p_history?: Json; p_lead?: string }
         Returns: boolean
       }
       fn_piperun_stage_order: {

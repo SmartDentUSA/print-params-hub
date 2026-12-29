@@ -3,8 +3,10 @@
 import {
   corsHeaders, json, listingBlastText, serviceClient,
 } from "../_shared/classifieds.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 

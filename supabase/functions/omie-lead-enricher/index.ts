@@ -4,6 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors"
 import { equipmentField } from "../_shared/equipment-classification.ts"
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 const CORS = { ...corsHeaders, "Content-Type": "application/json" }
 
 // ─── Omie API somente leitura ─────────────────────────────────────────────────
@@ -1384,6 +1385,7 @@ async function runBackfill(supabase: ReturnType<typeof createClient>) {
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS })
   try {
     const supabase = createClient(

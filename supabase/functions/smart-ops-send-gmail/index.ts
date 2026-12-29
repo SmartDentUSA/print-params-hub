@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { forceCtaDestination, hrefToUrl } from "./cta.ts";
 import { applyEcommerceFilters } from "../_shared/campaign-ecommerce-filters.ts";
 import { applyEngagementFilters } from "../_shared/campaign-engagement-filters.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -234,6 +235,7 @@ async function sendOne(args: {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {

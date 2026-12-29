@@ -1,3 +1,4 @@
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 // One-off probe: descobre como o PipeRun expõe/remove "usuários envolvidos" (involved_users) de um deal.
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 
@@ -21,6 +22,7 @@ async function call(token: string, method: string, path: string, body?: unknown)
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const token = Deno.env.get("PIPERUN_API_KEY");
   if (!token) return new Response(JSON.stringify({ error: "missing PIPERUN_API_KEY" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });

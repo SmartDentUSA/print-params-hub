@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0'
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -730,6 +731,7 @@ function mapKOLs(kols: any[]): CatalogItem[] {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })

@@ -6,6 +6,7 @@
  * POST { promotional_table_id: uuid, coupon_ids?: uuid[] }
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -88,6 +89,7 @@ const UNLIMITED_QTY = 999999;
 
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const json = (payload: unknown, status = 200) =>

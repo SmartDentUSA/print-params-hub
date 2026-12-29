@@ -2,6 +2,7 @@
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
 import { callPoe } from '../_shared/providers/poe.ts'
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 type Lang = 'pt' | 'en' | 'es'
 
@@ -36,6 +37,7 @@ function extractJson(raw: string): any | null {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   try {
     const { resinId, plan, targetLang, sourceSignature, forceRefresh } = await req.json() as {

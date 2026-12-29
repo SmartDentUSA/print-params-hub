@@ -14,6 +14,7 @@ import {
 import { renderLiveDossierForPrompt } from "../_shared/system-a-live.ts";
 import { renderStrategyForPrompt } from "../_shared/smartdent-strategy.ts";
 import { renderHooksForPrompt } from "../_shared/smartdent-hooks.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -276,6 +277,7 @@ async function buildCopy(
 
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 

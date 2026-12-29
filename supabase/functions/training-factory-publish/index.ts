@@ -2,6 +2,7 @@
 // Recebe: { run_id: string }
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { getWaAutomationSetting, renderWaTemplate } from '../_shared/wa-automation-settings.ts'
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -72,6 +73,7 @@ async function sendEvolutionText(
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE)
