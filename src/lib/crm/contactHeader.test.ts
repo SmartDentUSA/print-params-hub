@@ -12,8 +12,16 @@ describe("declared equipment in CRM headers", () => {
   it("drops the yes prefix in front of a model", () => {
     assert.equal(declaredEquipment("SIM — Medit i600", "Medit"), "Medit i600");
   });
+  it("shows every distinct declared value and says when the client declared not to have it", () => {
+    assert.equal(declaredEquipment("RayShape Edge Mini", "ANYCUBIC", "Sim"), "RayShape Edge Mini / ANYCUBIC");
+    assert.equal(declaredEquipment("Medit i600", "Medit"), "Medit i600");
+    for (const value of ["Não", "NÃO TENHO", "Não ainda não digitalizo ", "AINDA NÃO DIGITALIZO AS MOLDAGENS"]) assert.equal(declaredEquipment(value), "Declarou que não tem");
+  });
+  it("marks what was bought at Smart Dent", () => {
+    assert.equal(ownedLines([{ tipo: "impressora_3d", modelo: "Edge Mini", serie: null, origem: "smartdent" }])[0].text, "Edge Mini · sem nº de série · comprado na Smart Dent");
+  });
   it("does not invent a brand for yes, no or missing answers", () => {
-    for (const value of [true, false, "Sim", "Não", "nao", null, "", "Não informado"]) {
+    for (const value of [true, false, "Sim", "SIM, COM SCANNER INTRA ORAL PRÓPRIO", null, "", "Não informado"]) {
       assert.equal(declaredEquipment(value), "Marca não informada");
     }
   });

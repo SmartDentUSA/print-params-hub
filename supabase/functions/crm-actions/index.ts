@@ -426,13 +426,13 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
 
 /** Equipamentos comprados (ou com série registrada) por lead; uma falha aqui não impede o CRM de abrir. */
 async function ownedEquipment(leadIds: string[]) {
-  const byLead = new Map<string, { tipo: string; modelo: string | null; serie: string | null }[]>();
+  const byLead = new Map<string, { tipo: string; modelo: string | null; serie: string | null; origem: string | null }[]>();
   for (let offset = 0; offset < leadIds.length; offset += 200) {
-    const { data, error } = await sb.from("lead_equipment_units").select("lead_id, equipment_type, model, serial_number")
+    const { data, error } = await sb.from("lead_equipment_units").select("lead_id, equipment_type, model, serial_number, origin")
       .in("lead_id", leadIds.slice(offset, offset + 200)).eq("status", "active").neq("equipment_type", "software_cad")
       .or("origin.eq.smartdent,serial_number.not.is.null").order("purchase_date", { ascending: false, nullsFirst: false });
     if (error) console.error("[crm-actions] equipamentos:", error.message);
-    for (const u of data ?? []) byLead.set(u.lead_id, [...(byLead.get(u.lead_id) ?? []), { tipo: u.equipment_type, modelo: u.model, serie: u.serial_number }]);
+    for (const u of data ?? []) byLead.set(u.lead_id, [...(byLead.get(u.lead_id) ?? []), { tipo: u.equipment_type, modelo: u.model, serie: u.serial_number, origem: u.origin }]);
   }
   return byLead;
 }
