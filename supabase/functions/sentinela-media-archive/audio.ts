@@ -2,8 +2,8 @@
 // (testado em audio_test.ts). Nada aqui fala com banco, Drive ou serviço de transcrição: tudo entra por `AudioDeps`.
 // O áudio só é transcrito quando os bytes extraídos da cópia relida têm exatamente o hash já provado para a mensagem;
 // o registro do banco nunca é reidratado e a mídia antiga não é reenviada a lugar nenhum.
-import { brtStamp, extensionFor, type Patch, safeGroupLabel, sha256Hex, type Transcript, transcriptFor } from "./logic.ts";
-import { extractMedia, judgeRestore, splitLines } from "./restore.ts";
+import { brtStamp, declaredShaHex, extensionFor, fileName, type MediaRow, type Patch, safeGroupLabel, sha256Hex, type Source, type Transcript, transcriptFor } from "./logic.ts";
+import { extractMedia, folderIsPrivate, judgeRestore, splitLines } from "./restore.ts";
 
 export type AudioTarget = { id: string; message_row_id: string; message_id: string | null; expected_sha256: string | null; seconds: string | number | null; mimetype: string | null; attempts: number };
 export type AudioJob = { file: { drive_file_id: string; expected_sha256: string; bytes: number | null; row_ids: string[] }; targets: AudioTarget[] };
@@ -20,6 +20,9 @@ export type AudioResult = { counts: Record<string, number>; stop: string | null 
 
 const DRIVE_LIMIT = /Quota exceeded|rateLimit|Drive download (429|5\d\d)/i;
 const SERVICE_BILLING = /\b402\b|payment required|insufficient|credits?\b|billing/i;
+const SERVICE_ERROR = /\b500\b|internal server error/i;
+/** Pedidos simultâneos ao serviço de transcrição dentro de uma rodada (um único executor). */
+export const TRANSCRIBE_POOL = 3;
 const SERVICE_BUSY = /\b429\b|rate.?limit|too many requests|\b50[234]\b|timeout|timed out/i;
 
 /** Lê UM arquivo de cópia, confere-o com o manifesto e transcreve os áudios pedidos, um a um. */
@@ -43,39 +46,64 @@ export async function transcribeFromBackup(job: AudioJob, d: AudioDeps, deadline
   if ((await sha256Hex(bytes)) !== job.file.expected_sha256) problem = "arquivo relido difere do manifesto";
   const lines = problem ? [] : splitLines(bytes);
   if (!problem && lines.length !== job.file.row_ids.length) problem = "linhas do arquivo diferem do manifesto";
-  for (let n = 0; n < job.targets.length; n++) {
-    const t = job.targets[n];
-    if (d.now().getTime() > deadline) { await d.release(job.targets.slice(n).map((x) => x.id)); return { counts, stop: "tempo da rodada" }; }
+  // 1) Confere cada áudio contra o hash provado, um a um (sem chamar o serviço).
+  type Ready = { t: AudioTarget; audio: Uint8Array; sha: string; mime: string; ext: string; duration: number | null; base: Patch };
+  const ready: Ready[] = [];
+  for (const t of job.targets) {
     if (problem) { await unavailable(t, problem); continue; }
     const i = job.file.row_ids.indexOf(t.message_row_id);
-    const v = await (async () => {
-      const ex = i >= 0 ? extractMedia(lines[i], "audio") : { ok: false as const, reason: "mensagem ausente no arquivo" };
-      return { ex, verdict: await judgeRestore(ex, t.message_row_id, t.message_id, t.expected_sha256) };
-    })();
-    if (!v.verdict.ok || !v.ex.ok) { await unavailable(t, v.verdict.reason ?? "cópia não comprova o áudio"); continue; }
-    const audio = v.ex.media.slice(); // cópia exata e independente do arquivo grande
-    const sha = v.verdict.media_sha256!;
+    const ex = i >= 0 ? extractMedia(lines[i], "audio") : { ok: false as const, reason: "mensagem ausente no arquivo" };
+    const verdict = await judgeRestore(ex, t.message_row_id, t.message_id, t.expected_sha256);
+    if (!verdict.ok || !ex.ok) { await unavailable(t, verdict.reason ?? "cópia não comprova o áudio"); continue; }
+    const audio = ex.media.slice(); // cópia exata e independente do arquivo grande
+    const sha = verdict.media_sha256!;
     const mime = String(t.mimetype ?? "").split(";")[0].trim().toLowerCase() || "audio/ogg";
     const ext = extensionFor(mime, "audio");
     const sec = Number(t.seconds);
     const duration = Number.isFinite(sec) && sec > 0 ? Math.round(sec) : null;
-    const base: Patch = {
+    ready.push({ t, audio, sha, mime, ext, duration, base: {
       status: "backup_verified", bytes_source: "copia_historica_drive", backup_file_id: job.file.drive_file_id, sha256_original: sha, sha256_restored: sha,
       restored_verified_at: d.now().toISOString(), size_bytes: audio.length, mime_type: mime, extension: ext, duration_seconds: duration, last_error: null,
-    };
-    const tr = await transcriptFor({ id: t.id }, sha, audio, mime, ext, duration, d);
-    if (tr.transcript_status === "failed") {
-      const err = String(tr.transcript_error ?? "");
-      const pause = SERVICE_BILLING.test(err) ? "serviço de transcrição recusou por saldo ou cobrança" : undefined;
-      if (pause || SERVICE_BUSY.test(err)) {
-        // O áudio está íntegro; quem falhou foi o serviço. Guarda a validação e devolve a tentativa deste e dos seguintes.
-        await d.save(t.id, base);
-        await d.release(job.targets.slice(n).map((x) => x.id), pause);
-        return { counts, stop: pause ?? "serviço de transcrição ocupado" };
+    } });
+  }
+  // 2) Transcreve em grupos pequenos (no máximo TRANSCRIBE_POOL pedidos ao mesmo tempo). Áudio repetido no mesmo arquivo espera o primeiro
+  //    e reaproveita a transcrição pelo hash, sem novo pedido ao serviço.
+  const seen = new Set<string>();
+  const firsts: Ready[] = [], repeats: Ready[] = [];
+  for (const r of ready) (seen.has(r.sha) ? repeats : firsts).push(r), seen.add(r.sha);
+  const groups: Ready[][] = [];
+  for (let n = 0; n < firsts.length; n += TRANSCRIBE_POOL) groups.push(firsts.slice(n, n + TRANSCRIBE_POOL));
+  for (const r of repeats) groups.push([r]);
+  for (let g = 0; g < groups.length; g++) {
+    const rest = () => groups.slice(g + 1).flat().map((x) => x.t.id);
+    if (d.now().getTime() > deadline) { await d.release([...groups[g].map((x) => x.t.id), ...rest()]); return { counts, stop: "tempo da rodada" }; }
+    const results = await Promise.all(groups[g].map((r) => transcriptFor({ id: r.t.id }, r.sha, r.audio, r.mime, r.ext, r.duration, d)));
+    const back: string[] = [];
+    let pause: string | undefined;
+    for (let k = 0; k < groups[g].length; k++) {
+      const r = groups[g][k], tr = results[k];
+      if (tr.transcript_status === "failed") {
+        const err = String(tr.transcript_error ?? "");
+        const billing = SERVICE_BILLING.test(err);
+        if (billing || SERVICE_BUSY.test(err)) {
+          // O áudio está íntegro; quem falhou foi o serviço. Guarda a validação e devolve a tentativa.
+          await d.save(r.t.id, r.base);
+          back.push(r.t.id);
+          if (billing) pause = "serviço de transcrição recusou por saldo ou cobrança";
+          continue;
+        }
       }
+      await d.save(r.t.id, { ...r.base, ...tr, ...(tr.transcript_status === "failed" ? {} : { transcript_next_at: null }), phone_doc_dirty: true, timeline_dirty: true });
+      bump(`transcricao_${tr.transcript_status}`);
     }
-    await d.save(t.id, { ...base, ...tr, ...(tr.transcript_status === "failed" ? {} : { transcript_next_at: null }), phone_doc_dirty: true, timeline_dirty: true });
-    bump(`transcricao_${tr.transcript_status}`);
+    if (back.length) { await d.release([...back, ...rest()], pause); return { counts, stop: pause ?? "serviço de transcrição ocupado" }; }
+    // Erro interno do serviço (500): a tentativa deste áudio fica contada (espera crescente, no máximo 5), mas a rodada para aqui
+    // para não insistir durante uma instabilidade; os que ainda não foram pedidos voltam para a fila sem gastar tentativa.
+    if (results.some((tr) => tr.transcript_status === "failed" && SERVICE_ERROR.test(String(tr.transcript_error ?? "")))) {
+      const left = rest();
+      if (left.length) await d.release(left);
+      return { counts, stop: "serviço de transcrição com erro interno" };
+    }
   }
   return { counts, stop: null };
 }
@@ -129,4 +157,65 @@ export function phoneDocHtml(key: string, rows: DocRow[]): string {
       `<p><b>ID:</b> ${esc(r.stable_key)}</p>`;
   }).join("<hr>");
   return `<html><body>${head}<p>Horários de Brasília. Transcrição automática do áudio original, conferido pelo SHA-256. ${rows.length} áudio(s).</p>${items || "<p>Nenhum áudio neste documento no momento.</p>"}</body></html>`;
+}
+
+// ---------- Gravação em Doc que já existe ----------
+export type DocMeta = { mimeType: string | null; parents: string[]; trashed: boolean; ownedByMe: boolean; owners: number };
+
+/** Motivo para NÃO gravar num Doc (novo ou já existente): precisa estar acessível, ser Google Docs, fora da lixeira, do dono da conta
+ *  (e só dele), dentro da subpasta privada e sem nenhum outro acesso. Devolve null quando é seguro gravar. Nunca altera permissão. */
+export function docWriteBlock(meta: DocMeta | null, perms: Array<{ type?: string; role?: string }> | null, folderId: string): string | null {
+  if (!meta || !perms) return "documento inacessível";
+  if (meta.trashed) return "documento na lixeira";
+  if (meta.mimeType !== "application/vnd.google-apps.document") return "arquivo não é um Google Docs";
+  if (!meta.ownedByMe || meta.owners !== 1) return "dono do documento diverge";
+  if (meta.parents.length !== 1 || meta.parents[0] !== folderId) return "documento fora da pasta privada";
+  if (!folderIsPrivate(perms)) return "documento com acesso além do dono";
+  return null;
+}
+
+// ---------- Áudio sem bytes em nenhuma cópia: consulta ao provedor pelo identificador da mensagem ----------
+export type RecoverRow = Pick<MediaRow, "id" | "message_row_id" | "instance_name" | "group_jid" | "group_name" | "message_id" | "media_type" | "message_at"> & { recovery_attempts?: number | null };
+export type RecoverDeps = {
+  source(messageRowId: string): Promise<Source | null>;
+  /** Pede a mídia ao provedor já usado pelo projeto, só pelo identificador da mensagem. Não envia mensagem nem abre endereço da mensagem. */
+  provider(row: RecoverRow, key: unknown): Promise<{ bytes: Uint8Array | null; mime: string; note: string }>;
+  upload(row: RecoverRow, name: string, bytes: Uint8Array, mime: string): Promise<{ fileId: string; folderId: string }>;
+  download(fileId: string): Promise<Uint8Array>;
+  findTranscriptByHash(sha: string, exceptId: string): Promise<Transcript | null>;
+  transcribe(bytes: Uint8Array, mime: string, ext: string): Promise<{ text: string; language?: string | null }>;
+  save(id: string, patch: Patch): Promise<void>;
+  now(): Date;
+};
+
+/** Só aceita bytes cujo SHA-256 seja idêntico ao declarado pelo WhatsApp na mensagem; qualquer outra resposta é descartada e a causa fica registrada. */
+export async function recoverFromProvider(row: RecoverRow, d: RecoverDeps): Promise<{ recovered: boolean; cause: string }> {
+  const stamp = { recovery_checked_at: d.now().toISOString(), recovery_attempts: Number(row.recovery_attempts ?? 0) + 1 };
+  const keep = async (cause: string) => { await d.save(row.id, { ...stamp, recovery_note: cause.slice(0, 300) }); return { recovered: false, cause }; };
+  let src: Source | null;
+  try { src = await d.source(row.message_row_id); } catch (e) { return keep(`origem ilegível: ${String((e as Error)?.message ?? e)}`); }
+  const declared = declaredShaHex(src?.declared_sha256);
+  if (!src || !declared) return keep("mensagem sem hash declarado: bytes recuperados não poderiam ser conferidos");
+  if (!src.key) return keep("mensagem sem identificador para consultar o provedor");
+  let got: { bytes: Uint8Array | null; mime: string; note: string };
+  try { got = await d.provider(row, src.key); } catch (e) { return keep(`provedor inacessível: ${String((e as Error)?.message ?? e)}`); }
+  if (!got.bytes) return keep(`provedor não devolveu a mídia pelo identificador da mensagem (${got.note})`);
+  if ((await sha256Hex(got.bytes)) !== declared) return keep("provedor devolveu bytes com hash diferente do declarado; descartados");
+  const mime = String(src.mimetype ?? got.mime ?? "").split(";")[0].trim().toLowerCase() || "audio/ogg";
+  const ext = extensionFor(mime, row.media_type);
+  const name = fileName(row, ext);
+  try {
+    const up = await d.upload(row, name, got.bytes, mime);
+    const restored = await sha256Hex(await d.download(up.fileId));
+    if (restored !== declared) return keep("bytes idênticos recebidos, mas o arquivo guardado difere ao ser relido; nada dado como guardado");
+    const sec = Number(src.seconds);
+    const duration = Number.isFinite(sec) && sec > 0 ? Math.round(sec) : null;
+    const tr = row.media_type === "audio" ? await transcriptFor({ id: row.id }, declared, got.bytes, mime, ext, duration, d) : { transcript_status: "not_applicable" };
+    await d.save(row.id, {
+      ...stamp, recovery_note: "recuperado do provedor com hash idêntico ao declarado", status: "stored", bytes_source: "whatsapp_conferido", mime_type: mime, extension: ext,
+      size_bytes: got.bytes.length, sha256_declared: declared, sha256_original: declared, sha256_restored: restored, restored_verified_at: d.now().toISOString(),
+      drive_file_id: up.fileId, drive_folder_id: up.folderId, file_name: name, duration_seconds: duration, last_error: null, ...tr, doc_dirty: true, phone_doc_dirty: true, timeline_dirty: true,
+    });
+    return { recovered: true, cause: "recuperado do provedor com hash idêntico ao declarado" };
+  } catch (e) { return keep(`bytes idênticos recebidos, mas a guarda falhou: ${String((e as Error)?.message ?? e)}`); }
 }

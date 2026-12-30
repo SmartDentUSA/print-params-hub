@@ -246,6 +246,18 @@ export function decideTimeline(c: TimelineCandidate): { action: "log"; leadId: s
 
 export const timelineDedupe = (c: Pick<TimelineCandidate, "group_jid" | "message_id">, leadId: string) => `sentinela:${c.group_jid ?? "direto"}:${c.message_id}:${leadId}`;
 
+/** O que gravar no controle depois de tentar inserir o evento. O histórico descarta repetições em silêncio (nenhuma linha inserida):
+ *  só conta como registrado quando o evento desta mensagem existe de fato; evento de outra captura da mesma mensagem não é "registrado". */
+export function timelineOutcome(
+  inserted: number, messageRowId: string, existing: Array<{ entity_id: string | null }>, sameMessageRowIds: string[],
+): { status: "logged" | "skipped" | "error"; reason: string | null } {
+  if (inserted === 1) return { status: "logged", reason: null };
+  if (existing.length === 1 && existing[0].entity_id === messageRowId) return { status: "logged", reason: null }; // reexecução da mesma mensagem
+  if (existing.length === 1 && existing[0].entity_id && sameMessageRowIds.includes(existing[0].entity_id)) return { status: "skipped", reason: "captura_duplicada" };
+  if (existing.length > 1) return { status: "error", reason: "mais de um evento com a mesma chave" };
+  return { status: "error", reason: existing.length ? "chave ocupada por evento de outra mensagem" : "inserção descartada sem evento correspondente" };
+}
+
 export function timelineEvent(c: TimelineCandidate, leadId: string) {
   const m = c.media ?? null;
   const fileId = m?.status === "stored" ? m.drive_file_id : null;

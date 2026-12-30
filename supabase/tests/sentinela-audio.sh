@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Testa a fila de transcrição dos áudios do Sentinela (preparo, telefone confirmado, entrega, Docs e atualização da ficha)
 # em um Postgres descartável, com fixtures sintéticas. Nunca se conecta ao banco do projeto.
-# Uso: nix shell nixpkgs#postgresql_16 -c bash supabase/tests/sentinela-audio.sh [migração.sql]
+# Uso: nix shell nixpkgs#postgresql_16 -c bash supabase/tests/sentinela-audio.sh [migrações.sql em ordem]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 base="$(grep -l 'function sentinela_archive.media_cleanup_batch' "$here"/../migrations/*.sql | sort | tail -1)"
-mig="${1:-$(grep -l 'function public.sentinela_audio_next' "$here"/../migrations/*.sql | sort | tail -1)}"
+if [ $# -gt 0 ]; then migs=("$@"); else mapfile -t migs < <(grep -l 'function public.sentinela_audio_next' "$here"/../migrations/*.sql | sort); fi
 dir="$(mktemp -d /tmp/sentinela-pga.XXXXXX)"; port=55442
 run() { if [ "$(id -u)" = 0 ]; then setpriv --reuid=nobody --regid=nogroup --clear-groups "$@"; else "$@"; fi; }
 [ "$(id -u)" = 0 ] && chown nobody "$dir"
@@ -22,10 +22,10 @@ $P -c "create role anon; create role authenticated; create role service_role;
        create table public.wa_lid_phone_map (lid_id text primary key, phone_digits text);
        create table public.team_members (whatsapp_number text, evolution_phone text, notification_phone text, ativo boolean);
        create table public.lia_attendances (id uuid primary key, merged_into uuid, telefone_normalized text, whatsapp_lid text);
-       create table public.lead_activity_log (id uuid primary key default gen_random_uuid(), lead_id uuid, event_type text, dedupe_hash text, event_data jsonb);
-       create function public.sentinela_canonical_lead(p uuid) returns uuid language sql stable as 'select id from public.lia_attendances where id = p and merged_into is null';"
+       create table public.lead_activity_log (id uuid primary key default gen_random_uuid(), lead_id uuid, event_type text, dedupe_hash text, entity_id text, event_data jsonb);
+       create function public.sentinela_canonical_lead(p uuid) returns uuid language sql stable as 'select coalesce(merged_into, id) from public.lia_attendances where id = p';"
 $P -f "$base"
-$P -f "$mig"
+for m in "${migs[@]}"; do $P -f "$m"; done
 out="$($P -f "$here/sentinela-audio/test.sql" 2>&1 || true)"
 echo "$out" | grep -E 'ok:|FALHOU|ERROR' || true
 if echo "$out" | grep -qE 'FALHOU|ERROR'; then echo "FALHOU: etapas em sessão única"; exit 1; fi

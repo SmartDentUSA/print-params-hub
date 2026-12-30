@@ -491,6 +491,12 @@ export async function driveListPermissions(fileId: string): Promise<Array<{ type
   return data.permissions || [];
 }
 
+/** Dono, pasta e situação de um arquivo, para conferir antes de gravar nele. Lança erro se o arquivo não puder ser lido. */
+export async function driveGetOwnershipMeta(fileId: string): Promise<{ id: string; mimeType: string | null; parents: string[]; trashed: boolean; ownedByMe: boolean; owners: number }> {
+  const d = await driveFetch("gateway", `/files/${encodeURIComponent(fileId)}?fields=id,mimeType,parents,trashed,ownedByMe,owners(me)&supportsAllDrives=true`);
+  return { id: String(d.id), mimeType: d.mimeType ?? null, parents: Array.isArray(d.parents) ? d.parents.map(String) : [], trashed: !!d.trashed, ownedByMe: d.ownedByMe === true, owners: Array.isArray(d.owners) ? d.owners.length : 0 };
+}
+
 /** Cria ou substitui um Google Docs nativo a partir de HTML (pesquisável no Drive). Devolve o id. */
 export async function driveUpsertGoogleDoc(folderId: string, name: string, html: string, existingId?: string | null): Promise<string> {
   const boundary = `bdry_${crypto.randomUUID()}`;

@@ -1,6 +1,6 @@
 // Testes sintéticos: nenhum dado real, nenhuma chamada a banco, Drive ou serviço de transcrição.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { type AudioDeps, type AudioJob, type DocRow, phoneDocHtml, phoneDocName, phoneForms, transcribeFromBackup } from "./audio.ts";
+import { type AudioDeps, type AudioJob, type DocMeta, type DocRow, docWriteBlock, phoneDocHtml, phoneDocName, phoneForms, type RecoverDeps, recoverFromProvider, type RecoverRow, TRANSCRIBE_POOL, transcribeFromBackup } from "./audio.ts";
 import { retryTranscript, sha256Hex, type Transcript } from "./logic.ts";
 
 const enc = new TextEncoder();
@@ -137,12 +137,135 @@ Deno.test("serviço ocupado devolve as tentativas; recusa por saldo pausa a roti
   assert(paid.calls.pause && r.stop === paid.calls.pause);
 });
 
-Deno.test("tempo da rodada esgotado: o que não foi lido volta para a fila", async () => {
+Deno.test("tempo da rodada esgotado: nada é pedido ao serviço e tudo volta para a fila", async () => {
   const f = await fixture();
-  let t = Date.parse("2026-12-30T20:00:00Z");
-  const w = world(f.file, { now: () => new Date(t), transcribe: () => { t += 60_000; return Promise.resolve({ text: TEXT }); } });
-  const r = await transcribeFromBackup(f.job, w.deps, t + 30_000);
-  assertEquals([r.stop, r.counts, w.calls.released], ["tempo da rodada", { transcricao_done: 1 }, ["q-row-a2"]]);
+  const t = Date.parse("2026-12-30T20:00:00Z");
+  const w = world(f.file, { now: () => new Date(t) });
+  const r = await transcribeFromBackup(f.job, w.deps, t - 1);
+  assertEquals([r.stop, r.counts, w.calls.released, w.calls.transcribe], ["tempo da rodada", {}, ["q-row-a1", "q-row-a2"], 0]);
+});
+
+/** Arquivo sintético com vários áudios; `same` repete os bytes do primeiro em outra mensagem. */
+async function many(n: number, same: number[] = []) {
+  const audios = Array.from({ length: n }, (_, i) => ogg(same.includes(i) ? 3 : 3 + i * 2));
+  const rows = audios.map((_, i) => `row-${i}`);
+  const file = enc.encode((await Promise.all(audios.map((a, i) => line(rows[i], `M${i}`, a)))).join("\n") + "\n");
+  const job: AudioJob = {
+    file: { drive_file_id: "arqN", expected_sha256: await sha256Hex(file), bytes: file.length, row_ids: rows },
+    targets: await Promise.all(rows.map(async (r, i) => ({ id: `q-${r}`, message_row_id: r, message_id: `M${i}`, expected_sha256: await sha256Hex(audios[i]), seconds: 12, mimetype: "audio/ogg", attempts: 1 }))),
+  };
+  return { job, file: () => file.slice() };
+}
+
+Deno.test("lote por arquivo: uma leitura, no máximo 3 pedidos simultâneos, cada áudio gravado uma vez", async () => {
+  const f = await many(8);
+  let running = 0, peak = 0;
+  const w = world(f.file, { transcribe: async () => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 5)); running--; return { text: TEXT }; } });
+  const r = await transcribeFromBackup(f.job, w.deps, FAR);
+  assertEquals([r.counts, r.stop, w.calls.download, Object.keys(w.saved).length], [{ transcricao_done: 8 }, null, 1, 8]);
+  assert(peak <= TRANSCRIBE_POOL && peak > 1, `simultâneos: ${peak}`);
+});
+
+Deno.test("áudio repetido no mesmo arquivo: um único pedido ao serviço e a mesma transcrição nas duas mensagens", async () => {
+  const f = await many(3, [0, 2]);
+  const done = new Map<string, Transcript>();
+  let asked = 0;
+  const w = world(f.file, {
+    transcribe: () => { asked++; return Promise.resolve({ text: TEXT }); },
+    findTranscriptByHash: (sha) => Promise.resolve(done.get(sha) ?? null),
+  });
+  const save = w.deps.save;
+  w.deps.save = (id, patch) => { if (patch.transcript_status === "done") done.set(String(patch.sha256_original), { id, transcript: String(patch.transcript), transcript_status: "done", transcript_language: "pt" }); return save(id, patch); };
+  const r = await transcribeFromBackup(f.job, w.deps, FAR);
+  assertEquals([r.counts, asked], [{ transcricao_done: 3 }, 2]);
+  assertEquals([w.saved["q-row-2"].transcript, w.saved["q-row-2"].transcript_reused_from], [TEXT, "q-row-0"]);
+});
+
+Deno.test("serviço ocupado no meio do lote: o que já saiu fica gravado e o resto volta, sem transcrição inventada", async () => {
+  const f = await many(7);
+  let n = 0;
+  const w = world(f.file, { transcribe: () => ++n > 3 ? Promise.reject(new Error("503 Service Unavailable")) : Promise.resolve({ text: TEXT }) });
+  const r = await transcribeFromBackup(f.job, w.deps, FAR);
+  assertEquals([r.stop, r.counts], ["serviço de transcrição ocupado", { transcricao_done: 3 }]);
+  assertEquals(w.calls.released.sort(), ["q-row-3", "q-row-4", "q-row-5", "q-row-6"]);
+  assert(Object.values(w.saved).every((p) => p.transcript_status === "done" || !("transcript_status" in p)));
+});
+
+Deno.test("erro interno do serviço: tentativa contada, rodada interrompida e o restante devolvido", async () => {
+  const f = await many(7);
+  let n = 0;
+  const w = world(f.file, { transcribe: () => ++n > 3 ? Promise.reject(new Error("AI Gateway request failed (HTTP 500).")) : Promise.resolve({ text: TEXT }) });
+  const r = await transcribeFromBackup(f.job, w.deps, FAR);
+  assertEquals([r.stop, r.counts, n], ["serviço de transcrição com erro interno", { transcricao_done: 3, transcricao_failed: 3 }, 6]);
+  assertEquals(w.calls.released, ["q-row-6"]); // só o que nem chegou a ser pedido
+  assertEquals([w.saved["q-row-3"].transcript_status, w.saved["q-row-3"].transcript], ["failed", null]);
+});
+
+const DOC_OK: DocMeta = { mimeType: "application/vnd.google-apps.document", parents: ["pasta"], trashed: false, ownedByMe: true, owners: 1 };
+const OWNER = [{ type: "user", role: "owner" }];
+Deno.test("Doc existente: só recebe texto se continuar do dono, na pasta privada e sem outro acesso", () => {
+  assertEquals(docWriteBlock(DOC_OK, OWNER, "pasta"), null);
+  assertEquals(docWriteBlock(null, null, "pasta"), "documento inacessível");
+  assertEquals(docWriteBlock(DOC_OK, null, "pasta"), "documento inacessível");
+  assertEquals(docWriteBlock(DOC_OK, [...OWNER, { type: "anyone", role: "reader" }], "pasta"), "documento com acesso além do dono"); // link aberto depois
+  assertEquals(docWriteBlock(DOC_OK, [...OWNER, { type: "user", role: "writer" }], "pasta"), "documento com acesso além do dono"); // compartilhado com alguém
+  assertEquals(docWriteBlock(DOC_OK, [...OWNER, { type: "domain", role: "reader" }], "pasta"), "documento com acesso além do dono");
+  assertEquals(docWriteBlock(DOC_OK, [], "pasta"), "documento com acesso além do dono"); // sem lista de acessos não há prova
+  assertEquals(docWriteBlock({ ...DOC_OK, parents: ["outra"] }, OWNER, "pasta"), "documento fora da pasta privada"); // movido
+  assertEquals(docWriteBlock({ ...DOC_OK, parents: ["pasta", "outra"] }, OWNER, "pasta"), "documento fora da pasta privada");
+  assertEquals(docWriteBlock({ ...DOC_OK, ownedByMe: false }, OWNER, "pasta"), "dono do documento diverge"); // transferido
+  assertEquals(docWriteBlock({ ...DOC_OK, owners: 2 }, OWNER, "pasta"), "dono do documento diverge");
+  assertEquals(docWriteBlock({ ...DOC_OK, trashed: true }, OWNER, "pasta"), "documento na lixeira");
+  assertEquals(docWriteBlock({ ...DOC_OK, mimeType: "application/pdf" }, OWNER, "pasta"), "arquivo não é um Google Docs");
+});
+
+const RROW: RecoverRow = { id: "q1", message_row_id: "m1", instance_name: "inst", group_jid: "g@g.us", group_name: "Grupo", message_id: "MSGID0001", media_type: "audio", message_at: "2026-10-29T13:18:57Z", recovery_attempts: 0 };
+async function recoverWorld(bytes: Uint8Array, over: Partial<RecoverDeps> = {}) {
+  const saved: Record<string, unknown> = {};
+  const calls = { provider: 0, upload: 0, transcribe: 0 };
+  const stored = new Map<string, Uint8Array>();
+  const d: RecoverDeps = {
+    now: () => new Date("2026-12-30T21:00:00Z"),
+    source: async () => ({ base64: null, b64_chars: null, declared_sha256: hexToB64(await sha256Hex(bytes)), mimetype: "audio/ogg; codecs=opus", seconds: 12, caption: null, file_name: null, key: { id: "MSGID0001" } }),
+    provider: () => { calls.provider++; return Promise.resolve({ bytes, mime: "audio/ogg", note: "ok" }); },
+    upload: (_r, _n, b) => { calls.upload++; stored.set("novo", b); return Promise.resolve({ fileId: "novo", folderId: "priv" }); },
+    download: (id) => Promise.resolve(stored.get(id)!),
+    findTranscriptByHash: () => Promise.resolve(null),
+    transcribe: () => { calls.transcribe++; return Promise.resolve({ text: TEXT }); },
+    save: (_id, p) => { Object.assign(saved, p); return Promise.resolve(); },
+    ...over,
+  };
+  return { d, saved, calls };
+}
+
+Deno.test("áudio sem bytes: provedor sem a mídia ou com bytes diferentes → nada guardado, causa registrada, registro intacto", async () => {
+  const good = ogg(9);
+  const none = await recoverWorld(good, { provider: () => Promise.resolve({ bytes: null, mime: "", note: "resposta 400" }) });
+  const r1 = await recoverFromProvider(RROW, none.d);
+  assertEquals([r1.recovered, none.calls.upload, none.calls.transcribe, none.saved.recovery_attempts], [false, 0, 0, 1]);
+  assert(String(none.saved.recovery_note).includes("resposta 400") && !("status" in none.saved) && !("transcript" in none.saved));
+  const other = await recoverWorld(good, { provider: () => Promise.resolve({ bytes: ogg(10), mime: "audio/ogg", note: "ok" }) });
+  const r2 = await recoverFromProvider(RROW, other.d);
+  assertEquals([r2.recovered, other.calls.upload, other.calls.transcribe], [false, 0, 0]);
+  assert(r2.cause.includes("hash diferente") && !("status" in other.saved));
+  const nohash = await recoverWorld(good, { source: () => Promise.resolve({ base64: null, b64_chars: null, declared_sha256: null, mimetype: null, seconds: null, caption: null, file_name: null, key: { id: "x" } }) });
+  const r3 = await recoverFromProvider(RROW, nohash.d);
+  assertEquals([r3.recovered, nohash.calls.provider], [false, 0]);
+  const down = await recoverWorld(good, { provider: () => Promise.reject(new Error("timeout")) });
+  assertEquals((await recoverFromProvider(RROW, down.d)).recovered, false);
+});
+
+Deno.test("áudio sem bytes: bytes com hash idêntico ao declarado são guardados, relidos e transcritos", async () => {
+  const good = ogg(9);
+  const w = await recoverWorld(good);
+  const r = await recoverFromProvider(RROW, w.d);
+  assertEquals([r.recovered, w.calls.upload, w.calls.transcribe], [true, 1, 1]);
+  assertEquals([w.saved.status, w.saved.sha256_original, w.saved.sha256_restored, w.saved.transcript_status, w.saved.transcript, w.saved.drive_file_id],
+    ["stored", await sha256Hex(good), await sha256Hex(good), "done", TEXT, "novo"]);
+  // cópia guardada que volta diferente não conta
+  const bad = await recoverWorld(good, { download: () => Promise.resolve(ogg(4)) });
+  const rb = await recoverFromProvider(RROW, bad.d);
+  assert(!rb.recovered && !("status" in bad.saved) && bad.calls.transcribe === 0);
 });
 
 Deno.test("transcrição tardia de mídia nova marca o Doc e a ficha para atualização", async () => {

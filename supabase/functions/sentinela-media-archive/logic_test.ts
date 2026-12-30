@@ -2,7 +2,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   classifyTranscript, declaredShaHex, decideTimeline, type Deps, fileName, folderIsRestricted, type MediaRow, parseManifest, processMedia,
-  retryTranscript, sha256Hex, type Source, type TimelineCandidate, timelineEvent, verifyProof,
+  retryTranscript, sha256Hex, type Source, type TimelineCandidate, timelineEvent, timelineOutcome, verifyProof,
 } from "./logic.ts";
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -225,4 +225,18 @@ Deno.test("conferência da cópia original: hash e ordem dos IDs", async () => {
   assertEquals((await verifyProof({ expected_sha256: sha, kind: "jsonl", row_ids: ["r1", "r2"] }, bytes)).ok, true);
   assertEquals((await verifyProof({ expected_sha256: sha, kind: "jsonl", row_ids: ["r2", "r1"] }, bytes)).error, "ID da linha 1 difere do manifesto");
   assertEquals((await verifyProof({ expected_sha256: "0".repeat(64), kind: "jsonl", row_ids: ["r1", "r2"] }, bytes)).ok, false);
+});
+
+Deno.test("ficha: inserção descartada pelo histórico nunca conta como registrada sem o evento desta mensagem", () => {
+  assertEquals(timelineOutcome(1, "m1", [], []), { status: "logged", reason: null });
+  // reexecução: o evento desta mesma mensagem já existe
+  assertEquals(timelineOutcome(0, "m1", [{ entity_id: "m1" }], []), { status: "logged", reason: null });
+  // o evento é de outra captura da MESMA mensagem: fica como captura duplicada, não como registrada
+  assertEquals(timelineOutcome(0, "m1", [{ entity_id: "m2" }], ["m2"]), { status: "skipped", reason: "captura_duplicada" });
+  // descartada e nenhum evento existe: erro, para tentar de novo
+  assertEquals(timelineOutcome(0, "m1", [], []).status, "error");
+  // a chave está com um evento de outra mensagem, ou repetida: erro, nada é dado como feito
+  assertEquals(timelineOutcome(0, "m1", [{ entity_id: "zz" }], []).status, "error");
+  assertEquals(timelineOutcome(0, "m1", [{ entity_id: null }], []).status, "error");
+  assertEquals(timelineOutcome(0, "m1", [{ entity_id: "m1" }, { entity_id: "m2" }], ["m2"]).status, "error");
 });

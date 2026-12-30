@@ -29069,6 +29069,9 @@ export type Database = {
           phone_doc_key: string | null
           phone_doc_synced_at: string | null
           phone_status: string | null
+          recovery_attempts: number
+          recovery_checked_at: string | null
+          recovery_note: string | null
           restored_verified_at: string | null
           sender_e164: string | null
           sender_is_team: boolean | null
@@ -29079,7 +29082,9 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_checked_at: string | null
           timeline_dirty: boolean
+          timeline_note: string | null
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
@@ -29124,6 +29129,9 @@ export type Database = {
           phone_doc_key?: string | null
           phone_doc_synced_at?: string | null
           phone_status?: string | null
+          recovery_attempts?: number
+          recovery_checked_at?: string | null
+          recovery_note?: string | null
           restored_verified_at?: string | null
           sender_e164?: string | null
           sender_is_team?: boolean | null
@@ -29134,7 +29142,9 @@ export type Database = {
           size_bytes?: number | null
           stable_key: string
           status?: string
+          timeline_checked_at?: string | null
           timeline_dirty?: boolean
+          timeline_note?: string | null
           transcript?: string | null
           transcript_attempts?: number
           transcript_error?: string | null
@@ -29178,6 +29188,9 @@ export type Database = {
           phone_doc_key?: string | null
           phone_doc_synced_at?: string | null
           phone_status?: string | null
+          recovery_attempts?: number
+          recovery_checked_at?: string | null
+          recovery_note?: string | null
           restored_verified_at?: string | null
           sender_e164?: string | null
           sender_is_team?: boolean | null
@@ -29188,7 +29201,9 @@ export type Database = {
           size_bytes?: number | null
           stable_key?: string
           status?: string
+          timeline_checked_at?: string | null
           timeline_dirty?: boolean
+          timeline_note?: string | null
           transcript?: string | null
           transcript_attempts?: number
           transcript_error?: string | null
@@ -48237,6 +48252,9 @@ export type Database = {
           phone_doc_key: string | null
           phone_doc_synced_at: string | null
           phone_status: string | null
+          recovery_attempts: number
+          recovery_checked_at: string | null
+          recovery_note: string | null
           restored_verified_at: string | null
           sender_e164: string | null
           sender_is_team: boolean | null
@@ -48247,7 +48265,9 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_checked_at: string | null
           timeline_dirty: boolean
+          timeline_note: string | null
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
@@ -48332,6 +48352,9 @@ export type Database = {
           phone_doc_key: string | null
           phone_doc_synced_at: string | null
           phone_status: string | null
+          recovery_attempts: number
+          recovery_checked_at: string | null
+          recovery_note: string | null
           restored_verified_at: string | null
           sender_e164: string | null
           sender_is_team: boolean | null
@@ -48342,7 +48365,9 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_checked_at: string | null
           timeline_dirty: boolean
+          timeline_note: string | null
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
