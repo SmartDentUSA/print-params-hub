@@ -174,6 +174,58 @@ export function docWriteBlock(meta: DocMeta | null, perms: Array<{ type?: string
   return null;
 }
 
+// ---------- Doc novo: nasce vazio e com nome neutro; só recebe nome e texto depois de conferido ----------
+export const NEUTRAL_DOC_NAME = "Sentinela | documento em preparo";
+export type NewDocDeps = {
+  /** Cria o Doc vazio, com nome neutro, na subpasta privada. */
+  createEmpty(name: string): Promise<string>;
+  /** Motivo para não gravar no Doc (docWriteBlock) ou null. */
+  block(docId: string): Promise<string | null>;
+  /** A subpasta continua só do dono? */
+  folderPrivate(): Promise<boolean>;
+  write(docId: string, name: string, html: string): Promise<void>;
+  /** Guarda (ou esquece, com null) o Doc vazio ainda sem texto, para ser reaproveitado na rodada seguinte. */
+  remember(docId: string | null): Promise<void>;
+};
+
+/** Nenhum nome com telefone e nenhum texto chegam ao Drive antes de o Doc vazio provar dono, pasta e acessos. Depois de escrito, é conferido de novo.
+ *  Nunca altera permissão, move ou apaga: se algo divergir, devolve o motivo e nada mais é gravado. */
+export async function writeNewDoc(name: string, html: string, pending: string | null, d: NewDocDeps): Promise<{ docId: string; block: string | null; created: boolean; written: boolean }> {
+  let docId = pending, created = false;
+  if (!docId) { docId = await d.createEmpty(NEUTRAL_DOC_NAME); created = true; await d.remember(docId); }
+  if (!(await d.folderPrivate())) return { docId, block: "subpasta sem garantia de privacidade", created, written: false };
+  const before = await d.block(docId);
+  if (before) {
+    // Doc vazio reaproveitado que sumiu ou foi para a lixeira: é esquecido (continua vazio e sem dados); a próxima rodada cria outro.
+    if (!created && (before === "documento inacessível" || before === "documento na lixeira")) await d.remember(null);
+    return { docId, block: before, created, written: false };
+  }
+  await d.write(docId, name, html);
+  await d.remember(null);
+  return { docId, block: await d.block(docId), created, written: true };
+}
+
+// ---------- Índice privado: mês → telefone → documento ----------
+export const INDEX_DOC_NAME = "Sentinela | Índice das transcrições de áudio por mês e telefone";
+export type IndexRow = { month: string; key: string; doc: string; n: number; first_at: string; last_at: string; synced_at: string | null };
+export const indexSignature = (rows: IndexRow[]) => `${rows.length}:${rows.reduce((s, r) => s + Number(r.n), 0)}:${rows.reduce((m, r) => (r.synced_at && r.synced_at > m ? r.synced_at : m), "")}`;
+
+export function indexDocHtml(rows: IndexRow[]): string {
+  const months = [...new Set(rows.map((r) => r.month))].sort().reverse();
+  const body = months.map((mo) => {
+    const items = rows.filter((r) => r.month === mo).sort((a, b) => a.key.localeCompare(b.key)).map((r) => {
+      const f = phoneForms(r.key);
+      const label = f ? `${esc(f.e164)} · ${esc(f.plain)}${f.national ? ` · ${esc(f.national)}` : ""}` : "sem telefone confirmado";
+      const a = brtStamp(r.first_at), b = brtStamp(r.last_at);
+      return `<p>${label} — ${r.n} áudio(s), ${a.day}${b.day !== a.day ? ` a ${b.day}` : ""} — <a href="https://docs.google.com/document/d/${esc(r.doc)}/edit">${esc(phoneDocName(r.key))}</a></p>`;
+    }).join("");
+    return `<h2>${esc(mo)}</h2>${items}`;
+  }).join("");
+  return `<html><body><h1>Sentinela — índice das transcrições de áudio</h1>` +
+    `<p>Um documento por telefone do remetente. Para achar um contato, pesquise no Drive o número completo, só com dígitos (país + DDD + número), ou com o sinal de mais na frente. Cada documento traz data e hora de Brasília, grupo, captura, referência do áudio original e o texto integral.</p>` +
+    `<p>${rows.length} entrada(s) em ${months.length} mês(es).</p>${body || "<p>Nenhuma transcrição gravada ainda.</p>"}</body></html>`;
+}
+
 // ---------- Áudio sem bytes em nenhuma cópia: consulta ao provedor pelo identificador da mensagem ----------
 export type RecoverRow = Pick<MediaRow, "id" | "message_row_id" | "instance_name" | "group_jid" | "group_name" | "message_id" | "media_type" | "message_at"> & { recovery_attempts?: number | null };
 export type RecoverDeps = {

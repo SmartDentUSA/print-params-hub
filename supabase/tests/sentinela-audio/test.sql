@@ -107,8 +107,9 @@ begin
 
   -- Ficha: registrado com falha, a transcrição chega depois na MESMA chave
   r := public.sentinela_timeline_candidates(50);
-  perform public.t_assert((select count(*) = 1 and bool_and(c->>'message_id' = 'A1' and c->'media'->>'transcript_status' = 'failed' and c->'media'->>'transcript' is null) from jsonb_array_elements(r) c where c->>'media_type' = 'audio' and c->>'canonical_lead_id' = lead::text),
-    'ficha: áudio com cópia validada vira candidato mesmo com a transcrição em falha');
+  perform public.t_assert((select count(*) = 1 and bool_and(c->>'message_id' = 'A1' and c->'media'->>'transcript_status' = 'failed' and c->'media'->>'transcript' is null) from jsonb_array_elements(r) c where c->>'media_type' = 'audio' and c->>'lead_id' = lead::text)
+      and (select count(*) = 1 and bool_and(c->>'strong_lead' = lead::text) from jsonb_array_elements(r) c where c->>'message_id' = 'A2'),
+    'ficha: áudio com cópia validada vira candidato mesmo com a transcrição em falha; o áudio sem lead do mesmo número completo entra só com a prova');
   i := (public.a('A1')).message_row_id;
   insert into public.sentinela_timeline_log(message_row_id, lead_id, status, dedupe_hash) values (i, lead, 'logged', 'sentinela:g@g.us:A1:' || lead);
   insert into public.lead_activity_log(lead_id, event_type, dedupe_hash, entity_id, event_data) values (lead, 'sentinela_interacao_monitorada', 'sentinela:g@g.us:A1:' || lead, i::text,
@@ -123,7 +124,7 @@ begin
     from public.lead_activity_log where event_type = 'sentinela_interacao_monitorada')
     and (select event_data = '{"nota": "intocado"}' from public.lead_activity_log where event_type = 'outro_evento') and (select count(*) = 2 from public.lead_activity_log),
     'falha → sucesso: a transcrição tardia atualiza o MESMO evento, sem duplicar e sem tocar em outros');
-  perform public.t_assert(public.sentinela_timeline_refresh(100) = 0 and not (public.a('A1')).timeline_dirty and not (public.a('A2')).timeline_dirty, 'reexecução não altera nada; áudio sem lead não gera evento');
+  perform public.t_assert(public.sentinela_timeline_refresh(100) = 0 and not (public.a('A1')).timeline_dirty and (public.a('A2')).timeline_note = 'aguardando_registro' and (select count(*) = 2 from public.lead_activity_log), 'reexecução não altera nada; a atualização da ficha nunca cria evento');
   r := public.sentinela_audio_doc_rows('+5516999990001');
   perform public.t_assert(jsonb_array_length(r) = 2 and (select bool_or(x->>'lead_e164' = '+5516999990001') and bool_or(x->>'lead_e164' is null) from jsonb_array_elements(r) x), 'telefone do lead só no áudio com ficha confirmada');
 
@@ -215,6 +216,77 @@ begin
   perform public.t_assert((public.a('J1')).timeline_dirty and (public.a('J1')).timeline_note = 'lead_canonico_mudou' and (select count(*) = n from public.lead_activity_log)
     and (select status = 'logged' from public.sentinela_timeline_log where message_row_id = i)
     and (select event_data = '{"transcricao": null}' from public.lead_activity_log where dedupe_hash = 'sentinela:g@g.us:J1:' || l3), 'cadastro unido depois: nada é criado nem alterado');
+
+  -- ===== vínculo por número COMPLETO de um único cadastro (nunca por variação do nono dígito) =====
+  declare r1 uuid := '00000000-0000-0000-0000-0000000000d1'; x1 uuid := '00000000-0000-0000-0000-0000000000d2'; x2 uuid := '00000000-0000-0000-0000-0000000000d3';
+    v1 uuid := '00000000-0000-0000-0000-0000000000d4'; t1 uuid := '00000000-0000-0000-0000-0000000000d5'; w1 uuid := '00000000-0000-0000-0000-0000000000d6';
+    y1 uuid := '00000000-0000-0000-0000-0000000000d7'; y2 uuid := '00000000-0000-0000-0000-0000000000d8'; mine text[] := array['R1','R2','O1','X1','V1','T1','W1','Y1','M1','S1','FM','D2'];
+    got text[]; ro uuid; oo uuid; before int;
+  begin
+    insert into public.lia_attendances(id, telefone_normalized, telefone_raw, wa_phone, is_test, whatsapp_lid) values
+      (r1, '+5516991112222', '+55 (16) 9111-2222', null, false, null),   -- cadastro gravou o nono dígito; o informado é igual ao do WhatsApp
+      (x1, '+5516981113333', '55 16 8111-3333', null, false, null), (x2, '+5516981113333', null, null, false, null),   -- dois cadastros para o mesmo número
+      (v1, '+5516971114444', null, null, false, null),                   -- só a variação com nono dígito
+      (t1, '+5516961115555', '551661115555', null, true, null),          -- cadastro de teste
+      (w1, null, null, '551651116666', false, null),                     -- só o número do WhatsApp
+      (y1, '+5516941117777', '551641117777', null, false, null), (y2, null, null, null, false, '777');  -- identificador do WhatsApp é de outro cadastro
+    insert into public.wa_lid_phone_map(lid_id, phone_digits) values ('777', '551641117777');
+    ro := public.a_msg('R1', '551691112222', '551691112222@s.whatsapp.net', r1);
+    perform public.a_msg('R2', '551691112222', '551691112222@s.whatsapp.net', r1);
+    oo := public.a_msg('O1', '551691112222', '551691112222@s.whatsapp.net');
+    perform public.a_msg('X1', '551681113333', '551681113333@s.whatsapp.net', x1);
+    perform public.a_msg('V1', '551671114444', '551671114444@s.whatsapp.net', v1);
+    perform public.a_msg('T1', '551661115555', '551661115555@s.whatsapp.net', t1);
+    perform public.a_msg('W1', '551651116666', '551651116666@s.whatsapp.net');
+    perform public.a_msg('Y1', null, '777@lid');
+    perform public.a_msg('M1', '551691112222', '551691112222@s.whatsapp.net', v1);            -- a mensagem aponta outro lead
+    perform public.a_msg('S1', '5516977770008', '5516977770008@s.whatsapp.net', l2);          -- remetente da equipe
+    perform public.a_msg('FM', '551691112222', '551691112222@s.whatsapp.net');                -- enviada pela própria conta
+    perform public.a_msg('D2', '551691112222', '551691112222@s.whatsapp.net', r1);            -- outra captura já tratada
+    update public.sentinela_group_messages set from_me = true where message_id = 'FM';
+    perform public.sentinela_audio_prepare(300);
+    update public.sentinela_media_archive set status = 'backup_verified', transcript_status = 'done', transcript = 'texto ' || message_id, phone_doc_dirty = false where message_id = any(mine);
+    insert into public.sentinela_timeline_log(message_row_id, lead_id, status, reason)
+    select m.id, m.lead_id, 'skipped', case m.message_id when 'D2' then 'captura_duplicada' when 'S1' then 'remetente_interno' else 'vinculo_nao_confirmado' end
+      from public.sentinela_group_messages m where m.message_id in ('R1','X1','V1','T1','M1','S1','D2');
+    perform public.t_assert((select array_agg(m.message_id || ':' || e.verdict order by m.message_id) from public.sentinela_group_messages m cross join lateral sentinela_archive.audio_lead_evidence(m.id) e where m.message_id = any(mine))
+      = array['D2:comprovado','FM:direcao_nao_comprovada','M1:lead_da_mensagem_diverge','O1:comprovado','R1:comprovado','R2:comprovado','S1:remetente_interno','T1:lead_teste','V1:so_variante','W1:comprovado','X1:telefone_compartilhado','Y1:identificador_de_outro_cadastro'],
+      'prova de identidade: só número completo de um único cadastro, fora da equipe, não teste, sem conflito');
+    r := public.sentinela_timeline_candidates(300);
+    got := (select array_agg(c->>'message_id' order by c->>'message_id') from jsonb_array_elements(r) c where c->>'message_id' = any(mine));
+    perform public.t_assert(got = array['O1','R1','R2','W1'], 'candidatos novos: só os comprovados (antes não registrado, sem lead, ou ainda sem registro): ' || got::text);
+    perform public.t_assert((select bool_and(c->>'strong_lead' = c->>'canonical_lead_id' and (c->>'strong_lead')::uuid = case when c->>'message_id' = 'W1' then w1 else r1 end)
+        from jsonb_array_elements(r) c where c->>'message_id' = any(mine)) and (select count(*) = count(distinct c->>'id') from jsonb_array_elements(r) c), 'cada candidato traz o lead comprovado, uma vez só');
+    perform public.t_assert(not exists (select 1 from public.lia_attendances where id not in (lead, l2, l3, r1, x1, x2, v1, t1, w1, y1, y2, '00000000-0000-0000-0000-0000000000a4'))
+      and (select lead_id is null from public.sentinela_group_messages where id = oo), 'nenhum lead criado e a mensagem original segue sem alteração');
+    -- a rotina registra R1 (antes não registrado) e O1 (sem lead na mensagem)
+    update public.sentinela_timeline_log set status = 'logged', reason = null, lead_id = r1, dedupe_hash = 'sentinela:g@g.us:R1:' || r1 where message_row_id = ro;
+    insert into public.sentinela_timeline_log(message_row_id, lead_id, status, dedupe_hash) values (oo, r1, 'logged', 'sentinela:g@g.us:O1:' || r1);
+    insert into public.lead_activity_log(lead_id, event_type, dedupe_hash, entity_id, event_data) values
+      (r1, ev, 'sentinela:g@g.us:R1:' || r1, ro::text, '{"transcricao": null}'), (r1, ev, 'sentinela:g@g.us:O1:' || r1, oo::text, '{"transcricao": null}');
+    update public.sentinela_media_archive set timeline_dirty = true, phone_doc_file_id = 'doc-r' where message_id in ('R1','O1');
+    before := (select count(*) from public.lead_activity_log);
+    perform public.sentinela_timeline_refresh(100);
+    perform public.t_assert((select count(*) = 2 and bool_and(event_data->>'transcricao' = 'texto ' || split_part(dedupe_hash, ':', 3) and event_data->>'drive_doc_link' like '%doc-r%') from public.lead_activity_log where lead_id = r1)
+      and not (public.a('R1')).timeline_dirty and not (public.a('O1')).timeline_dirty and (select count(*) = before from public.lead_activity_log),
+      'registro comprovado: a transcrição entra no evento exato, inclusive da mensagem sem lead, sem evento novo');
+    r := public.sentinela_timeline_candidates(300);
+    perform public.t_assert((select array_agg(c->>'message_id' order by c->>'message_id') from jsonb_array_elements(r) c where c->>'message_id' = any(mine)) = array['R2','W1'], 'registrados não voltam como candidatos');
+    r := public.sentinela_audio_doc_rows('+551691112222');
+    perform public.t_assert((select count(*) filter (where x->>'lead_e164' = '+5516991112222') = 2 and count(*) filter (where x->>'lead_e164' is null) >= 3 from jsonb_array_elements(r) x), 'Doc mostra o telefone do cadastro só nos áudios registrados na ficha');
+    -- aparece um segundo cadastro com o mesmo número: a prova cai e nada mais é escrito nos eventos
+    insert into public.lia_attendances(id, telefone_raw) values ('00000000-0000-0000-0000-0000000000d9', '551691112222');
+    update public.sentinela_media_archive set timeline_dirty = true, transcript = 'outro texto' where message_id in ('R1','O1');
+    perform public.sentinela_timeline_refresh(100);
+    perform public.t_assert((select bool_and(event_data->>'transcricao' like 'texto %') from public.lead_activity_log where lead_id = r1)
+      and (public.a('R1')).timeline_note = 'vinculo_nao_confirmado' and (public.a('O1')).timeline_note = 'sem_lead'
+      and not exists (select 1 from jsonb_array_elements(public.sentinela_timeline_candidates(300)) c where c->>'message_id' = any(mine) and c->>'message_id' <> 'W1' and (c->>'strong_lead' is not null or c->>'message_id' <> 'R2')), 'número que passou a ter dois cadastros: nenhum evento alterado, nenhum candidato com prova');
+    delete from public.lia_attendances where id = '00000000-0000-0000-0000-0000000000d9';
+    r := public.sentinela_audio_identity_report();
+    perform public.t_assert((r->>'eventos_duplicados')::int = 0 and (r->>'equipe_com_evento')::int = 1 and (r->>'comprovados_sem_registro')::int >= 2, 'relatório de identidade: ' || (r - 'por_situacao')::text);
+    r := public.sentinela_audio_index_rows();
+    perform public.t_assert(jsonb_array_length(r) >= 1 and (select bool_and(x->>'doc' is not null and x->>'month' ~ '^\d{4}-\d{2}$') from jsonb_array_elements(r) x), 'índice: só documentos gravados, por mês e telefone');
+  end;
 
   -- reexecução: nenhuma linha nova, nenhuma duplicata por chave
   n := (select count(*) from public.lead_activity_log);

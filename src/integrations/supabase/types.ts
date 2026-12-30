@@ -48323,6 +48323,14 @@ export type Database = {
       }
       sentinela_audio_doc_keys: { Args: { p_limit: number }; Returns: string[] }
       sentinela_audio_doc_rows: { Args: { p_key: string }; Returns: Json }
+      sentinela_audio_identity_report: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      sentinela_audio_index_rows: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       sentinela_audio_next: {
         Args: { p_limit: number; p_max_bytes: number }
         Returns: Json

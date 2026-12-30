@@ -497,6 +497,23 @@ export async function driveGetOwnershipMeta(fileId: string): Promise<{ id: strin
   return { id: String(d.id), mimeType: d.mimeType ?? null, parents: Array.isArray(d.parents) ? d.parents.map(String) : [], trashed: !!d.trashed, ownedByMe: d.ownedByMe === true, owners: Array.isArray(d.owners) ? d.owners.length : 0 };
 }
 
+/** Cria um Google Docs nativo VAZIO (sem conteúdo), para conferir dono e acessos antes de escrever qualquer texto. Devolve o id. */
+export async function driveCreateEmptyGoogleDoc(folderId: string, name: string): Promise<string> {
+  const data = await driveFetch("gateway", "/files?fields=id&supportsAllDrives=true", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.document", parents: [folderId] }),
+  });
+  return data.id as string;
+}
+
+/** Texto puro de um Google Docs (exportação), para conferência interna. */
+export async function driveExportText(fileId: string): Promise<string> {
+  const resp = await fetch(`${GATEWAY_BASE}${DRIVE_PATH}/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent("text/plain")}`, { headers: gwHeaders() });
+  if (!resp.ok) throw new Error(`Drive export ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  return await resp.text();
+}
+
 /** Cria ou substitui um Google Docs nativo a partir de HTML (pesquisável no Drive). Devolve o id. */
 export async function driveUpsertGoogleDoc(folderId: string, name: string, html: string, existingId?: string | null): Promise<string> {
   const boundary = `bdry_${crypto.randomUUID()}`;

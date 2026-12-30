@@ -221,7 +221,7 @@ export async function retryTranscript(row: MediaRow, d: Deps): Promise<Patch> {
 // ---------- Timeline do lead ----------
 export type TimelineCandidate = {
   id: string; instance_name: string; message_id: string; group_jid: string | null; group_name: string | null; is_group: boolean | null;
-  sender_phone: string | null; sender_jid: string | null; sender_name: string | null; lead_id: string; canonical_lead_id: string | null;
+  sender_phone: string | null; sender_jid: string | null; sender_name: string | null; lead_id: string | null; canonical_lead_id: string | null; strong_lead?: string | null;
   phone_matches: string[]; lid_match: string | null; sender_is_team?: boolean | null; message_text: string | null; media_type: string; at: string; attempts?: number;
   sentiment?: string | null; intent?: string | null; urgency?: string | null; topics?: string[] | null; product_mentions?: string[] | null;
   competitor_mentions?: string[] | null; pain_points?: string[] | null; buy_signals?: boolean | null;
@@ -230,11 +230,15 @@ export type TimelineCandidate = {
 
 /** Só registra quando o vínculo com o lead é comprovado: telefone de um único cadastro ou identificador do WhatsApp do próprio lead. */
 export function decideTimeline(c: TimelineCandidate): { action: "log"; leadId: string } | { action: "skip"; reason: string } {
-  const lead = c.canonical_lead_id;
+  // Prova completa vinda do banco (áudio): número inteiro do remetente igual ao de um único cadastro, sem outro candidato.
+  const strong = c.strong_lead ?? null;
+  const lead = c.canonical_lead_id ?? strong;
   if (!lead) return { action: "skip", reason: "lead_inexistente" };
   // Remetente da equipe (ou cadastro de lead com celular de alguém da equipe) nunca vira interação do lead.
   if (c.sender_is_team) return { action: "skip", reason: "remetente_interno" };
-  if (c.sender_phone) {
+  if (strong) {
+    if (strong !== lead) return { action: "skip", reason: "vinculo_nao_confirmado" };
+  } else if (c.sender_phone) {
     if (c.phone_matches.length > 1) return { action: "skip", reason: "telefone_compartilhado" };
     if (c.phone_matches[0] !== lead) return { action: "skip", reason: "vinculo_nao_confirmado" };
   } else if (!c.lid_match || c.lid_match !== lead) {

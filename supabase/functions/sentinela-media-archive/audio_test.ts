@@ -306,3 +306,68 @@ Deno.test("Doc sem telefone: marcado como não confirmado, sem número algum", (
   assert(html.includes("não confirmado") && !/\+?55\d{10,11}/.test(html.replace(/120363@g\.us\S*/g, "")));
   assert(phoneDocHtml("sem-telefone:2026-12", []).includes("Nenhum áudio neste documento"));
 });
+
+// ---------- Doc novo: vazio e neutro antes de qualquer dado ----------
+import { INDEX_DOC_NAME, indexDocHtml, indexSignature, NEUTRAL_DOC_NAME, type NewDocDeps, writeNewDoc } from "./audio.ts";
+function docWorld(over: Partial<NewDocDeps> = {}) {
+  const log: string[] = [];
+  let pending: string | null = null;
+  const d: NewDocDeps = {
+    createEmpty: (name) => { log.push(`create:${name}`); return Promise.resolve("novo"); },
+    block: (id) => { log.push(`block:${id}`); return Promise.resolve(null); },
+    folderPrivate: () => { log.push("folder"); return Promise.resolve(true); },
+    write: (id, name) => { log.push(`write:${id}:${name}`); return Promise.resolve(); },
+    remember: (id) => { pending = id; log.push(`remember:${id}`); return Promise.resolve(); },
+    ...over,
+  };
+  return { d, log, pending: () => pending };
+}
+const NAME = "Sentinela | Áudios transcritos | +5516999990001 | 5516999990001";
+Deno.test("Doc novo: nasce vazio e com nome neutro; nome e texto só depois de conferir pasta, dono e acessos, e é conferido de novo", async () => {
+  const w = docWorld();
+  const r = await writeNewDoc(NAME, "<html>texto</html>", null, w.d);
+  assertEquals(r, { docId: "novo", block: null, created: true, written: true });
+  assertEquals(w.log, [`create:${NEUTRAL_DOC_NAME}`, "remember:novo", "folder", "block:novo", `write:novo:${NAME}`, "remember:null", "block:novo"]);
+  assert(!NEUTRAL_DOC_NAME.match(/\d/), "nome neutro sem número");
+});
+Deno.test("Doc novo com acesso além do dono: nenhum nome ou texto é gravado e o vazio fica guardado para a próxima rodada", async () => {
+  const w = docWorld({ block: () => Promise.resolve("documento com acesso além do dono") });
+  const r = await writeNewDoc(NAME, "<html>texto</html>", null, w.d);
+  assertEquals([r.block, r.written, w.pending()], ["documento com acesso além do dono", false, "novo"]);
+  assert(!w.log.some((l) => l.startsWith("write")));
+});
+Deno.test("Doc novo: subpasta que deixou de ser privada impede a gravação", async () => {
+  const w = docWorld({ folderPrivate: () => Promise.resolve(false) });
+  const r = await writeNewDoc(NAME, "x", null, w.d);
+  assertEquals([r.block, r.written], ["subpasta sem garantia de privacidade", false]);
+  assert(!w.log.some((l) => l.startsWith("write")));
+});
+Deno.test("Doc novo: o vazio de uma rodada interrompida é reaproveitado (sem criar outro); se sumiu, é esquecido sem gravar", async () => {
+  const w = docWorld();
+  const r = await writeNewDoc(NAME, "x", "antigo", w.d);
+  assertEquals([r.docId, r.created, r.written], ["antigo", false, true]);
+  assert(!w.log.some((l) => l.startsWith("create")));
+  let pend: string | null = "antigo";
+  const g = docWorld({ block: () => Promise.resolve("documento na lixeira"), remember: (id) => { pend = id; return Promise.resolve(); } });
+  const q = await writeNewDoc(NAME, "x", "antigo", g.d);
+  assertEquals([q.written, q.block, pend], [false, "documento na lixeira", null]);
+});
+Deno.test("Doc novo: acesso que aparece depois da gravação é sinalizado", async () => {
+  let n = 0;
+  const w = docWorld({ block: () => Promise.resolve(n++ ? "documento com acesso além do dono" : null) });
+  const r = await writeNewDoc(NAME, "x", null, w.d);
+  assertEquals([r.written, r.block], [true, "documento com acesso além do dono"]);
+});
+Deno.test("Índice: mês → telefone → documento, com o número nas duas formas; assinatura muda só quando o conteúdo muda", () => {
+  const rows = [
+    { month: "2026-12", key: "+5516999990001", doc: "d1", n: 2, first_at: "2026-12-10T12:00:00Z", last_at: "2026-12-11T12:00:00Z", synced_at: "2026-12-30T21:00:00Z" },
+    { month: "2026-11", key: "+5516999990001", doc: "d1", n: 1, first_at: "2026-11-10T12:00:00Z", last_at: "2026-11-10T12:00:00Z", synced_at: "2026-12-30T20:00:00Z" },
+    { month: "2026-12", key: "sem-telefone:2026-12", doc: "d2", n: 3, first_at: "2026-12-10T12:00:00Z", last_at: "2026-12-10T12:00:00Z", synced_at: null },
+  ];
+  const html = indexDocHtml(rows);
+  assert(html.indexOf("2026-12") < html.indexOf("2026-11"));
+  assert(html.includes("+5516999990001") && html.includes("5516999990001") && html.includes("document/d/d1/edit") && html.includes("sem telefone confirmado"));
+  assertEquals(indexSignature(rows), indexSignature([...rows].reverse()));
+  assert(indexSignature(rows) !== indexSignature([{ ...rows[0], n: 3 }, rows[1], rows[2]]));
+  assert(!INDEX_DOC_NAME.match(/\d/));
+});

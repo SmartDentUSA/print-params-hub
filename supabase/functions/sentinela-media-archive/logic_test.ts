@@ -240,3 +240,14 @@ Deno.test("ficha: inserção descartada pelo histórico nunca conta como registr
   assertEquals(timelineOutcome(0, "m1", [{ entity_id: null }], []).status, "error");
   assertEquals(timelineOutcome(0, "m1", [{ entity_id: "m1" }, { entity_id: "m2" }], ["m2"]).status, "error");
 });
+
+Deno.test("ficha: prova completa do banco (número inteiro de um único cadastro) vale para áudio sem lead ou com telefone gravado em outra grafia", () => {
+  const base = { id: "m1", instance_name: "i", message_id: "X", group_jid: "g@g.us", group_name: "G", is_group: true, sender_phone: "551691112222", sender_jid: "551691112222@s.whatsapp.net", sender_name: "F",
+    lead_id: null, canonical_lead_id: null, phone_matches: [], lid_match: null, message_text: null, media_type: "audio", at: "2026-12-10T12:00:00Z" };
+  assertEquals(decideTimeline({ ...base, canonical_lead_id: "L1", strong_lead: "L1" }), { action: "log", leadId: "L1" });           // sem lead na mensagem: o banco devolve o comprovado
+  assertEquals(decideTimeline({ ...base, lead_id: "L1", canonical_lead_id: "L1", strong_lead: "L1" }), { action: "log", leadId: "L1" });
+  assertEquals(decideTimeline({ ...base, lead_id: "L1", canonical_lead_id: "L1", strong_lead: null }), { action: "skip", reason: "vinculo_nao_confirmado" }); // só variação: continua fora
+  assertEquals(decideTimeline({ ...base, strong_lead: null }), { action: "skip", reason: "lead_inexistente" });
+  assertEquals(decideTimeline({ ...base, lead_id: "L2", canonical_lead_id: "L2", strong_lead: "L1" }), { action: "skip", reason: "vinculo_nao_confirmado" }); // nunca troca o lead da mensagem
+  assertEquals(decideTimeline({ ...base, canonical_lead_id: "L1", strong_lead: "L1", sender_is_team: true }), { action: "skip", reason: "remetente_interno" });
+});

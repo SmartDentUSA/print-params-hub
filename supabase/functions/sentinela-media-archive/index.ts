@@ -6,13 +6,16 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { driveDownloadFile, driveEnsureFolder, driveFindChild, driveGetFileMeta, driveGetOwnershipMeta, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
+import { driveDownloadFile, driveEnsureFolder, driveFindChild, driveGetFileMeta, driveGetOwnershipMeta, driveCreateEmptyGoogleDoc, driveExportText, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
 import {
   brtStamp, decideTimeline, decodeBase64, type Deps, folderIsRestricted, MAX_B64_CHARS, type MediaRow, parseManifest, processMedia,
   retryTranscript, safeGroupLabel, timelineDedupe, type TimelineCandidate, timelineEvent, timelineOutcome, TRANSCRIBE_MODEL, verifyProof,
   sha256Hex,
 } from "./logic.ts";
-import { type AudioDeps, type AudioJob, type DocRow, docWriteBlock, phoneDocHtml, phoneDocName, recoverFromProvider, type RecoverRow, transcribeFromBackup } from "./audio.ts";
+import {
+  type AudioDeps, type AudioJob, type DocRow, docWriteBlock, INDEX_DOC_NAME, indexDocHtml, type IndexRow, indexSignature, NEUTRAL_DOC_NAME, type NewDocDeps, phoneDocHtml, phoneDocName, phoneForms,
+  recoverFromProvider, type RecoverRow, transcribeFromBackup, writeNewDoc,
+} from "./audio.ts";
 import { extractMedia, folderIsPrivate, judgeRestore, orderParts, type Part, splitLines, type Verdict } from "./restore.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -20,7 +23,7 @@ const ROOT_FOLDER = "1lxEReEHA-mWmHlN8jtKIdbjCY3f4nfvV"; // pasta oficial "# Sen
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
 const EVO_GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 const BUDGET_MS = 105_000;
-const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck", "audio", "recover"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
+const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck", "audio", "recover", "audit"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
 const PRIVATE_FOLDER_NAME = "# Sentinela — mídias privadas (desde 29-12-2026)";
 const RESTORE_MAX_BYTES = 70_000_000; // maior cópia relida de uma vez
 const RESTORE_ROUND_BYTES = 45_000_000; // por chamada: a função tem limite de processamento
@@ -314,12 +317,37 @@ async function runAudio(deadline: number, limitIn: number | undefined, budget: {
   return { ...out, arquivos: files, audios: taken, bytes_lidos: used, ms: Date.now() - t0, ...totals };
 }
 
-/** Docs nativos por telefone, só na pasta privada. Para e sinaliza se a pasta ou um Doc novo não forem comprovadamente privados. */
-async function runPhoneDocs(deadline: number, max: number) {
+/** Subpasta privada das transcrições, com a conferência de dono e acessos de cada Doc. Sem garantia de privacidade devolve o bloqueio. */
+async function audioDocsFolder(): Promise<{ folderId: string; blockOf: (docId: string) => Promise<string | null>; newDoc: NewDocDeps } | { bloqueio: string }> {
   const root = await privateFolder();
   if (!root) return { bloqueio: "pasta privada sem garantia de privacidade — nenhum documento gravado" };
   const folderId = await driveEnsureFolder("gateway", root, AUDIO_DOCS_FOLDER);
-  if (!folderIsPrivate(await driveListPermissions(folderId))) return { bloqueio: "subpasta de transcrições sem garantia de privacidade — nenhum documento gravado" };
+  const folderPrivate = async () => { try { return folderIsPrivate(await driveListPermissions(folderId)); } catch { return false; } };
+  if (!(await folderPrivate())) return { bloqueio: "subpasta de transcrições sem garantia de privacidade — nenhum documento gravado" };
+  /** Lê dono, pasta, situação e acessos do Doc; qualquer falha de leitura conta como inacessível (não grava). */
+  const blockOf = async (docId: string) => {
+    try { return docWriteBlock(await driveGetOwnershipMeta(docId), await driveListPermissions(docId), folderId); } catch { return docWriteBlock(null, null, folderId); }
+  };
+  const newDoc: NewDocDeps = {
+    createEmpty: (name) => driveCreateEmptyGoogleDoc(folderId, name),
+    block: blockOf,
+    folderPrivate,
+    write: async (docId, name, html) => { await driveUpsertGoogleDoc(folderId, name, html, docId); },
+    remember: async (docId) => { await setControl("audio_docs_pending", docId ? { id: docId, at: new Date().toISOString() } : {}); },
+  };
+  return { folderId, blockOf, newDoc };
+}
+const pendingEmptyDoc = async (): Promise<string | null> => {
+  const { data } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_docs_pending").maybeSingle();
+  return typeof data?.value?.id === "string" ? data.value.id : null;
+};
+
+/** Docs nativos por telefone, só na pasta privada. Doc novo nasce vazio e com nome neutro e só recebe nome e texto depois de conferido.
+ *  Para e sinaliza se a pasta ou um Doc novo não forem comprovadamente privados. */
+async function runPhoneDocs(deadline: number, max: number) {
+  const f = await audioDocsFolder();
+  if ("bloqueio" in f) return f;
+  const { folderId, blockOf, newDoc } = f;
   const { data: staleCtl } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_docs_stale").maybeSingle();
   const stale: Record<string, string> = { ...(staleCtl?.value ?? {}) };
   const { data: keys, error } = await sb.rpc("sentinela_audio_doc_keys", { p_limit: max });
@@ -327,10 +355,6 @@ async function runPhoneDocs(deadline: number, max: number) {
   const list = [...new Set([...Object.keys(stale).slice(0, 2), ...((keys ?? []) as string[])])].slice(0, max);
   let docs = 0, criados = 0, itens = 0, recusados = 0;
   const motivos: Record<string, number> = {};
-  /** Lê dono, pasta, situação e acessos do Doc; qualquer falha de leitura conta como inacessível (não grava). */
-  const blockOf = async (docId: string) => {
-    try { return docWriteBlock(await driveGetOwnershipMeta(docId), await driveListPermissions(docId), folderId); } catch { return docWriteBlock(null, null, folderId); }
-  };
   for (const key of list) {
     if (Date.now() > deadline) break;
     const { data: rowsIn, error: re } = await sb.rpc("sentinela_audio_doc_rows", { p_key: key });
@@ -340,6 +364,7 @@ async function runPhoneDocs(deadline: number, max: number) {
     // Mesmo Doc sempre: o já vinculado, o que saiu de uso ou um de mesmo nome na pasta (retomada depois de interrupção).
     const existing = rows.find((r) => r.phone_doc_file_id)?.phone_doc_file_id ?? stale[key] ?? await driveFindChild("gateway", folderId, name);
     if (!rows.length && !existing) { delete stale[key]; continue; }
+    let docId: string;
     if (existing) {
       // Doc já existente: só recebe texto se continuar acessível, do dono da conta, na subpasta privada e sem outro acesso. Nada é alterado nem recriado.
       const block = await blockOf(existing);
@@ -348,12 +373,12 @@ async function runPhoneDocs(deadline: number, max: number) {
         if (rows.length) await sb.from("sentinela_media_archive").update({ updated_at: new Date().toISOString() }).in("id", rows.map((r) => r.id)); // vai para o fim da fila; continua pendente
         continue;
       }
-    }
-    const docId = await driveUpsertGoogleDoc(folderId, name, phoneDocHtml(key, rows), existing);
-    if (!existing) {
-      criados++;
-      const block = await blockOf(docId);
-      if (block) return { docs, criados, itens, recusados, motivos, bloqueio: `documento novo sem garantia de privacidade (${block}) — gravação interrompida` };
+      docId = await driveUpsertGoogleDoc(folderId, name, phoneDocHtml(key, rows), existing);
+    } else {
+      const r = await writeNewDoc(name, phoneDocHtml(key, rows), await pendingEmptyDoc(), newDoc);
+      if (r.created) criados++;
+      if (r.block) return { docs, criados, itens, recusados, motivos, bloqueio: `documento novo sem garantia de privacidade (${r.block}) — ${r.written ? "gravação interrompida" : "nenhum texto gravado"}` };
+      docId = r.docId;
     }
     if (rows.length) {
       const { error: ue } = await sb.from("sentinela_media_archive").update({ phone_doc_file_id: docId, phone_doc_synced_at: new Date().toISOString(), phone_doc_dirty: false, timeline_dirty: true }).in("id", rows.map((r) => r.id));
@@ -362,7 +387,100 @@ async function runPhoneDocs(deadline: number, max: number) {
     if (key in stale) { delete stale[key]; await setControl("audio_docs_stale", stale); }
     docs++; itens += rows.length;
   }
-  return recusados ? { docs, criados, itens, recusados, motivos } : { docs, criados, itens };
+  let indice: unknown = null;
+  if (Date.now() < deadline) { try { indice = await syncIndex(folderId, blockOf, newDoc); } catch (e) { indice = { erro: String((e as Error).message ?? e).slice(0, 160) }; } }
+  return recusados ? { docs, criados, itens, recusados, motivos, indice } : { docs, criados, itens, indice };
+}
+
+/** Índice privado (mês → telefone → documento), na mesma subpasta e com a mesma conferência; só é regravado quando algo mudou. */
+async function syncIndex(folderId: string, blockOf: (id: string) => Promise<string | null>, newDoc: NewDocDeps) {
+  const { data, error } = await sb.rpc("sentinela_audio_index_rows");
+  if (error) throw new Error(`índice: ${error.message}`);
+  const rows = (data ?? []) as IndexRow[];
+  const { data: ctl } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_docs_index").maybeSingle();
+  const signature = indexSignature(rows);
+  if (ctl?.value?.id && ctl.value.signature === signature) return "sem mudança";
+  const existing: string | null = ctl?.value?.id ?? await driveFindChild("gateway", folderId, INDEX_DOC_NAME);
+  let docId: string;
+  if (existing) {
+    const block = await blockOf(existing);
+    if (block) return `não gravado: ${block}`;
+    docId = await driveUpsertGoogleDoc(folderId, INDEX_DOC_NAME, indexDocHtml(rows), existing);
+  } else {
+    const r = await writeNewDoc(INDEX_DOC_NAME, indexDocHtml(rows), await pendingEmptyDoc(), newDoc);
+    if (r.block) return `não gravado: ${r.block}`;
+    docId = r.docId;
+  }
+  await setControl("audio_docs_index", { id: docId, signature, entradas: rows.length, synced_at: new Date().toISOString() });
+  return { entradas: rows.length };
+}
+
+/** Conferência de TODOS os Docs de transcrição já gravados (dono, pasta, acessos, nome) e da busca por telefone. Só leitura; só contagens no retorno. */
+async function runDocsAudit(deadline: number) {
+  const f = await audioDocsFolder();
+  if ("bloqueio" in f) return f;
+  const { folderId, blockOf } = f;
+  const byDoc = new Map<string, { key: string; n: number; ids: string[] }>();
+  const keysOfDoc = new Map<string, Set<string>>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from("sentinela_media_archive").select("phone_doc_file_id, phone_doc_key, stable_key, phone_doc_synced_at")
+      .eq("media_type", "audio").not("phone_doc_file_id", "is", null).order("id").range(from, from + 999);
+    if (error) throw new Error(`conferência: ${error.message}`);
+    for (const r of data ?? []) {
+      const d = byDoc.get(r.phone_doc_file_id) ?? { key: r.phone_doc_key as string, n: 0, ids: [] as string[] };
+      d.n++; d.ids.push(r.stable_key); byDoc.set(r.phone_doc_file_id, d);
+      (keysOfDoc.get(r.phone_doc_file_id) ?? keysOfDoc.set(r.phone_doc_file_id, new Set()).get(r.phone_doc_file_id)!).add(r.phone_doc_key);
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+  const children = await driveQuery(`'${folderId}' in parents and trashed = false`, "id,name,mimeType");
+  const nameOf = new Map<string, string>(children.map((c) => [String(c.id), String(c.name)]));
+  const names = children.map((c) => String(c.name));
+  const { data: idx } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_docs_index").maybeSingle();
+  const pend = await pendingEmptyDoc();
+  const out = {
+    docs_no_banco: byDoc.size, arquivos_na_pasta: children.length, conferidos: 0, limpos: 0, recusados: 0, motivos: {} as Record<string, number>,
+    nome_divergente: 0, fora_da_pasta: 0, doc_com_dois_telefones: [...keysOfDoc.values()].filter((k) => k.size > 1).length,
+    telefone_com_dois_docs: 0, nomes_repetidos_na_pasta: names.length - new Set(names).size,
+    na_pasta_sem_registro: children.filter((c) => !byDoc.has(String(c.id)) && c.id !== idx?.value?.id && c.id !== pend).length,
+    vazio_em_preparo: children.filter((c) => c.name === NEUTRAL_DOC_NAME).length, indice: idx?.value?.id ? (await blockOf(idx.value.id)) ?? "limpo" : "ainda não criado",
+    busca: {} as Record<string, unknown>,
+  };
+  const perKey = new Map<string, number>();
+  for (const d of byDoc.values()) perKey.set(d.key, (perKey.get(d.key) ?? 0) + 1);
+  out.telefone_com_dois_docs = [...perKey.values()].filter((n) => n > 1).length;
+  const ids = [...byDoc.keys()];
+  let at = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    while (at < ids.length && Date.now() < deadline) {
+      const id = ids[at++];
+      const block = await blockOf(id);
+      out.conferidos++;
+      if (block) { out.recusados++; out.motivos[block] = (out.motivos[block] ?? 0) + 1; } else out.limpos++;
+      if (!nameOf.has(id)) out.fora_da_pasta++;
+      else if (nameOf.get(id) !== phoneDocName(byDoc.get(id)!.key)) out.nome_divergente++;
+    }
+  }));
+  // Busca convencional do Drive (texto integral) pelo número, só dentro da subpasta privada: telefones com 2+ áudios e um número que não existe.
+  const sample = [...byDoc.entries()].filter(([, d]) => d.n >= 2 && phoneForms(d.key)).sort((a, b) => b[1].n - a[1].n).slice(0, 6);
+  let achou = 0, soEle = 0, todosOsAudios = 0, comSinal = 0, testados = 0;
+  for (const [id, d] of sample) {
+    if (Date.now() > deadline) break;
+    const f2 = phoneForms(d.key)!;
+    testados++;
+    const hits = await driveQuery(`fullText contains '"${f2.plain}"' and '${folderId}' in parents and trashed = false`, "id");
+    const others = hits.filter((h) => h.id !== id && h.id !== idx?.value?.id);
+    if (hits.some((h) => h.id === id)) achou++;
+    if (hits.some((h) => h.id === id) && !others.length) soEle++;
+    const plus = await driveQuery(`name contains '${f2.plain}' and '${folderId}' in parents and trashed = false`, "id");
+    if (plus.some((h) => h.id === id)) comSinal++;
+    const text = await driveExportText(id);
+    if (d.ids.every((k) => text.includes(k)) && text.includes(f2.e164) && text.includes(f2.plain)) todosOsAudios++;
+  }
+  const ausente = await driveQuery(`fullText contains '"5599900011122"' and '${folderId}' in parents and trashed = false`, "id");
+  out.busca = { telefones_testados: testados, achou_pelo_texto: achou, so_o_doc_do_telefone: soEle, achou_pelo_titulo: comSinal, doc_traz_todos_os_audios_e_o_numero: todosOsAudios, numero_inexistente_resultados: ausente.length };
+  await setControl("audio_docs_audit", { ...out, at: new Date().toISOString(), completo: out.conferidos === ids.length });
+  return out;
 }
 
 /** Áudio sem bytes em nenhuma cópia: uma consulta ao provedor pelo identificador da mensagem; só vale com hash idêntico ao declarado.
@@ -525,6 +643,7 @@ Deno.serve(async (req) => {
     await step("audios", !only || only === "audio", () => runAudio(start + (only ? 85_000 : 60_000), parsed.data.limit, budget, only ? RESTORE_ROUND_BYTES : AUDIO_ROUND_BYTES));
     await step("docs_por_telefone", !only || only === "audio", () => runPhoneDocs(start + (only ? 100_000 : 78_000), 12));
     await step("recuperacao", !only || only === "recover", runRecover);
+    await step("conferencia_docs", only === "audit", () => runDocsAudit(start + 110_000));
     await step("ficha", only === "audio", async () => {
       const { data, error } = await sb.rpc("sentinela_timeline_refresh", { p_limit: 100 });
       if (error) throw new Error(error.message);
