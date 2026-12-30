@@ -25,6 +25,7 @@ import { validateLeadIdentity, logRejectedLead } from "../_shared/lead-identity-
 import { normalizeBrazilianPhone } from "../_shared/phone-normalize.ts";
 import { loadOrganizationOpenVendasDeal } from "../_shared/organization-golden-rule.ts";
 import { sanitizeEquipmentLabel } from "../_shared/equipment-field-guard.ts";
+import { equipmentAnswerFields } from "../_shared/equipment-answer.ts";
 import { normalizeAreaAtuacao } from "../_shared/zernio-field-normalizer.ts";
 import { hydrateDealPayload, needsHydration, fetchCompanyContacts } from "../_shared/piperun-deal-hydrate.ts";
 import { claimSellerNoteSlot, releaseSellerNoteSlot } from "../_shared/seller-note-lock.ts";
@@ -310,7 +311,7 @@ async function findLeadByCascade(
     personName?: string | null;
   },
 ): Promise<LeadRecord | null> {
-  const selectCols = "id, nome, telefone_normalized, produto_interesse, lead_status, tags_crm, piperun_deals_history, piperun_id";
+  const selectCols = "id, nome, telefone_normalized, produto_interesse, lead_status, tags_crm, piperun_deals_history, piperun_id, tem_scanner, tem_impressora, scanner_marca, impressora_modelo";
 
   // 1. By piperun_id (current deal)
   const { data: byDeal } = await supabase
@@ -1241,8 +1242,8 @@ Deno.serve(async (req) => {
 
     // Custom fields from shared mapping
     if (customFields.produtoInteresse) updateData.produto_interesse = customFields.produtoInteresse;
-    if (customFields.temScanner) updateData.tem_scanner = customFields.temScanner;
-    if (customFields.temImpressora) updateData.tem_impressora = customFields.temImpressora;
+    Object.assign(updateData, equipmentAnswerFields("tem_scanner", customFields.temScanner, currentLead));
+    Object.assign(updateData, equipmentAnswerFields("tem_impressora", customFields.temImpressora, currentLead));
     if (customFields.idCliente) updateData.id_cliente_smart = customFields.idCliente;
     if (customFields.especialidade) updateData.especialidade = customFields.especialidade;
     if (customFields.paisOrigem) updateData.pais_origem = customFields.paisOrigem;
