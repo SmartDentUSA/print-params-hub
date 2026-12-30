@@ -21,6 +21,7 @@ const PROTECTED = new RegExp(
     "suporte_.*", "academy_.*", "imersao_.*", "resumo_historico_ia", "historico_resumos", "psychological_profile",
     "confidence_score_analysis", "prediction_accuracy", "manychat_.*", "instagram_user_id", "facebook_psid",
     "tiktok_user_id", "codigo_contrato", "data_contrato", "cs_treinamento", "nps_.*", "buyer_type",
+    "tags_crm", "motivo_perda", "comentario_perda", "temperatura_lead", "proprietario_lead_crm",
   ].join("|") + ")$",
 );
 

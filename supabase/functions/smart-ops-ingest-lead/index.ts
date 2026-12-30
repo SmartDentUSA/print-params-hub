@@ -1403,6 +1403,21 @@ Deno.serve(async (req) => {
     }
     const autoForwardedKeys: string[] = [];
     const blockedPublicKeys: string[] = [];
+    // Visitante: os campos internos montados acima a partir do corpo passam pela mesma regra.
+    if (!trustedCaller) {
+      for (const key of Object.keys(incomingData)) {
+        if (publicMayWrite(key, publicFormColumns)) continue;
+        if (incomingData[key] != null && incomingData[key] !== "") blockedPublicKeys.push(key);
+        incomingData[key] = null;
+      }
+      // Formulário de evento: o responsável vem do consultor escolhido, conferido no cadastro da equipe.
+      const consultantId = typeof payload.event_consultant_team_member_id === "string" ? payload.event_consultant_team_member_id : "";
+      if (/^[0-9a-f-]{36}$/i.test(consultantId)) {
+        const { data: tm } = await supabase.from("team_members").select("nome_completo").eq("id", consultantId).eq("ativo", true).maybeSingle();
+        if (tm?.nome_completo) incomingData.proprietario_lead_crm = tm.nome_completo;
+        else incomingData.event_consultant_team_member_id = null;
+      } else if (consultantId) incomingData.event_consultant_team_member_id = null;
+    }
     for (const [key, value] of Object.entries(payload)) {
       if (value == null || value === "") continue;
       if (META_KEYS.has(key)) continue;

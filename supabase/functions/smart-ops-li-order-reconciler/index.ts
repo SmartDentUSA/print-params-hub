@@ -79,7 +79,8 @@ Deno.serve(async (req) => {
       try {
         const r = await fetch(webhookUrl, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          // Pedido lido da própria loja por esta rotina: identifica-se como sistema.
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
           body: JSON.stringify({ data: pedido, origin: "reconciliation_poll" }),
         });
         if (!r.ok) errors++;
