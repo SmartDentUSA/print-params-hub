@@ -412,12 +412,12 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
     }
     csSignals = csSignalsIndex(enrollments, responses, trainingScope);
   }
-  const equipment = isCs ? await ownedEquipment(leadIds) : null;
+  const equipment = await ownedEquipment(leadIds);
   // A foto é só apresentação: se o cadastro da equipe falhar, o funil abre sem fotos.
   const { data: photoMembers } = await sb.from("team_members").select("nome_completo, piperun_owner_id, photo_url, ativo").not("photo_url", "is", null);
   const ownerPhoto = sellerPhotoIndex(photoMembers ?? []);
   const leadPhotos = await leadPhotoUrls(sb, leadIds);
-  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}), ...(equipment ? { equipamentos: equipment.get(card.lead_id ?? "") ?? [] } : {}) })) };
+  const enrichedBoard = { ...board, cards: cards.map((card: { lead_id?: string | null }) => ({ ...card, ...boardContact(card.lead_id ? contacts.get(card.lead_id) : undefined), owner_photo: ownerPhoto(card), lead_photo: card.lead_id ? leadPhotos.get(card.lead_id) ?? null : null, ...(csSignals ? { cs: csSignals(card.lead_id) } : {}), equipamentos: equipment.get(card.lead_id ?? "") ?? [] })) };
   return {
     me: { name: ctx.displayName, is_admin: ctx.actor.isAdmin, team_member_id: ctx.tm?.id ?? null },
     pipeline, pipelines: pipelines ?? [], stages, sellers, owner: ownerKey, board: enrichedBoard,
@@ -426,13 +426,13 @@ async function actionBoard(ctx: Ctx, raw: unknown) {
 
 /** Equipamentos comprados (ou com série registrada) por lead; uma falha aqui não impede o CRM de abrir. */
 async function ownedEquipment(leadIds: string[]) {
-  const byLead = new Map<string, { tipo: string; modelo: string | null; serie: string | null }[]>();
+  const byLead = new Map<string, { tipo: string; modelo: string | null; serie: string | null; origem: string | null }[]>();
   for (let offset = 0; offset < leadIds.length; offset += 200) {
-    const { data, error } = await sb.from("lead_equipment_units").select("lead_id, equipment_type, model, serial_number")
+    const { data, error } = await sb.from("lead_equipment_units").select("lead_id, equipment_type, model, serial_number, origin")
       .in("lead_id", leadIds.slice(offset, offset + 200)).eq("status", "active").neq("equipment_type", "software_cad")
       .or("origin.eq.smartdent,serial_number.not.is.null").order("purchase_date", { ascending: false, nullsFirst: false });
     if (error) console.error("[crm-actions] equipamentos:", error.message);
-    for (const u of data ?? []) byLead.set(u.lead_id, [...(byLead.get(u.lead_id) ?? []), { tipo: u.equipment_type, modelo: u.model, serie: u.serial_number }]);
+    for (const u of data ?? []) byLead.set(u.lead_id, [...(byLead.get(u.lead_id) ?? []), { tipo: u.equipment_type, modelo: u.model, serie: u.serial_number, origem: u.origin }]);
   }
   return byLead;
 }

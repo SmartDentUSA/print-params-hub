@@ -34,12 +34,18 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
   // O que o cliente tem (compra ou série registrada) vale mais que a marca que ele declarou em formulário.
   const owned = ownedLines(contact.equipamentos);
   const has = (prefix: string) => owned.some((o) => o.tipo.startsWith(prefix));
+  // A declaração do formulário aparece mesmo quando há compra: é o que diz o equipamento anterior do cliente.
+  const declared = (label: string, Icon: typeof Wrench, prefix: string, ...values: unknown[]) => {
+    const value = declaredEquipment(...values);
+    const named = !/^(Marca não informada|Declarou que não tem)$/.test(value);
+    return has(prefix) && !named ? [] : [{ label, Icon, value, tone: "border-primary/20 bg-primary/5 text-primary", key: named ? label : undefined }];
+  };
   const tags = [
     { label: "Origem do lead", Icon: Megaphone, value: plainValue(contact.origem_lead) || "Origem não informada", tone: "border-primary/30 bg-primary/10 text-primary" },
     { label: "Área de atuação", Icon: Briefcase, value: plainValue(contact.area_atuacao) || "Área não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
     { label: "Especialidade", Icon: Stethoscope, value: plainValue(contact.especialidade) || "Especialidade não informada", tone: "border-border bg-muted/60 text-muted-foreground" },
-    ...(has("scanner_intraoral") ? [] : [{ label: "Scanner declarado", Icon: ScanLine, value: declaredEquipment(contact.scanner_marca, contact.equip_scanner, contact.tem_scanner), tone: "border-primary/20 bg-primary/5 text-primary" }]),
-    ...(has("impressora") ? [] : [{ label: "Impressora declarada", Icon: Printer, value: declaredEquipment(contact.impressora_modelo, contact.equip_impressora, contact.tem_impressora), tone: "border-primary/20 bg-primary/5 text-primary" }]),
+    ...declared("Scanner declarado", ScanLine, "scanner_intraoral", contact.equip_scanner, contact.scanner_marca, contact.tem_scanner),
+    ...declared("Impressora declarada", Printer, "impressora", contact.equip_impressora, contact.impressora_modelo, contact.tem_impressora),
     ...owned.map((o, i) => ({ label: EQUIPMENT[o.tipo]?.label ?? "Equipamento do cliente", Icon: EQUIPMENT[o.tipo]?.Icon ?? Wrench, value: o.text, tone: "border-primary/20 bg-primary/5 text-primary", key: `eq${i}` })),
   ] as { label: string; Icon: typeof Wrench; value: string; tone: string; key?: string }[];
   // Treinamentos só aparecem em leads de soluções e equipamentos (definido no servidor).
@@ -74,7 +80,7 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
             return (
               <div key={key ?? label} title={`${label}: ${value}`} className={`flex min-w-0 items-center gap-1.5 ${i === 0 || key || label === "Treinamentos" ? "col-span-2" : ""}`}>
                 <dt className="shrink-0 text-primary"><Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">{label}</span></dt>
-                <dd className={`min-w-0 ${key ? "break-words" : "truncate"} text-[11.5px] leading-5 ${missing ? "italic text-muted-foreground/70" : i === 0 ? "font-medium text-foreground" : "text-foreground"}`}>{/informad/i.test(value) ? "Não informado" : value}</dd>
+                <dd className={`min-w-0 ${key ? "break-words" : "truncate"} text-[11.5px] leading-5 ${missing ? "italic text-muted-foreground/70" : i === 0 ? "font-medium text-foreground" : "text-foreground"}`}>{/informad/i.test(value) ? "Não informado" : key && !key.startsWith("eq") ? `${key}: ${value}` : value}</dd>
               </div>
             );
           })}
@@ -101,7 +107,7 @@ export function CrmContactHeader({ contact, compact = false, company, dealNumber
             <dt className={`flex h-6 w-6 items-center justify-center rounded-md border ${tone}`}>
               <Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">{label}</span>
             </dt>
-            <dd className="min-w-0 break-words py-1 text-[11px] leading-4 text-foreground">{value}</dd>
+            <dd className="min-w-0 break-words py-1 text-[11px] leading-4 text-foreground">{key && !key.startsWith("eq") ? `${key}: ${value}` : value}</dd>
           </div>
         ))}
       </dl>
