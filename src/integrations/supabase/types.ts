@@ -33828,10 +33828,14 @@ export type Database = {
           ativo: boolean | null
           charge_kind: string | null
           created_at: string
+          data_venda: string | null
+          data_venda_fonte: string | null
           hw_suficiente: boolean | null
           id: string
           id_dongle: string | null
           id_smartdent: string | null
+          instalacao_data: string | null
+          instalacao_fonte: string | null
           lead_id: string | null
           mensalidade_data: string | null
           mensalidade_status: string | null
@@ -33847,6 +33851,8 @@ export type Database = {
           unit_index: number
           unit_total: number | null
           updated_at: string
+          vendedor_fonte: string | null
+          vendedor_informado: string | null
           verificado: boolean | null
           versoes_piratas: boolean | null
         }
@@ -33857,10 +33863,14 @@ export type Database = {
           ativo?: boolean | null
           charge_kind?: string | null
           created_at?: string
+          data_venda?: string | null
+          data_venda_fonte?: string | null
           hw_suficiente?: boolean | null
           id?: string
           id_dongle?: string | null
           id_smartdent?: string | null
+          instalacao_data?: string | null
+          instalacao_fonte?: string | null
           lead_id?: string | null
           mensalidade_data?: string | null
           mensalidade_status?: string | null
@@ -33876,6 +33886,8 @@ export type Database = {
           unit_index?: number
           unit_total?: number | null
           updated_at?: string
+          vendedor_fonte?: string | null
+          vendedor_informado?: string | null
           verificado?: boolean | null
           versoes_piratas?: boolean | null
         }
@@ -33885,10 +33897,14 @@ export type Database = {
           ativo?: boolean | null
           charge_kind?: string | null
           created_at?: string
+          data_venda?: string | null
+          data_venda_fonte?: string | null
           hw_suficiente?: boolean | null
           id?: string
           id_dongle?: string | null
           id_smartdent?: string | null
+          instalacao_data?: string | null
+          instalacao_fonte?: string | null
           lead_id?: string | null
           mensalidade_data?: string | null
           mensalidade_status?: string | null
@@ -33904,6 +33920,8 @@ export type Database = {
           unit_index?: number
           unit_total?: number | null
           updated_at?: string
+          vendedor_fonte?: string | null
+          vendedor_informado?: string | null
           verificado?: boolean | null
           versoes_piratas?: boolean | null
         }
@@ -34135,6 +34153,61 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_sale_references: {
+        Row: {
+          amount: number | null
+          checkout_id: string | null
+          created_at: string
+          id: string
+          invoice_id: string | null
+          lead_id: string | null
+          review_reason: string | null
+          row_number: number
+          sale_date: string | null
+          seller_label: string | null
+          source_doc: string
+          status: string
+          tab: string
+          unit_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number | null
+          checkout_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_id?: string | null
+          lead_id?: string | null
+          review_reason?: string | null
+          row_number: number
+          sale_date?: string | null
+          seller_label?: string | null
+          source_doc: string
+          status?: string
+          tab: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          checkout_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_id?: string | null
+          lead_id?: string | null
+          review_reason?: string | null
+          row_number?: number
+          sale_date?: string | null
+          seller_label?: string | null
+          source_doc?: string
+          status?: string
+          tab?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       stripe_subscriptions: {
         Row: {
           cancel_at_period_end: boolean | null
@@ -34196,6 +34269,40 @@ export type Database = {
           stripe_payment_link_id?: string | null
           stripe_subscription_id?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      stripe_unit_field_audit: {
+        Row: {
+          actor: string | null
+          created_at: string
+          field: string
+          id: string
+          new_value: string | null
+          old_value: string | null
+          source: string
+          unit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          created_at?: string
+          field: string
+          id?: string
+          new_value?: string | null
+          old_value?: string | null
+          source: string
+          unit_id: string
+        }
+        Update: {
+          actor?: string | null
+          created_at?: string
+          field?: string
+          id?: string
+          new_value?: string | null
+          old_value?: string | null
+          source?: string
+          unit_id?: string
         }
         Relationships: []
       }
@@ -48554,6 +48661,15 @@ export type Database = {
         }
         Returns: number
       }
+      stripe_backfill_invoice_history: {
+        Args: { p_dry_run?: boolean; p_event_ids?: string[] }
+        Returns: Json
+      }
+      stripe_bi_overview: {
+        Args: { p_from?: string; p_to?: string }
+        Returns: Json
+      }
+      stripe_bi_units: { Args: Record<PropertyKey, never>; Returns: Json }
       stripe_canonical_lead: { Args: { p_lead: string }; Returns: string }
       stripe_cents: { Args: { p: Json }; Returns: number }
       stripe_charge_type: {
@@ -48564,6 +48680,7 @@ export type Database = {
         }
         Returns: string
       }
+      stripe_family_of: { Args: { p: string }; Returns: string }
       stripe_invoice_facts: {
         Args: { p_payload: Json }
         Returns: Record<string, unknown>
@@ -48576,6 +48693,21 @@ export type Database = {
           raw_lead: string
           source: string
         }[]
+      }
+      stripe_lead_licenses: { Args: { p_lead: string }; Returns: Json }
+      stripe_link_sale_reference: {
+        Args: {
+          p_checkout: string
+          p_dry_run?: boolean
+          p_invoice: string
+          p_ref: string
+          p_unit: string
+        }
+        Returns: Json
+      }
+      stripe_reconcile_history_events: {
+        Args: { p_dry_run?: boolean; p_event_ids?: string[] }
+        Returns: Json
       }
       stripe_reconcile_paid_invoices: {
         Args: {
@@ -48591,6 +48723,7 @@ export type Database = {
         Args: { p_customer: string; p_strict?: boolean; p_subscription: string }
         Returns: Json
       }
+      stripe_unit_facts: { Args: { p_lead?: string }; Returns: Json[] }
       stripe_unlinked_report: {
         Args: { p_from?: string; p_to?: string }
         Returns: {

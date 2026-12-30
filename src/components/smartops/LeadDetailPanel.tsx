@@ -13,6 +13,8 @@ import { useCaptureEvents } from "@/hooks/useCaptureEvents";
 import { resolveCaptureEventName } from "@/lib/lead-event-name";
 import { crmTimelineEntry, isCrmTouch } from "@/lib/crm/leadTimelineEvent";
 import { nativeDetailedProposals } from "@/lib/crm/detailedProposals";
+import { LeadRmsLicenses } from "./LeadRmsLicenses";
+import { timelineDedupeKey } from "@/lib/stripeBi";
 
 // ─── Constants ───
 const API_BASE = "https://okeogjgqijbfkudfjadz.supabase.co/functions/v1";
@@ -682,7 +684,7 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
     const dedupedActivityLogs = (detail?.activity_log || []).filter((ev: any) => {
       if ((ev.event_type || "") === "form_response") return false;
       if (!ev.entity_id || isCrmTouch(ev)) return true;
-      const key = `${ev.event_type}|${ev.entity_id}`;
+      const key = timelineDedupeKey(ev);
       if (seenActivityKeys.has(key)) return false;
       seenActivityKeys.add(key);
       return true;
@@ -2522,7 +2524,10 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
 
       {/* ── Financeiro — Parcelas ── */}
       {activeTab === "financeiro" && (
-        <FinanceiroTab leadId={lead.id} />
+        <>
+          <LeadRmsLicenses leadId={lead.id} />
+          <FinanceiroTab leadId={lead.id} />
+        </>
       )}
       {activeTab === "dossie" && <DossieTab leadId={lead.id} />}
       {activeTab === "rayshape" && (

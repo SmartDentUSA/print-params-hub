@@ -164,11 +164,13 @@ export async function fetchPurchaseSummaries(leadIds: string[]): Promise<Record<
     if ((nfSum[id] ?? 0) > out[id].omieTotal) out[id].omieTotal = nfSum[id];
   }
 
-  // 3c) Pagamentos Stripe (RMS) — contam como compra
+  // 3c) Pagamentos Stripe (RMS) — contam como compra só as unidades com evento real da Stripe;
+  // o marcador de mensalidade (sem evento) é estado de cadastro, não compra.
   const { data: stripe } = await (supabase as any)
     .from("stripe_payment_units")
-    .select("lead_id, product_name, paid_at")
-    .in("lead_id", leadIds);
+    .select("lead_id, product_name, paid_at, stripe_event_id")
+    .in("lead_id", leadIds)
+    .not("stripe_event_id", "is", null);
   for (const u of (stripe ?? []) as any[]) {
     const s = out[u.lead_id];
     if (!s) continue;

@@ -156,7 +156,10 @@ select t.ok((select s.subs = (select md5(string_agg(x::text, '|' order by x.id))
   and s.units = (select md5(string_agg(u::text, '|' order by u.id)) from public.stripe_payment_units u)
   and s.leads = (select md5(string_agg(l::text, '|' order by l.id)) from public.lia_attendances l)
   and s.payloads = (select md5(string_agg(e.event_id || e.payload::text, '|' order by e.event_id)) from public.stripe_webhook_events e) from t.snap s), 'assinaturas, unidades, leads e eventos originais intactos');
-select t.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'stripe\_%' and p.prosrc ~* '(net\.http|pg_net|http_post|notify|update\s+public\.(stripe_subscriptions|stripe_payment_units|lia_attendances|deals))'), 'funções não chamam serviços externos nem tocam assinatura, unidade, lead ou negócio');
+select t.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'stripe\_%' and p.prosrc ~* '(net\.http|pg_net|http_post|notify|update\s+public\.(stripe_subscriptions|lia_attendances|deals))')
+  and not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'stripe\_%'
+    and p.proname <> 'stripe_link_sale_reference' and p.prosrc ~* 'update\s+public\.stripe_payment_units'),
+  'funções não chamam serviços externos nem tocam assinatura, lead ou negócio; só o vínculo comercial comprovado preenche campo vazio da unidade');
 
 -- acesso
 grant usage on schema t to anon, authenticated;

@@ -15,12 +15,16 @@ import {
   activityDedupeKey,
   customerIdOf,
   decideLeadFromIds,
+  decideMensalidade,
+  familyOfName,
   invoiceFields,
   lineProducts,
   paymentNoticeKind,
   shouldApplySubscriptionState,
   subscriptionIdOf as subscriptionIdFrom,
   type PriceMapRow,
+  type RmsFamily,
+  type UnitLite,
 } from "./logic.ts";
 
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
@@ -302,19 +306,29 @@ async function upsertSubscription(event: Stripe.Event, leadId: string, products:
   if (error) console.error("[stripe-webhook] subscription upsert error:", error);
 }
 
-/** Marca a mensalidade paga nas unidades (dongles) já existentes do lead. */
-async function markMensalidadePaid(leadId: string, paidAt: Date, periodEnd: string | null, customerId: string | null, productName: string | null) {
+/**
+ * Marca a mensalidade paga só nas unidades comprovadas (mesma família; com várias, a do mesmo cliente Stripe).
+ * Cobrança a zero (trial) não marca nada; sem unidade de ativação da família, mantém um único marcador por cliente.
+ */
+async function markMensalidadePaid(
+  leadId: string, paidAt: Date, periodEnd: string | null, customerId: string | null, productName: string | null,
+  charge: { family: RmsFamily | null; amountPaid: number | null },
+) {
   const { data: units } = await supabase
     .from("stripe_payment_units")
-    .select("id, paid_at")
+    .select("id, charge_kind, product_name, stripe_customer_id")
     .eq("lead_id", leadId)
-    .eq("charge_kind", "ativacao")
     .order("paid_at", { ascending: true });
 
+  const decision = decideMensalidade((units ?? []) as UnitLite[], { family: charge.family, customerId, amountPaid: charge.amountPaid });
+  if (decision.action === "skip") {
+    console.log(`[stripe-webhook] mensalidade não marcada nas unidades: ${decision.reason}`);
+    return;
+  }
   const dueDate = (periodEnd ? new Date(periodEnd) : paidAt).toISOString().slice(0, 10);
 
-  if (units?.length) {
-    const ids = units.map((u: any) => u.id);
+  if (decision.action === "mark" || decision.existingId) {
+    const ids = decision.action === "mark" ? decision.ids : [decision.existingId as string];
     const { error } = await supabase
       .from("stripe_payment_units")
       .update({ mensalidade_data: dueDate, mensalidade_status: "Paga" })
@@ -323,8 +337,8 @@ async function markMensalidadePaid(leadId: string, paidAt: Date, periodEnd: stri
     return;
   }
 
-  // Nenhuma unidade ainda (mensalidade chegou antes da ativação): cria uma para
-  // o cliente aparecer no painel RMS.
+  // Nenhuma unidade da família ainda (mensalidade chegou antes da ativação): cria um marcador
+  // para o cliente aparecer no painel RMS. Não é registro financeiro.
   const { error } = await supabase.from("stripe_payment_units").insert({
     lead_id: leadId,
     stripe_customer_id: customerId,
@@ -461,6 +475,7 @@ async function handle(req: Request): Promise<Response> {
   // Ciclo de vida da assinatura nunca entra como pagamento: sem valor no registro.
   const isLifecycle = mapping.activity === "subscription";
   const dedupeKey = activityDedupeKey(event.type, event.id, obj);
+  const invFields = invoiceFields(event.type, obj, await priceMap());
   const eventData = {
     activity_type: mapping.activity,
     channel: "stripe",
@@ -483,7 +498,7 @@ async function handle(req: Request): Promise<Response> {
     },
     products,
     livemode: event.livemode,
-    ...invoiceFields(event.type, obj, await priceMap()),
+    ...invFields,
     lead_resolved_by: resolvedByStripeId ? "stripe_ids" : undefined,
     dedupe_key: dedupeKey,
   };
@@ -557,6 +572,12 @@ async function handle(req: Request): Promise<Response> {
         periodEndOf(event),
         customer.stripe_customer_id,
         products.map((p) => p.name).filter(Boolean)[0] ?? internalProduct,
+        {
+          // família pelo preço real da cobrança; pelo nome só quando o evento não é uma fatura
+          family: (invFields.product_family as RmsFamily | null | undefined)
+            ?? familyOfName(products.map((p) => p.name).filter(Boolean)[0] ?? internalProduct),
+          amountPaid: amount,
+        },
       );
     } catch (e) {
       console.error("[stripe-webhook] markMensalidadePaid error:", (e as Error).message);

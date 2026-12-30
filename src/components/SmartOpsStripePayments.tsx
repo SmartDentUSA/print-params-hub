@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { resolveCatalogProduct, rmsFamily, familyLeadKey } from "@/lib/stripeRmsProducts";
+import { StripeBiPanel } from "./smartops/StripeBiPanel";
+import { monthRange, sourceLabel, type BiOverview, type UnitFacts } from "@/lib/stripeBi";
 
 interface PaymentUnit {
   id: string;
@@ -35,6 +37,12 @@ interface PaymentUnit {
   mensalidade_data: string | null;
   mensalidade_status: string | null;
   charge_kind: string | null;
+  data_venda: string | null;
+  data_venda_fonte: string | null;
+  vendedor_informado: string | null;
+  vendedor_fonte: string | null;
+  instalacao_data: string | null;
+  instalacao_fonte: string | null;
 }
 
 type ChargeKind = "ativacao" | "mensalidade";
@@ -96,6 +104,12 @@ interface Row {
   subscription_status: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean | null;
+  data_venda: string | null;
+  data_venda_fonte: string | null;
+  vendedor_informado: string | null;
+  vendedor_fonte: string | null;
+  instalacao_data: string | null;
+  instalacao_fonte: string | null;
 }
 
 const fmtBRL = (v: number) =>
@@ -171,6 +185,35 @@ export function SmartOpsStripePayments() {
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
   const [invoicePaidByLead, setInvoicePaidByLead] = useState<Map<string, number>>(new Map());
   const [firstSubInvoiceByLead, setFirstSubInvoiceByLead] = useState<Map<string, Date>>(new Map());
+  // BI: valor baixado (cobrança paga) e fatos derivados por unidade — só administradores
+  const [bi, setBi] = useState<BiOverview | null>(null);
+  const [biLoading, setBiLoading] = useState(true);
+  const [biDenied, setBiDenied] = useState(false);
+  const [biMonth, setBiMonth] = useState("all");
+  const [factsByUnit, setFactsByUnit] = useState<Map<string, UnitFacts>>(new Map());
+
+  const loadBi = useCallback(async (month: string) => {
+    setBiLoading(true);
+    const { from, to } = monthRange(month);
+    const [ov, uf] = await Promise.all([
+      (supabase as any).rpc("stripe_bi_overview", { p_from: from, p_to: to }),
+      (supabase as any).rpc("stripe_bi_units"),
+    ]);
+    if (ov.error) {
+      setBi(null);
+      setBiDenied(ov.error.code === "42501");
+      if (ov.error.code !== "42501") console.error("[SmartOpsStripePayments] indicadores", ov.error);
+    } else {
+      setBiDenied(false);
+      setBi(ov.data as BiOverview);
+    }
+    const map = new Map<string, UnitFacts>();
+    for (const f of ((uf.data as UnitFacts[] | null) ?? [])) map.set(f.unit_id, f);
+    setFactsByUnit(map);
+    setBiLoading(false);
+  }, []);
+
+  useEffect(() => { loadBi(biMonth); }, [loadBi, biMonth]);
 
   const load = useCallback(async (silent = false) => {
     silent ? setRefreshing(true) : setLoading(true);
@@ -346,6 +389,12 @@ export function SmartOpsStripePayments() {
           subscription_status: sub?.status ?? null,
           current_period_end: sub?.current_period_end ?? null,
           cancel_at_period_end: sub?.cancel_at_period_end ?? null,
+          data_venda: u.data_venda ?? null,
+          data_venda_fonte: u.data_venda_fonte ?? null,
+          vendedor_informado: u.vendedor_informado ?? null,
+          vendedor_fonte: u.vendedor_fonte ?? null,
+          instalacao_data: u.instalacao_data ?? null,
+          instalacao_fonte: u.instalacao_fonte ?? null,
         };
       });
 
@@ -412,6 +461,8 @@ export function SmartOpsStripePayments() {
       if ("ativacao_status" in patch) next.ativacao_status = patch.ativacao_status ?? null;
       if ("mensalidade_data" in patch) next.mensalidade_first_due = patch.mensalidade_data ?? null;
       if ("mensalidade_status" in patch) next.mensalidade_status = patch.mensalidade_status ?? null;
+      if ("data_venda" in patch) { next.data_venda = patch.data_venda ?? null; next.data_venda_fonte = patch.data_venda_fonte ?? null; }
+      if ("instalacao_data" in patch) { next.instalacao_data = patch.instalacao_data ?? null; next.instalacao_fonte = patch.instalacao_fonte ?? null; }
       return next;
     }));
     return true;
@@ -569,12 +620,15 @@ export function SmartOpsStripePayments() {
           <option value="cancelada">Cancelada</option>
           <option value="trial">Trial</option>
         </select>
-        <Button variant="outline" size="sm" onClick={() => load(true)} disabled={refreshing}>
+        <Button variant="outline" size="sm" onClick={() => { load(true); loadBi(biMonth); }} disabled={refreshing}>
           <RefreshCw className={`w-4 h-4 mr-1 ${refreshing ? "animate-spin" : ""}`} />
           Atualizar
         </Button>
       </div>
 
+      <StripeBiPanel overview={bi} loading={biLoading} denied={biDenied} month={biMonth} onMonth={setBiMonth} />
+
+      <div className="text-[11px] text-muted-foreground">Acompanhamento das licenças (contagens e valor de tabela das unidades). Os valores pagos estão no quadro acima.</div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {kpisByFamily.map((kpis, familyIndex) => <div key={familyIndex} className="contents">
         <Card className="p-3">
@@ -586,8 +640,8 @@ export function SmartOpsStripePayments() {
             {[
               { label: "Pagamentos", value: String(kpis.pagamentos), tone: "text-foreground" },
               { label: "Unidades vendidas", value: String(kpis.unidades), tone: "text-foreground" },
-              { label: "Ativações pagas", value: fmtBRL(kpis.ativacoesPagas), tone: "text-success" },
-              { label: "Ticket médio", value: fmtBRL(kpis.ticketMedio), tone: "text-foreground" },
+              { label: "Valor de tabela (unidades)", value: fmtBRL(kpis.ativacoesPagas), tone: "text-foreground" },
+              { label: "Tabela média por pagamento", value: fmtBRL(kpis.ticketMedio), tone: "text-foreground" },
               { label: "Ativas", value: String(kpis.ativas), tone: "text-success" },
               { label: "Pré-ativações pendentes", value: String(kpis.preAtivPend), tone: "text-warning" },
               { label: "Ativações pendentes", value: String(kpis.ativPend), tone: "text-warning" },
@@ -608,8 +662,8 @@ export function SmartOpsStripePayments() {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             {[
-              { label: "Primeira mensalidade (clientes)", value: String(kpis.primeirasMensalidadesClientes), tone: "text-success" },
-              { label: "Total mensalidades pagas", value: fmtBRL(kpis.mensalidadesPagas), tone: "text-success" },
+              { label: "Clientes com mensalidade paga", value: String(kpis.primeirasMensalidadesClientes), tone: "text-success" },
+              { label: "Mensalidades no histórico dos leads", value: fmtBRL(kpis.mensalidadesPagas), tone: "text-foreground" },
               { label: "Assinaturas ativas", value: String(kpis.subsAtivas), tone: "text-success" },
               { label: "Vencidas / Canceladas", value: String(kpis.subsFalhas), tone: "text-destructive" },
               { label: "0–10 dias", value: String(kpis.mens0a10), tone: "text-success" },
@@ -637,6 +691,7 @@ export function SmartOpsStripePayments() {
                 <th className="text-left p-2">E-mail</th>
                 <th className="text-left p-2">Celular</th>
                 <th className="text-left p-2">Data pagamento</th>
+                <th className="text-left p-2">Data da venda</th>
                 <th className="text-left p-2">Produto</th>
                 <th className="text-right p-2">Valor</th>
                 <th className="text-left p-2">Vendedor</th>
@@ -649,6 +704,7 @@ export function SmartOpsStripePayments() {
                 <th className="text-left p-2">Status Pré</th>
                 <th className="text-left p-2">Ativação</th>
                 <th className="text-left p-2">Status Ativação</th>
+                <th className="text-left p-2">Instalação</th>
                 <th className="text-left p-2">1ª Mensalidade</th>
                 <th className="text-left p-2">Status Mensalidade</th>
                 <th className="p-2"></th>
@@ -668,7 +724,24 @@ export function SmartOpsStripePayments() {
                   {isFirst && <td rowSpan={span} className="p-2 font-medium align-top">{r.nome}</td>}
                   {isFirst && <td rowSpan={span} className="p-2 text-muted-foreground align-top">{r.email || "—"}</td>}
                   {isFirst && <td rowSpan={span} className="p-2 text-muted-foreground align-top">{r.telefone || "—"}</td>}
-                  {isFirst && <td rowSpan={span} className="p-2 whitespace-nowrap align-top">{fmtDateTime(r.payment_at)}</td>}
+                  {isFirst && (
+                    <td rowSpan={span} className="p-2 whitespace-nowrap align-top">
+                      {fmtDateTime(r.payment_at)}
+                      {r.charge_kind === "mensalidade" && !factsByUnit.get(r.unit_id)?.paid_at && factsByUnit.size > 0 && (
+                        <div className="text-[10px] text-muted-foreground">registro de cadastro, sem cobrança vinculada</div>
+                      )}
+                    </td>
+                  )}
+                  <td className="p-2 align-top">
+                    <input
+                      type="date"
+                      value={r.data_venda ?? ""}
+                      onChange={e => updateUnit(r.unit_id, { data_venda: e.target.value || null, data_venda_fonte: e.target.value ? "edicao_manual" : null })}
+                      title={sourceLabel(r.data_venda_fonte) ?? "Sem data de venda informada"}
+                      className="h-7 rounded border border-border bg-background px-1 text-xs"
+                    />
+                    {r.data_venda_fonte && <div className="text-[10px] text-muted-foreground max-w-[150px] whitespace-normal">{sourceLabel(r.data_venda_fonte)}</div>}
+                  </td>
                   {isFirst && (
                     <td rowSpan={span} className="p-2 text-xs align-top">
                       {productLabel(r.produto, r.charge_kind)}
@@ -704,6 +777,16 @@ export function SmartOpsStripePayments() {
                       {span > 1 && (
                         <div className="text-[10px] text-muted-foreground">{span}× {fmtBRL(r.valor)}</div>
                       )}
+                      {(() => {
+                        const paid = g.units.map(u => factsByUnit.get(u.unit_id)?.pago_unidade).filter((v): v is number => typeof v === "number");
+                        if (paid.length === 0) return null;
+                        const disc = g.units.reduce((s, u) => s + (factsByUnit.get(u.unit_id)?.desconto_unidade ?? 0), 0);
+                        return (
+                          <div className="text-[10px] text-muted-foreground" title="Valor efetivamente pago na Stripe; o valor acima é o de tabela">
+                            pago {fmtBRL(paid.reduce((s, v) => s + v, 0))}{disc > 0 ? ` · desc. ${fmtBRL(disc)}` : ""}
+                          </div>
+                        );
+                      })()}
                     </td>
                   )}
                   {isFirst ? (
@@ -718,6 +801,11 @@ export function SmartOpsStripePayments() {
                         <option key={v.codigo} value={v.codigo}>{v.nome_omie || v.nome_piperun || v.codigo}</option>
                       ))}
                     </select>
+                    {r.vendedor_informado && (
+                      <div className="text-[10px] text-muted-foreground mt-1 max-w-[160px] whitespace-normal" title={sourceLabel(r.vendedor_fonte) ?? undefined}>
+                        Informado: {r.vendedor_informado}{sourceLabel(r.vendedor_fonte) ? ` (${sourceLabel(r.vendedor_fonte)})` : ""}
+                      </div>
+                    )}
                   </td>
                   ) : null}
                   {isFirst ? (
@@ -831,6 +919,18 @@ export function SmartOpsStripePayments() {
                     {r.ativacao_status && (
                       <div className="mt-1"><Badge variant="outline" className={statusColor(r.ativacao_status)}>{r.ativacao_status}</Badge></div>
                     )}
+                    {factsByUnit.get(r.unit_id)?.ativacao_prevista_igual_compra && (
+                      <div className="mt-1 text-[10px] text-muted-foreground max-w-[130px] whitespace-normal">A data ao lado é a da compra, não a da ativação.</div>
+                    )}
+                  </td>
+                  <td className="p-2">
+                    <input
+                      type="date"
+                      value={r.instalacao_data ?? ""}
+                      onChange={e => updateUnit(r.unit_id, { instalacao_data: e.target.value || null, instalacao_fonte: e.target.value ? "edicao_manual" : null })}
+                      title={sourceLabel(r.instalacao_fonte) ?? "Sem registro de instalação"}
+                      className="h-7 rounded border border-border bg-background px-1 text-xs"
+                    />
                   </td>
                   <td className="p-2">
                     <input
@@ -872,7 +972,7 @@ export function SmartOpsStripePayments() {
               }))}
               {groups.length === 0 && (
                 <tr>
-                  <td colSpan={19} className="p-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={22} className="p-8 text-center text-muted-foreground text-sm">
                     Nenhum pagamento encontrado.
                   </td>
                 </tr>

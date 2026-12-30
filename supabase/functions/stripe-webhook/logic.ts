@@ -113,3 +113,40 @@ export function paymentNoticeKind(eventType: string, obj: any): "ativacao" | "me
   if (eventType === "invoice.paid" && (obj?.subscription || obj?.parent?.subscription_details)) return "mensalidade";
   return null;
 }
+
+export type RmsFamily = "dentalcad" | "exoplan";
+
+/** Família pelo nome do produto (mesma regra do banco, `stripe_family_of`): vazio ou outro produto nunca vira família. */
+export function familyOfName(raw: string | null | undefined): RmsFamily | null {
+  const t = (raw ?? "").trim().toLowerCase();
+  if (!t) return null;
+  if (/exoplan|guide[ _]creator/.test(t)) return "exoplan";
+  if (/dentalcad|exocad|ultimate (lab )?bundle/.test(t)) return "dentalcad";
+  return null;
+}
+
+export interface UnitLite { id: string; charge_kind: string | null; product_name: string | null; stripe_customer_id: string | null }
+export type MensalidadeDecision =
+  | { action: "mark"; ids: string[] }
+  | { action: "placeholder"; existingId: string | null }
+  | { action: "skip"; reason: "sem_valor_pago" | "familia_desconhecida" | "unidade_indeterminada" };
+
+/**
+ * Quais unidades recebem a marca de mensalidade paga. Cobrança a zero (trial) nunca marca; só unidades da mesma família;
+ * com mais de uma unidade da família, só a do mesmo cliente Stripe. Sem unidade de ativação da família, usa um único
+ * marcador de mensalidade por cliente (reaproveita o existente em vez de criar outro a cada cobrança).
+ */
+export function decideMensalidade(units: UnitLite[], charge: { family: RmsFamily | null; customerId: string | null; amountPaid: number | null }): MensalidadeDecision {
+  if (charge.amountPaid == null || !(charge.amountPaid > 0)) return { action: "skip", reason: "sem_valor_pago" };
+  if (!charge.family) return { action: "skip", reason: "familia_desconhecida" };
+  const sameFamily = units.filter((u) => familyOfName(u.product_name) === charge.family);
+  const activations = sameFamily.filter((u) => (u.charge_kind ?? "ativacao") !== "mensalidade");
+  if (activations.length) {
+    const exact = charge.customerId ? activations.filter((u) => u.stripe_customer_id === charge.customerId) : [];
+    if (exact.length) return { action: "mark", ids: exact.map((u) => u.id) };
+    if (activations.length === 1) return { action: "mark", ids: [activations[0].id] };
+    return { action: "skip", reason: "unidade_indeterminada" };
+  }
+  const markers = units.filter((u) => u.charge_kind === "mensalidade" && !!charge.customerId && u.stripe_customer_id === charge.customerId);
+  return { action: "placeholder", existingId: markers[0]?.id ?? null };
+}

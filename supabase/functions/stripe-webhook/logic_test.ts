@@ -1,6 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  activityDedupeKey, chargeType, customerIdOf, decideLeadFromIds, invoiceFields, lineProducts, paymentNoticeKind,
+  activityDedupeKey, chargeType, customerIdOf, decideLeadFromIds, decideMensalidade, familyOfName, invoiceFields, lineProducts, paymentNoticeKind,
   shouldApplySubscriptionState, subscriptionIdOf, type PriceMapRow,
 } from "./logic.ts";
 
@@ -98,4 +98,42 @@ Deno.test("avisos: só checkout concluído e mensalidade paga; ciclo de vida e f
   for (const t of ["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "invoice.payment_failed"]) {
     assertEquals(paymentNoticeKind(t, modern("price_dcm", "prod_dcm")), null);
   }
+});
+
+Deno.test("família pelo nome: vazio ou outro produto nunca vira família", () => {
+  assertEquals(familyOfName("Ativação e Implantação exoplan RMS + Guide Creator"), "exoplan");
+  assertEquals(familyOfName("Exocad Ultimate Bundle (RMS) BRAZIL - Ativação e Implantação Inicial"), "dentalcad");
+  assertEquals(familyOfName("assinatura_mensal_dentalcad_ultimate_lab_bundle_rms"), "dentalcad");
+  assertEquals(familyOfName("RAYSHAPE Edge Mini"), null);
+  assertEquals(familyOfName(""), null);
+  assertEquals(familyOfName(null), null);
+});
+
+const U = (id: string, kind: string, product: string | null, cus: string | null) => ({ id, charge_kind: kind, product_name: product, stripe_customer_id: cus });
+const DC = "Exocad Ultimate Bundle (RMS) BRAZIL - Ativação e Implantação Inicial";
+const EX = "Ativação e Implantação exoplan RMS + Guide Creator";
+
+Deno.test("trial a zero nunca marca mensalidade paga", () => {
+  assertEquals(decideMensalidade([U("a", "ativacao", DC, "cus_1")], { family: "dentalcad", customerId: "cus_1", amountPaid: 0 }), { action: "skip", reason: "sem_valor_pago" });
+  assertEquals(decideMensalidade([U("a", "ativacao", DC, "cus_1")], { family: "dentalcad", customerId: "cus_1", amountPaid: null }), { action: "skip", reason: "sem_valor_pago" });
+});
+
+Deno.test("mensalidade de uma família não marca unidade da outra", () => {
+  const units = [U("dc", "ativacao", DC, "cus_1"), U("ex", "ativacao", EX, "cus_2")];
+  assertEquals(decideMensalidade(units, { family: "exoplan", customerId: "cus_9", amountPaid: 349 }), { action: "mark", ids: ["ex"] });
+  assertEquals(decideMensalidade(units, { family: "dentalcad", customerId: "cus_9", amountPaid: 1199 }), { action: "mark", ids: ["dc"] });
+  assertEquals(decideMensalidade(units, { family: null, customerId: "cus_1", amountPaid: 1199 }), { action: "skip", reason: "familia_desconhecida" });
+});
+
+Deno.test("várias unidades da mesma família: só a do mesmo cliente Stripe; sem prova, nenhuma", () => {
+  const units = [U("a", "ativacao", DC, "cus_1"), U("b", "ativacao", DC, "cus_2")];
+  assertEquals(decideMensalidade(units, { family: "dentalcad", customerId: "cus_2", amountPaid: 1199 }), { action: "mark", ids: ["b"] });
+  assertEquals(decideMensalidade(units, { family: "dentalcad", customerId: "cus_9", amountPaid: 1199 }), { action: "skip", reason: "unidade_indeterminada" });
+});
+
+Deno.test("sem unidade de ativação da família: um único marcador de mensalidade por cliente", () => {
+  assertEquals(decideMensalidade([], { family: "dentalcad", customerId: "cus_1", amountPaid: 1199 }), { action: "placeholder", existingId: null });
+  assertEquals(decideMensalidade([U("m", "mensalidade", null, "cus_1"), U("ex", "ativacao", EX, "cus_2")], { family: "dentalcad", customerId: "cus_1", amountPaid: 1199 }),
+    { action: "placeholder", existingId: "m" });
+  assertEquals(decideMensalidade([U("m", "mensalidade", null, "cus_7")], { family: "dentalcad", customerId: "cus_1", amountPaid: 1199 }), { action: "placeholder", existingId: null });
 });

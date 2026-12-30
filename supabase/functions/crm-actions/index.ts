@@ -19,6 +19,7 @@ import { exportAcceptedProposalToOmie, OmieExportError, omieProposalBlock, remov
 import { refreshInstanceStatus } from "./instance-status.ts";
 import { isAdminUser } from "../_shared/admin-role.ts";
 import { leadSummaryActions } from "./lead-summary.ts";
+import { leadLicensesActions } from "./lead-licenses.ts";
 import { sellerPhotoIndex } from "./seller-photo.ts";
 import { leadPhotoUrls } from "./lead-photo.ts";
 import { CS_PIPELINE, CS_TRAINING_FILTERS, csSignalsIndex } from "./cs-signals.ts";
@@ -1785,6 +1786,7 @@ const ACTIONS: Record<string, (ctx: Ctx, data: unknown) => Promise<unknown>> = {
   cnpj_lookup: actionCnpjLookup, proposal_catalog: actionProposalCatalog, proposal_save: actionProposalSave, proposal_attach: actionProposalAttach, proposal_status: actionProposalStatus, proposal_link: actionProposalLink,
   seller_list: (ctx) => actionSellerList(ctx), seller_set: actionSellerSet, seller_password_reset: actionSellerPasswordReset,
   template_list: (ctx) => actionTemplateList(ctx), template_save: actionTemplateSave, template_delete: actionTemplateDelete,
+  lead_licenses: (ctx, data) => leadLicensesActions({ sb, HttpError, parse, canonicalLeadId })(ctx, data),
   lead_summary: (ctx, data) => leadSummaryActions({ sb, HttpError, parse, aiFail, loadDeal, canonicalLeadId })(ctx, data),
   agent_list: (ctx) => actionAgentList(ctx), agent_save: actionAgentSave, agent_delete: actionAgentDelete,
   agent_dashboard: actionAgentDashboard, agent_preview: actionAgentPreview, agent_test: actionAgentTest, agent_sim_sellers: (ctx) => actionAgentSimSellers(ctx), agent_builder: actionAgentBuilder,  ...revenueIntelActions({ sb, HttpError, parse, aiFail, logTimeline }),
