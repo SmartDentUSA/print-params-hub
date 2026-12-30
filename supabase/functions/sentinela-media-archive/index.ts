@@ -258,9 +258,10 @@ async function runDocs(deadline: number) {
 async function privateFolder(): Promise<string | null> {
   const { data: ctl } = await sb.from("sentinela_archive_control").select("value").eq("key", "media_folder").maybeSingle();
   const id: string = ctl?.value?.id || await driveEnsureFolder("gateway", "root", PRIVATE_FOLDER_NAME);
-  const [meta, myDrive, perms] = await Promise.all([driveGetFileMeta("gateway", id), driveGetFileMeta("gateway", "root"), driveListPermissions(id)]);
-  const parentIsMyDrive = Array.isArray(meta?.parents) && meta.parents.length === 1 && meta.parents[0] === myDrive?.id;
-  const priv = parentIsMyDrive && folderIsPrivate(perms) && folderIsPrivate(await driveListPermissions(myDrive.id));
+  const [meta, myDrive, perms] = await Promise.all([driveGetOwnershipMeta(id), driveGetFileMeta("gateway", "root"), driveListPermissions(id)]);
+  const parentIsMyDrive = meta.parents.length === 1 && meta.parents[0] === myDrive?.id;
+  const priv = parentIsMyDrive && !meta.trashed && meta.mimeType === "application/vnd.google-apps.folder" && meta.ownedByMe && meta.owners === 1
+    && folderIsPrivate(perms) && folderIsPrivate(await driveListPermissions(myDrive.id));
   await setControl("media_folder", { id, private: priv, checked_at: new Date().toISOString() });
   return priv ? id : null;
 }
@@ -322,7 +323,13 @@ async function audioDocsFolder(): Promise<{ folderId: string; blockOf: (docId: s
   const root = await privateFolder();
   if (!root) return { bloqueio: "pasta privada sem garantia de privacidade — nenhum documento gravado" };
   const folderId = await driveEnsureFolder("gateway", root, AUDIO_DOCS_FOLDER);
-  const folderPrivate = async () => { try { return folderIsPrivate(await driveListPermissions(folderId)); } catch { return false; } };
+  const folderPrivate = async () => {
+    try {
+      const [meta, perms] = await Promise.all([driveGetOwnershipMeta(folderId), driveListPermissions(folderId)]);
+      return !meta.trashed && meta.mimeType === "application/vnd.google-apps.folder" && meta.ownedByMe && meta.owners === 1
+        && meta.parents.length === 1 && meta.parents[0] === root && folderIsPrivate(perms);
+    } catch { return false; }
+  };
   if (!(await folderPrivate())) return { bloqueio: "subpasta de transcrições sem garantia de privacidade — nenhum documento gravado" };
   /** Lê dono, pasta, situação e acessos do Doc; qualquer falha de leitura conta como inacessível (não grava). */
   const blockOf = async (docId: string) => {
@@ -380,6 +387,8 @@ async function runPhoneDocs(deadline: number, max: number) {
       if (r.block) return { docs, criados, itens, recusados, motivos, bloqueio: `documento novo sem garantia de privacidade (${r.block}) — ${r.written ? "gravação interrompida" : "nenhum texto gravado"}` };
       docId = r.docId;
     }
+    const after = await blockOf(docId);
+    if (after) return { docs, criados, itens, recusados, motivos, bloqueio: `documento após gravação sem garantia de privacidade (${after}) — gravação interrompida` };
     if (rows.length) {
       const { error: ue } = await sb.from("sentinela_media_archive").update({ phone_doc_file_id: docId, phone_doc_synced_at: new Date().toISOString(), phone_doc_dirty: false, timeline_dirty: true }).in("id", rows.map((r) => r.id));
       if (ue) throw new Error(`documentos: ${ue.message}`);
@@ -411,6 +420,8 @@ async function syncIndex(folderId: string, blockOf: (id: string) => Promise<stri
     if (r.block) return `não gravado: ${r.block}`;
     docId = r.docId;
   }
+  const after = await blockOf(docId);
+  if (after) return `não confirmado após gravação: ${after}`;
   await setControl("audio_docs_index", { id: docId, signature, entradas: rows.length, synced_at: new Date().toISOString() });
   return { entradas: rows.length };
 }
