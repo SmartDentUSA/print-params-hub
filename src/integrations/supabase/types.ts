@@ -29038,6 +29038,7 @@ export type Database = {
       sentinela_media_archive: {
         Row: {
           attempts: number
+          backup_file_id: string | null
           bytes_source: string | null
           caption: string | null
           created_at: string
@@ -29063,7 +29064,14 @@ export type Database = {
           message_row_id: string
           mime_type: string | null
           next_attempt_at: string | null
+          phone_doc_dirty: boolean
+          phone_doc_file_id: string | null
+          phone_doc_key: string | null
+          phone_doc_synced_at: string | null
+          phone_status: string | null
           restored_verified_at: string | null
+          sender_e164: string | null
+          sender_is_team: boolean | null
           sender_name: string | null
           sha256_declared: string | null
           sha256_original: string | null
@@ -29071,11 +29079,13 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_dirty: boolean
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
           transcript_language: string | null
           transcript_model: string | null
+          transcript_next_at: string | null
           transcript_reused_from: string | null
           transcript_status: string
           updated_at: string
@@ -29083,6 +29093,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           attempts?: number
+          backup_file_id?: string | null
           bytes_source?: string | null
           caption?: string | null
           created_at?: string
@@ -29108,7 +29119,14 @@ export type Database = {
           message_row_id: string
           mime_type?: string | null
           next_attempt_at?: string | null
+          phone_doc_dirty?: boolean
+          phone_doc_file_id?: string | null
+          phone_doc_key?: string | null
+          phone_doc_synced_at?: string | null
+          phone_status?: string | null
           restored_verified_at?: string | null
+          sender_e164?: string | null
+          sender_is_team?: boolean | null
           sender_name?: string | null
           sha256_declared?: string | null
           sha256_original?: string | null
@@ -29116,17 +29134,20 @@ export type Database = {
           size_bytes?: number | null
           stable_key: string
           status?: string
+          timeline_dirty?: boolean
           transcript?: string | null
           transcript_attempts?: number
           transcript_error?: string | null
           transcript_language?: string | null
           transcript_model?: string | null
+          transcript_next_at?: string | null
           transcript_reused_from?: string | null
           transcript_status?: string
           updated_at?: string
         }
         Update: {
           attempts?: number
+          backup_file_id?: string | null
           bytes_source?: string | null
           caption?: string | null
           created_at?: string
@@ -29152,7 +29173,14 @@ export type Database = {
           message_row_id?: string
           mime_type?: string | null
           next_attempt_at?: string | null
+          phone_doc_dirty?: boolean
+          phone_doc_file_id?: string | null
+          phone_doc_key?: string | null
+          phone_doc_synced_at?: string | null
+          phone_status?: string | null
           restored_verified_at?: string | null
+          sender_e164?: string | null
+          sender_is_team?: boolean | null
           sender_name?: string | null
           sha256_declared?: string | null
           sha256_original?: string | null
@@ -29160,11 +29188,13 @@ export type Database = {
           size_bytes?: number | null
           stable_key?: string
           status?: string
+          timeline_dirty?: boolean
           transcript?: string | null
           transcript_attempts?: number
           transcript_error?: string | null
           transcript_language?: string | null
           transcript_model?: string | null
+          transcript_next_at?: string | null
           transcript_reused_from?: string | null
           transcript_status?: string
           updated_at?: string
@@ -48156,11 +48186,27 @@ export type Database = {
           row_id: string
         }[]
       }
+      sentinela_audio_doc_keys: { Args: { p_limit: number }; Returns: string[] }
+      sentinela_audio_doc_rows: { Args: { p_key: string }; Returns: Json }
+      sentinela_audio_next: {
+        Args: { p_limit: number; p_max_bytes: number }
+        Returns: Json
+      }
+      sentinela_audio_prepare: { Args: { p_limit?: number }; Returns: Json }
+      sentinela_audio_release: {
+        Args: { p_ids: string[]; p_pause?: string }
+        Returns: undefined
+      }
+      sentinela_audio_report: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       sentinela_canonical_lead: { Args: { p_lead: string }; Returns: string }
       sentinela_media_claim: {
         Args: { p_limit: number }
         Returns: {
           attempts: number
+          backup_file_id: string | null
           bytes_source: string | null
           caption: string | null
           created_at: string
@@ -48186,7 +48232,14 @@ export type Database = {
           message_row_id: string
           mime_type: string | null
           next_attempt_at: string | null
+          phone_doc_dirty: boolean
+          phone_doc_file_id: string | null
+          phone_doc_key: string | null
+          phone_doc_synced_at: string | null
+          phone_status: string | null
           restored_verified_at: string | null
+          sender_e164: string | null
+          sender_is_team: boolean | null
           sender_name: string | null
           sha256_declared: string | null
           sha256_original: string | null
@@ -48194,11 +48247,13 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_dirty: boolean
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
           transcript_language: string | null
           transcript_model: string | null
+          transcript_next_at: string | null
           transcript_reused_from: string | null
           transcript_status: string
           updated_at: string
@@ -48238,10 +48293,15 @@ export type Database = {
         Args: { p_limit: number }
         Returns: Json
       }
+      sentinela_timeline_refresh: {
+        Args: { p_limit?: number }
+        Returns: number
+      }
       sentinela_transcript_claim: {
         Args: { p_limit: number }
         Returns: {
           attempts: number
+          backup_file_id: string | null
           bytes_source: string | null
           caption: string | null
           created_at: string
@@ -48267,7 +48327,14 @@ export type Database = {
           message_row_id: string
           mime_type: string | null
           next_attempt_at: string | null
+          phone_doc_dirty: boolean
+          phone_doc_file_id: string | null
+          phone_doc_key: string | null
+          phone_doc_synced_at: string | null
+          phone_status: string | null
           restored_verified_at: string | null
+          sender_e164: string | null
+          sender_is_team: boolean | null
           sender_name: string | null
           sha256_declared: string | null
           sha256_original: string | null
@@ -48275,11 +48342,13 @@ export type Database = {
           size_bytes: number | null
           stable_key: string
           status: string
+          timeline_dirty: boolean
           transcript: string | null
           transcript_attempts: number
           transcript_error: string | null
           transcript_language: string | null
           transcript_model: string | null
+          transcript_next_at: string | null
           transcript_reused_from: string | null
           transcript_status: string
           updated_at: string

@@ -101,7 +101,7 @@ export function classifyTranscript(textIn: string, seconds: number | null): { tr
   return { transcript_status: "done", transcript: text };
 }
 
-async function transcriptFor(row: MediaRow, sha: string, bytes: Uint8Array, mime: string, ext: string, seconds: number | null, d: Deps): Promise<Patch> {
+export async function transcriptFor(row: Pick<MediaRow, "id">, sha: string, bytes: Uint8Array, mime: string, ext: string, seconds: number | null, d: Pick<Deps, "findTranscriptByHash" | "transcribe">): Promise<Patch> {
   const reuse = await d.findTranscriptByHash(sha, row.id);
   if (reuse && ["done", "no_speech", "low_confidence"].includes(reuse.transcript_status)) {
     return { transcript: reuse.transcript, transcript_status: reuse.transcript_status, transcript_language: reuse.transcript_language, transcript_reused_from: reuse.id ?? null, transcript_error: null };
@@ -194,7 +194,7 @@ export async function processMedia(row: MediaRow, d: Deps): Promise<Patch> {
       stored = { drive_file_id: up.fileId, drive_folder_id: up.folderId, file_name: name, dedup_of: null, sha256_restored: restored, restored_verified_at: d.now().toISOString() };
     }
     const tr = row.media_type === "audio" ? await transcriptFor(row, sha, bytes, mime || "audio/ogg", ext, duration, d) : { transcript_status: "not_applicable" };
-    const patch: Patch = { ...base, ...stored, ...tr, status: "stored", last_error: null, locked_at: null, next_attempt_at: null, doc_dirty: true };
+    const patch: Patch = { ...base, ...stored, ...tr, status: "stored", last_error: null, locked_at: null, next_attempt_at: null, doc_dirty: true, phone_doc_dirty: true, timeline_dirty: true };
     await d.save(row.id, patch);
     return patch;
   } catch (e) {
@@ -212,7 +212,8 @@ export async function retryTranscript(row: MediaRow, d: Deps): Promise<Patch> {
   } catch (e) {
     patch = { transcript_status: "failed", transcript_error: String((e as Error)?.message ?? e).slice(0, 300) };
   }
-  patch.doc_dirty = true;
+  // Transcrição que chega depois: o Doc e o evento já registrado na ficha precisam ser atualizados.
+  patch.doc_dirty = true; patch.phone_doc_dirty = true; patch.timeline_dirty = true;
   await d.save(row.id, patch);
   return patch;
 }

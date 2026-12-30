@@ -6,12 +6,13 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { transcribeAudio } from "npm:@lovable.dev/ai-gateway@0.1.22";
 import type {} from "../_shared/ai-gateway/models.d.ts";
-import { driveDownloadFile, driveEnsureFolder, driveGetFileMeta, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
+import { driveDownloadFile, driveEnsureFolder, driveFindChild, driveGetFileMeta, driveListPermissions, driveQuery, driveUploadFile, driveUpsertGoogleDoc } from "../_shared/drive.ts";
 import {
   brtStamp, decideTimeline, decodeBase64, type Deps, folderIsRestricted, MAX_B64_CHARS, type MediaRow, parseManifest, processMedia,
   retryTranscript, safeGroupLabel, timelineDedupe, type TimelineCandidate, timelineEvent, TRANSCRIBE_MODEL, verifyProof,
   sha256Hex,
 } from "./logic.ts";
+import { type AudioDeps, type AudioJob, type DocRow, phoneDocHtml, phoneDocName, transcribeFromBackup } from "./audio.ts";
 import { extractMedia, folderIsPrivate, judgeRestore, orderParts, type Part, splitLines, type Verdict } from "./restore.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -19,10 +20,12 @@ const ROOT_FOLDER = "1lxEReEHA-mWmHlN8jtKIdbjCY3f4nfvV"; // pasta oficial "# Sen
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
 const EVO_GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 const BUDGET_MS = 105_000;
-const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
+const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck", "audio"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
 const PRIVATE_FOLDER_NAME = "# Sentinela — mídias privadas (desde 29-12-2026)";
 const RESTORE_MAX_BYTES = 70_000_000; // maior cópia relida de uma vez
 const RESTORE_ROUND_BYTES = 45_000_000; // por chamada: a função tem limite de processamento
+const AUDIO_ROUND_BYTES = 30_000_000; // parte desse limite que a transcrição de áudios pode usar
+const AUDIO_DOCS_FOLDER = "Áudios transcritos por telefone";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -85,7 +88,7 @@ const deps: Deps = {
     return data ?? null;
   },
   async transcribe(bytes, mime, ext) {
-    const out = await transcribeAudio({ model: TRANSCRIBE_MODEL, file: new File([bytes.buffer as ArrayBuffer], `audio.${ext}`, { type: mime }), language: "pt" });
+    const out = await transcribeAudio({ model: TRANSCRIBE_MODEL, file: new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], `audio.${ext}`, { type: mime }), language: "pt" });
     return { text: String((out as { text?: string }).text ?? ""), language: "pt" };
   },
   async save(id, patch) {
@@ -108,8 +111,12 @@ async function runTimeline() {
     const ins = await sb.from("lead_activity_log").insert(timelineEvent(c, d.leadId));
     if (ins.error && ins.error.code !== "23505") { await log("error", ins.error.message.slice(0, 200), d.leadId); failed++; continue; }
     await log("logged", null, d.leadId); logged++;
+    // O Doc do telefone passa a mostrar o lead vinculado; a ficha recebe a transcrição que já existir.
+    if (c.media_type === "audio") await sb.from("sentinela_media_archive").update({ phone_doc_dirty: true, timeline_dirty: true }).eq("message_row_id", c.id);
   }
-  return { logged, skipped, failed };
+  const { data: refreshed, error: re } = await sb.rpc("sentinela_timeline_refresh", { p_limit: 100 });
+  if (re) throw new Error(`atualização da ficha: ${re.message}`);
+  return { logged, skipped, failed, atualizados: refreshed ?? 0 };
 }
 
 async function indexManifests() {
@@ -221,37 +228,119 @@ async function runDocs(deadline: number) {
   return docs;
 }
 
-/** Onde as mídias novas são guardadas: a pasta oficial se estiver restrita; senão uma pasta NOVA que só o dono da conta enxerga.
- *  Nunca altera permissão de nada. Sem garantia de privacidade, devolve null e a mídia continua só no banco. */
-async function mediaRoot(): Promise<{ id: string | null; note: string }> {
-  if (folderIsRestricted(await driveListPermissions(ROOT_FOLDER))) return { id: ROOT_FOLDER, note: "pasta oficial restrita" };
+/** Pasta NOVA de mídias, que só o dono da conta enxerga (ela e a pasta acima). Nunca altera permissão; sem garantia, devolve null. */
+async function privateFolder(): Promise<string | null> {
   const { data: ctl } = await sb.from("sentinela_archive_control").select("value").eq("key", "media_folder").maybeSingle();
   const id: string = ctl?.value?.id || await driveEnsureFolder("gateway", "root", PRIVATE_FOLDER_NAME);
   const [meta, myDrive, perms] = await Promise.all([driveGetFileMeta("gateway", id), driveGetFileMeta("gateway", "root"), driveListPermissions(id)]);
   const parentIsMyDrive = Array.isArray(meta?.parents) && meta.parents.length === 1 && meta.parents[0] === myDrive?.id;
   const priv = parentIsMyDrive && folderIsPrivate(perms) && folderIsPrivate(await driveListPermissions(myDrive.id));
   await setControl("media_folder", { id, private: priv, checked_at: new Date().toISOString() });
-  return priv ? { id, note: "pasta nova privada (só o dono da conta)" } : { id: null, note: "pasta nova sem garantia de privacidade — envio de mídias suspenso" };
+  return priv ? id : null;
+}
+
+/** Onde as mídias novas são guardadas: a pasta oficial se estiver restrita; senão a pasta nova privada.
+ *  Sem garantia de privacidade, devolve null e a mídia continua só no banco. */
+async function mediaRoot(): Promise<{ id: string | null; note: string }> {
+  if (folderIsRestricted(await driveListPermissions(ROOT_FOLDER))) return { id: ROOT_FOLDER, note: "pasta oficial restrita" };
+  const id = await privateFolder();
+  return id ? { id, note: "pasta nova privada (só o dono da conta)" } : { id: null, note: "pasta nova sem garantia de privacidade — envio de mídias suspenso" };
+}
+
+const audioDeps: AudioDeps = {
+  now: () => new Date(),
+  download: (fileId) => driveDownloadFile("gateway", fileId),
+  findTranscriptByHash: (sha, exceptId) => deps.findTranscriptByHash(sha, exceptId),
+  transcribe: (bytes, mime, ext) => deps.transcribe(bytes, mime, ext),
+  save: (id, patch) => deps.save(id, patch),
+  async release(ids, pause) {
+    const { error } = await sb.rpc("sentinela_audio_release", { p_ids: ids, p_pause: pause ?? null });
+    if (error) throw new Error(`fila de áudios: ${error.message}`);
+  },
+};
+
+/** Transcreve áudios antigos a partir das cópias comprovadas: poucos por rodada, um arquivo de cada vez. Só contadores no retorno. */
+async function runAudio(deadline: number, limitIn: number | undefined, budget: { bytes: number }) {
+  const prep = await sb.rpc("sentinela_audio_prepare", { p_limit: 300 });
+  if (prep.error) throw new Error(`preparo: ${prep.error.message}`);
+  const { data: ctl } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_transcribe").maybeSingle();
+  const out: Record<string, unknown> = { preparo: prep.data };
+  if (ctl?.value?.enabled !== true) return { ...out, situacao: "desligada" };
+  if (ctl.value.paused_reason) return { ...out, situacao: `pausada: ${ctl.value.paused_reason}` };
+  const limit = Math.min(Math.max(Number(limitIn ?? ctl.value.per_cycle ?? 4), 1), 10);
+  const totals: Record<string, number> = {};
+  let taken = 0, files = 0, used = 0;
+  while (taken < limit && Date.now() < deadline - 15_000 && used < AUDIO_ROUND_BYTES && budget.bytes < RESTORE_ROUND_BYTES) {
+    const { data: job, error } = await sb.rpc("sentinela_audio_next", { p_max_bytes: RESTORE_MAX_BYTES, p_limit: limit - taken });
+    if (error) throw new Error(`fila de áudios: ${error.message}`);
+    if (!job) { out.fim = true; break; }
+    const j = job as AudioJob;
+    taken += j.targets.length; files++;
+    const size = Number(j.file.bytes ?? 0);
+    used += size; budget.bytes += size;
+    const r = await transcribeFromBackup(j, audioDeps, deadline);
+    for (const [k, v] of Object.entries(r.counts)) totals[k] = (totals[k] ?? 0) + v;
+    if (r.stop) { out.parada = r.stop; break; }
+  }
+  const run = { at: new Date().toISOString(), arquivos: files, audios: taken, ...totals, parada: out.parada ?? null };
+  const { data: cur } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_transcribe").maybeSingle();
+  await setControl("audio_transcribe", { ...(cur?.value ?? {}), last_run: run });
+  return { ...out, arquivos: files, audios: taken, ...totals };
+}
+
+/** Docs nativos por telefone, só na pasta privada. Para e sinaliza se a pasta ou um Doc novo não forem comprovadamente privados. */
+async function runPhoneDocs(deadline: number, max: number) {
+  const root = await privateFolder();
+  if (!root) return { bloqueio: "pasta privada sem garantia de privacidade — nenhum documento gravado" };
+  const folderId = await driveEnsureFolder("gateway", root, AUDIO_DOCS_FOLDER);
+  if (!folderIsPrivate(await driveListPermissions(folderId))) return { bloqueio: "subpasta de transcrições sem garantia de privacidade — nenhum documento gravado" };
+  const { data: staleCtl } = await sb.from("sentinela_archive_control").select("value").eq("key", "audio_docs_stale").maybeSingle();
+  const stale: Record<string, string> = { ...(staleCtl?.value ?? {}) };
+  const { data: keys, error } = await sb.rpc("sentinela_audio_doc_keys", { p_limit: max });
+  if (error) throw new Error(`documentos: ${error.message}`);
+  const list = [...new Set([...Object.keys(stale).slice(0, 2), ...((keys ?? []) as string[])])].slice(0, max);
+  let docs = 0, criados = 0, itens = 0;
+  for (const key of list) {
+    if (Date.now() > deadline) break;
+    const { data: rowsIn, error: re } = await sb.rpc("sentinela_audio_doc_rows", { p_key: key });
+    if (re) throw new Error(`documentos: ${re.message}`);
+    const rows = (rowsIn ?? []) as DocRow[];
+    const name = phoneDocName(key);
+    // Mesmo Doc sempre: o já vinculado, o que saiu de uso ou um de mesmo nome na pasta (retomada depois de interrupção).
+    const existing = rows.find((r) => r.phone_doc_file_id)?.phone_doc_file_id ?? stale[key] ?? await driveFindChild("gateway", folderId, name);
+    if (!rows.length && !existing) { delete stale[key]; continue; }
+    const docId = await driveUpsertGoogleDoc(folderId, name, phoneDocHtml(key, rows), existing);
+    if (!existing) {
+      criados++;
+      if (!folderIsPrivate(await driveListPermissions(docId))) return { docs, criados, itens, bloqueio: "documento novo sem garantia de privacidade — gravação interrompida" };
+    }
+    if (rows.length) {
+      const { error: ue } = await sb.from("sentinela_media_archive").update({ phone_doc_file_id: docId, phone_doc_synced_at: new Date().toISOString(), phone_doc_dirty: false, timeline_dirty: true }).in("id", rows.map((r) => r.id));
+      if (ue) throw new Error(`documentos: ${ue.message}`);
+    }
+    if (key in stale) { delete stale[key]; await setControl("audio_docs_stale", stale); }
+    docs++; itens += rows.length;
+  }
+  return { docs, criados, itens };
 }
 
 /** Prova de restauração das mídias antigas: relê do Drive a cópia histórica, extrai os bytes de cada mídia e compara com o registro atual.
  *  Com `recheck`, relê de novo a cópia de mídias já reduzidas e confere com o hash provado. Nada é enviado nem alterado no Drive. */
-async function runRestore(deadline: number, recheck: boolean, maxJobs: number) {
+async function runRestore(deadline: number, recheck: boolean, maxJobs: number, budget: { bytes: number }) {
   const out: Record<string, unknown> = { arquivos: 0, aprovadas: 0, reprovadas: 0 };
   const bump = (k: string) => { out[k] = Number(out[k] ?? 0) + 1; };
   const attempts = async (ids: string[], delta: number) => {
     const { data: cur } = await sb.from("sentinela_backup_proof").select("drive_file_id, media_attempts").in("drive_file_id", ids);
     for (const c of cur ?? []) await sb.from("sentinela_backup_proof").update({ media_attempts: Math.max(0, c.media_attempts + delta) }).eq("drive_file_id", c.drive_file_id);
   };
-  let roundBytes = 0;
-  for (let n = 0; n < maxJobs && Date.now() < deadline && roundBytes < RESTORE_ROUND_BYTES; n++) {
+  for (let n = 0; n < maxJobs && Date.now() < deadline && budget.bytes < RESTORE_ROUND_BYTES; n++) {
     const { data: job, error } = await sb.rpc("sentinela_restore_next", { p_max_bytes: RESTORE_MAX_BYTES, p_recheck: recheck });
     if (error) throw new Error(`prova: ${error.message}`);
     if (!job) { out.fim = true; break; }
     const files = job.files as Array<Part & { bytes: number | null; row_ids?: string[] | null }>;
     const targets = job.targets as Array<{ id: string; media_type: string; message_id: string | null; expected_sha256?: string | null }>;
     const fileIds = files.map((f) => f.drive_file_id);
-    roundBytes += files.reduce((a, f) => a + Number(f.bytes ?? 0), 0);
+    budget.bytes += files.reduce((a, f) => a + Number(f.bytes ?? 0), 0);
     // A tentativa é contada antes: se a função for interrompida no meio, o mesmo arquivo não se repete para sempre.
     if (!recheck) await attempts(fileIds, 1);
     try {
@@ -347,6 +436,7 @@ Deno.serve(async (req) => {
 
   const start = Date.now();
   const report: Record<string, unknown> = {};
+  const budget = { bytes: 0 }; // bytes de cópias relidos nesta chamada, somando áudios, provas e reconferências
   const step = async (name: string, wanted: boolean, fn: () => Promise<unknown>) => {
     if (!wanted || Date.now() - start > BUDGET_MS) return;
     try { report[name] = await fn(); } catch (e) { report[name] = { error: String((e as Error).message ?? e).slice(0, 300) }; console.error(`[sentinela-media-archive] ${name}`, e); }
@@ -366,8 +456,16 @@ Deno.serve(async (req) => {
     if (restricted) {
       await step("midias", !only || only === "media", () => runMedia(start + (only ? 85_000 : 45_000)));
     }
-    await step("restauracao", !only || only === "restore", () => runRestore(start + 90_000, false, parsed.data.limit ?? 12));
-    await step("reconferencia", !only || only === "recheck", () => runRestore(start + 98_000, true, parsed.data.limit ?? 4));
+    // Áudios primeiro: a transcrição usa parte do limite de leitura; as reconferências ficam com o restante.
+    await step("audios", !only || only === "audio", () => runAudio(start + (only ? 90_000 : 60_000), parsed.data.limit, budget));
+    await step("docs_por_telefone", !only || only === "audio", () => runPhoneDocs(start + (only ? 100_000 : 75_000), 6));
+    await step("ficha", only === "audio", async () => {
+      const { data, error } = await sb.rpc("sentinela_timeline_refresh", { p_limit: 100 });
+      if (error) throw new Error(error.message);
+      return { atualizados: data ?? 0 };
+    });
+    await step("restauracao", !only || only === "restore", () => runRestore(start + 90_000, false, parsed.data.limit ?? 12, budget));
+    await step("reconferencia", !only || only === "recheck", () => runRestore(start + 98_000, true, parsed.data.limit ?? 4, budget));
     if (restricted) {
       await step("documentos", !only || only === "docs", () => runDocs(start + BUDGET_MS));
     }
