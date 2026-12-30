@@ -3,6 +3,7 @@
 // com mesma caption_fingerprint via trigger no banco). Só disparamos quando
 // blast_seq > ponteiro `social_auto_blast_last_seq` em cron_state.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { postTargetStatus } from '../_shared/post-group-eligibility.ts';
 import { generatePostSummary, pickPostMedia } from '../_shared/post-summary.ts';
@@ -31,6 +32,7 @@ interface Body {
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   const sb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);

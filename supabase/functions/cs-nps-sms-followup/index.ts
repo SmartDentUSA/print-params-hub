@@ -3,6 +3,7 @@
 // Cron diário 08:00 (America/Sao_Paulo) + modo manual "Enviar agora".
 // Envia o MESMO link exclusivo do participante (nps_token) enviado antes no WhatsApp.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { getWaAutomationSetting } from "../_shared/wa-automation-settings.ts";
 
 const corsHeaders = {
@@ -74,6 +75,7 @@ function normalizePhone(raw: string): string {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(

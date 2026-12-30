@@ -903,7 +903,7 @@ Deno.serve(async (req) => {
       };
       const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
         body: JSON.stringify(payload),
       });
       const out = await r.json().catch(() => ({}));
@@ -927,7 +927,7 @@ Deno.serve(async (req) => {
       // @ts-ignore EdgeRuntime existe no runtime do Supabase
       EdgeRuntime.waitUntil(fetch(`${SUPABASE_URL}/functions/v1/smart-ops-deal-form-note`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
         body: JSON.stringify({ lead_id: leadId, form_name: origin, responses }),
       }).catch((e) => console.warn("[crm-insercao] deal note", e)));
       return json({ ok: true, lead_id: leadId, origin, seller: seller.nome_completo, is_existing: !!out?.is_existing });

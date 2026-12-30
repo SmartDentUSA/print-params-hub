@@ -1,5 +1,5 @@
 import { defineTool } from "@lovable.dev/mcp-js";
-import { createClient } from "@supabase/supabase-js";
+import { supabaseForUser } from "../supabase";
 import { z } from "zod";
 
 export default defineTool({
@@ -16,12 +16,12 @@ export default defineTool({
     limit: z.number().int().min(1).max(50).optional().describe("Max resultados (padrão 20)"),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ nome, email, telefone, uf, etapa_funil, limit }) => {
-    const supabase = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    );
+  handler: async ({ nome, email, telefone, uf, etapa_funil, limit }, ctx) => {
+    if (!ctx.isAuthenticated()) {
+      return { content: [{ type: "text", text: "Não autenticado." }], isError: true };
+    }
+    // Consulta com as permissões de quem se conectou: quem não tem acesso no app não recebe nada aqui.
+    const supabase = supabaseForUser(ctx);
     let q = supabase
       .from("lia_attendances")
       .select(

@@ -1,5 +1,6 @@
 // social-inbox-lead-link — identifica leads das conversas do Zernio e grava na timeline
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -79,6 +80,7 @@ async function classifyLead(supabase: any, leadId: string): Promise<{
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   const supabase = createClient(

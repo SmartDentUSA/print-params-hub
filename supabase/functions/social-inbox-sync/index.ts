@@ -2,6 +2,7 @@
 // identifica o lead e grava as DMs na timeline (lead_activity_log).
 // Roda por cron; também aceita chamada manual.
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -18,6 +19,7 @@ function json(body: unknown, status = 200) {
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   const key = Deno.env.get('ZERNIO_API_KEY');

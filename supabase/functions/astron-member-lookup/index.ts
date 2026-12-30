@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -35,6 +36,7 @@ async function astronFetch(endpoint: string, params: Record<string, string> = {}
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -77,8 +79,9 @@ Deno.serve(async (req) => {
     // 2. Manual data import (from CSV)
     if (manual_data && typeof manual_data === "object") {
       console.log(`[astron-lookup] Manual data import for lead ${lead.id}`);
+      // Importação manual só grava os campos da própria Astron; qualquer outro campo é descartado.
       const updateFields: Record<string, unknown> = {
-        ...manual_data,
+        ...Object.fromEntries(Object.entries(manual_data as Record<string, unknown>).filter(([k]) => /^astron_[a-z_]+$/.test(k) && k !== "astron_synced_at")),
         astron_synced_at: new Date().toISOString(),
       };
       const { error: upErr } = await supabase

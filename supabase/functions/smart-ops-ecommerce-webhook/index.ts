@@ -481,7 +481,7 @@ Deno.serve(async (req) => {
   // === DEBUG: Log ALL incoming requests ===
   const rawBody = await req.text();
   const incomingHeaders: Record<string, string> = {};
-  req.headers.forEach((v, k) => { incomingHeaders[k] = v; });
+  req.headers.forEach((v, k) => { incomingHeaders[k] = /^(authorization|apikey|cookie|x-api-key)$/i.test(k) ? "[oculto]" : v; });
   console.log("[ecommerce-webhook] === INCOMING REQUEST ===");
   console.log("[ecommerce-webhook] Method:", req.method);
   console.log("[ecommerce-webhook] Headers:", JSON.stringify(incomingHeaders));
@@ -495,6 +495,9 @@ Deno.serve(async (req) => {
     const LI_APP_KEY = Deno.env.get("LOJA_INTEGRADA_APP_KEY");
 
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+    // Chamadas do próprio sistema (leitura periódica da loja) trazem a chave de serviço; qualquer outra
+    // só é aceita depois de o pedido ser conferido na própria Loja Integrada.
+    const trustedCaller = (req.headers.get("authorization") ?? "").replace(/^bearer\s+/i, "").trim() === SERVICE_ROLE_KEY;
     
     let rawPayload: Record<string, unknown>;
     try {
@@ -529,21 +532,30 @@ Deno.serve(async (req) => {
     }
 
     // ─── Fetch full order from LI API (SKIP when pre-enriched by poll) ───
-    const isEnrichedByPoll = !!(order as Record<string, unknown>)._enriched_by_poll;
+    const isEnrichedByPoll = trustedCaller && !!(order as Record<string, unknown>)._enriched_by_poll;
     const orderResourceUri = resourceUri || order.resource_uri as string | undefined;
     const orderId = order.numero || order.id;
 
     if (isEnrichedByPoll) {
       console.log(`[ecommerce-webhook] Skipping LI API re-fetch — order pre-enriched by poll (pedido=${orderId})`);
     } else if (LI_API_KEY && (orderResourceUri || orderId)) {
-      const fetchUri = orderResourceUri || `/api/v1/pedido/${orderId}/`;
+      // Visitante só consegue apontar para um pedido (número); nunca para outro endereço da API da loja.
+      const uriId = String(orderResourceUri ?? "").match(/\/pedido\/(\d+)\/?(\?.*)?$/)?.[1] ?? null;
+      const safeId = uriId ?? (/^\d+$/.test(String(orderId ?? "")) ? String(orderId) : null);
+      const fetchUri = trustedCaller ? (orderResourceUri || `/api/v1/pedido/${orderId}/`) : (safeId ? `/api/v1/pedido/${safeId}/` : null);
       console.log(`[ecommerce-webhook] Force-fetching full order from LI API: ${fetchUri}`);
-      const fullOrder = await fetchOrderFromLI(fetchUri, LI_API_KEY, LI_APP_KEY || null);
+      const fullOrder = fetchUri ? await fetchOrderFromLI(fetchUri, LI_API_KEY, LI_APP_KEY || null) : null;
+      if (!fullOrder && !trustedCaller) {
+        console.warn(`[ecommerce-webhook] pedido não conferido na loja — aviso ignorado (pedido=${orderId})`);
+        return new Response(JSON.stringify({ skipped: true, reason: "order_not_verified" }), {
+          status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       if (fullOrder) {
         const existingCliente = order.cliente;
-        // Merge: full API data wins, but keep webhook-only fields
-        order = { ...order, ...fullOrder };
-        if (existingCliente && !fullOrder.cliente) order.cliente = existingCliente;
+        // Sistema: dados da API vencem, mantendo campos só do aviso. Visitante: vale apenas o que a loja devolveu.
+        order = trustedCaller ? { ...order, ...fullOrder } : { ...fullOrder };
+        if (trustedCaller && existingCliente && !fullOrder.cliente) order.cliente = existingCliente;
         if (fullOrder.situacao && typeof fullOrder.situacao === "object") {
           const resolved = resolveEventFromSituacao(fullOrder.situacao as Record<string, unknown>);
           eventType = resolved.eventType;
@@ -553,6 +565,12 @@ Deno.serve(async (req) => {
       } else {
         console.warn(`[ecommerce-webhook] API fetch failed for ${fetchUri}, proceeding with webhook payload`);
       }
+    }
+
+    else if (!trustedCaller) {
+      return new Response(JSON.stringify({ skipped: true, reason: "order_not_verified" }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     // ─── Extract customer data ───

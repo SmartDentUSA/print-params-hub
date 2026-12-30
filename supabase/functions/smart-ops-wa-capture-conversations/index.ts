@@ -1,3 +1,4 @@
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 // smart-ops-wa-capture-conversations
 // Captura TODAS as conversas (inbound + outbound) de TODAS as instâncias Evolution
 // vinculadas a team_members ativos com role vendedor | cs | suporte.
@@ -70,6 +71,7 @@ async function fetchMessages(instance: string, apikey: string, page: number, lim
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   const supabase = createClient(

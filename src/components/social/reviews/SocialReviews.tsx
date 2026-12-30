@@ -20,8 +20,19 @@ const SCOPES = [
   "email",
 ].join(" ");
 
-function buildOAuthUrl() {
+/** Pede ao servidor o comprovante da equipe e só então leva ao Google. */
+async function connectGoogle() {
+  const { data, error } = await supabase.functions.invoke("google-oauth-callback", { body: { action: "start" } });
+  if (error || !data?.state) {
+    toast.error("Não foi possível iniciar a conexão com o Google. Entre novamente e tente de novo.");
+    return;
+  }
+  window.location.href = buildOAuthUrl(data.state);
+}
+
+function buildOAuthUrl(state: string) {
   const params = new URLSearchParams({
+    state,
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: REDIRECT_URI,
     response_type: "code",
@@ -238,9 +249,7 @@ export function SocialReviews() {
               <p>
                 Conecte sua conta Google Business Profile para que a IA responda automaticamente cada nova avaliação.
               </p>
-              <Button asChild variant="outline" size="sm">
-                <a href={buildOAuthUrl()}>Conectar Google Business Profile</a>
-              </Button>
+              <Button variant="outline" size="sm" onClick={connectGoogle}>Conectar Google Business Profile</Button>
             </div>
           ) : connectionState === "expired" ? (
             <div className="px-6 py-8 space-y-3 text-sm">
@@ -253,9 +262,7 @@ export function SocialReviews() {
                   </p>
                 </div>
               </div>
-              <Button asChild size="sm">
-                <a href={buildOAuthUrl()}>Reconectar Google Business Profile</a>
-              </Button>
+              <Button size="sm" onClick={connectGoogle}>Reconectar Google Business Profile</Button>
             </div>
           ) : isLoading ? (
             <div className="flex items-center justify-center py-16">
@@ -264,9 +271,7 @@ export function SocialReviews() {
           ) : reviews.length === 0 ? (
             <div className="py-16 text-center text-sm text-muted-foreground space-y-3">
               <p>Nenhuma resposta automatizada ainda. A sincronização roda a cada 3 dias.</p>
-              <Button asChild variant="ghost" size="sm">
-                <a href={buildOAuthUrl()}>Reconectar (trocar de conta)</a>
-              </Button>
+              <Button variant="ghost" size="sm" onClick={connectGoogle}>Reconectar (trocar de conta)</Button>
             </div>
           ) : (
             <Table>

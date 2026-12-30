@@ -3,6 +3,7 @@
 // ao fluxo normal de leads (smart-ops-ingest-lead), com o consultor do estande
 // como responsável quando informado.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isProtectedLeadColumn } from "../_shared/lead-public-fields.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -114,7 +115,8 @@ Deno.serve(async (req) => {
           proprietario_lead_crm: sellerId,
           event_consultant_team_member_id: sellerId,
           form_responses: [{ label: "Sorteio", value: raffle.name }, ...formResponses],
-          ...answers,
+          // Respostas do visitante nunca gravam campos internos do cadastro (seguem inteiras em form_responses).
+          ...Object.fromEntries(Object.entries(answers).filter(([k]) => !isProtectedLeadColumn(k))),
         }),
       });
       const ing = await ingest.json().catch(() => ({}));

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { addDealNote, fetchDealNotes } from "../_shared/piperun-field-map.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
@@ -741,6 +742,7 @@ Retorne APENAS o JSON, sem markdown, sem explicação.`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   let payload: Record<string, any> = {};
   try { payload = await req.json(); } catch { payload = {}; }

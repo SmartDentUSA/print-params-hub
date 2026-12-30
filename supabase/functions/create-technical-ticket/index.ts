@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
 import { getWaAutomationSetting, renderWaTemplate } from "../_shared/wa-automation-settings.ts";
 
@@ -8,6 +9,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -236,7 +238,7 @@ Deno.serve(async (req) => {
         const sendResp = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-wa-send`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+            Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({

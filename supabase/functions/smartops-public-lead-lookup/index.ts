@@ -111,6 +111,13 @@ Deno.serve(async (req) => {
 
     const isClient = clientReason !== null;
 
+    // Dados pessoais só voltam para quem informou o e-mail E o celular do mesmo cadastro;
+    // acertar apenas um dos dois não revela nome, cidade, empresa nem contatos de ninguém.
+    const tail = (v?: string | null) => normalizePhone(v || "").slice(-8);
+    const emailOk = String(lead.email ?? "").toLowerCase().trim() === email;
+    const phoneOk = tail(phone).length === 8 && [lead.telefone_normalized, lead.telefone_raw].some((p) => tail(p) === tail(phone));
+    const proven = emailOk && phoneOk;
+
     return new Response(
       JSON.stringify({
         // `found` reflete cadastro de CLIENTE confirmado: é o que libera o
@@ -119,13 +126,13 @@ Deno.serve(async (req) => {
         lead_exists: true,
         is_client: isClient,
         client_reason: clientReason,
-        nome: lead.nome ?? null,
-        area_atuacao: lead.area_atuacao ?? null,
-        especialidade: lead.especialidade ?? null,
-        cidade: lead.cidade ?? null,
-        empresa: lead.empresa_nome ?? null,
-        email_masked: maskEmail(lead.email),
-        telefone_masked: maskPhone(lead.telefone_normalized || lead.telefone_raw),
+        nome: proven ? lead.nome ?? null : null,
+        area_atuacao: proven ? lead.area_atuacao ?? null : null,
+        especialidade: proven ? lead.especialidade ?? null : null,
+        cidade: proven ? lead.cidade ?? null : null,
+        empresa: proven ? lead.empresa_nome ?? null : null,
+        email_masked: proven ? maskEmail(lead.email) : null,
+        telefone_masked: proven ? maskPhone(lead.telefone_normalized || lead.telefone_raw) : null,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

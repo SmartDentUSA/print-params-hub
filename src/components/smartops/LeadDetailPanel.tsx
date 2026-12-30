@@ -16,6 +16,11 @@ import { nativeDetailedProposals } from "@/lib/crm/detailedProposals";
 
 // ─── Constants ───
 const API_BASE = "https://okeogjgqijbfkudfjadz.supabase.co/functions/v1";
+/** Essas funções só atendem a equipe: toda chamada leva a sessão de quem está logado. */
+async function staffHeaders(json = false): Promise<Record<string, string>> {
+  const token = (await supabase.auth.getSession()).data.session?.access_token;
+  return { ...(json ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
 
 // ─── Status helpers (case-insensitive) ───
 const isWon = (s: unknown) => ["ganha", "won"].includes(String(s ?? "").toLowerCase());
@@ -325,7 +330,7 @@ function findFormDataSnapshot(formData: unknown, formName: string, evTime: numbe
 async function runCognitiveAnalysis(leadId: string, opts: { force?: boolean; trigger?: string } = {}): Promise<string | null> {
   const res = await fetch(`${API_BASE}/cognitive-lead-analysis`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await staffHeaders(true),
     body: JSON.stringify({ leadId, ...opts }),
   });
   const data = await res.json();
@@ -364,7 +369,7 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
       }
       const res = await fetch(`${API_BASE}/backfill-deal-proposals`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await staffHeaders(true),
         body: JSON.stringify({ deal_ids: dealIds, lead_ids: [lead.id] }),
       });
       const data = await res.json();
@@ -373,7 +378,7 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
       // Re-fetch detail
       cachedIdRef.current = null;
       setLoading(true);
-      const r2 = await fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${lead.id}`);
+      const r2 = await fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${lead.id}`, { headers: await staffHeaders() });
       const d2 = await r2.json();
       if (d2?.lead) setDetail(d2);
     } catch (e: any) {
@@ -392,7 +397,8 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
     setActiveTab("historico");
     setCognitiveText(null);
 
-    fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${lead.id}`)
+    staffHeaders()
+      .then((headers) => fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${lead.id}`, { headers }))
       .then((r) => r.json())
       .then((data) => {
         if (!data?.lead) {
@@ -431,7 +437,7 @@ export function LeadDetailPanel({ lead, onClose, refreshKey }: { lead: { id: str
 
   /** Recarrega o card sem trocar de aba (para exibir a análise recém-gravada). */
   const refreshDetail = useCallback(async (leadId: string) => {
-    const r = await fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${leadId}`);
+    const r = await fetch(`${API_BASE}/smart-ops-leads-api?action=detail&id=${leadId}`, { headers: await staffHeaders() });
     const d = await r.json();
     if (d?.lead && cachedIdRef.current === leadId) setDetail(d);
   }, []);

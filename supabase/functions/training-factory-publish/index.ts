@@ -13,7 +13,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const EVOLUTION_BASE_URL = Deno.env.get('EVOLUTION_BASE_URL') ?? 'http://82.25.75.61:8080'
 const EVOLUTION_INSTANCE = Deno.env.get('EVOLUTION_INSTANCE') ?? 'Dra. Lia'
-const EVOLUTION_API_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? 'SmartDent_LIA_2026'
+const EVOLUTION_API_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

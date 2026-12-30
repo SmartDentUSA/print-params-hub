@@ -13,6 +13,7 @@ import { PushOptInGate } from "./components/PushOptInGate";
 
 // Lazy: heavy / admin / non-landing routes
 const AdminViewSecure = lazy(() => import("./pages/AdminViewSecure"));
+const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const SuporteTecnico = lazy(() => import("./pages/SuporteTecnico"));
 const ClientLogin = lazy(() => import("./pages/ClientLogin"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
@@ -130,6 +131,7 @@ const App = () => (
       <Route path="/:brandSlug/:modelSlug" element={<Index />} />
       <Route path="/:brandSlug/:modelSlug/:resinSlug" element={<Index />} />
       <Route path="/smartops" element={<AdminViewSecure />} />
+      <Route path="/.lovable/oauth/consent" element={<OAuthConsent />} />
       <Route path="/admin" element={<Navigate to="/smartops" replace />} />
       <Route path="/entrar" element={<ClientLogin />} />
      <Route path="/entrar/:token" element={<ClientLogin />} />

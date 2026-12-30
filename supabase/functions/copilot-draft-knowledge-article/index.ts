@@ -19,6 +19,7 @@
  * }
  */
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { getAdminClient, matchMethodDocs } from "../_shared/method-docs-rag.ts";
 import { cleanSlug, validateDraft } from "../_shared/article-validators.ts";
 
@@ -109,6 +110,7 @@ async function ensureUniqueSlug(slug: string, ignoreId?: string): Promise<string
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

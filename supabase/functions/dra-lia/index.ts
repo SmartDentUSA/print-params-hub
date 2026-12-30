@@ -1444,7 +1444,7 @@ REGRAS:
             fetch(`${SUPABASE_URL}/functions/v1/cognitive-lead-analysis`, {
               method: "POST",
               headers: {
-                Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+                Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
                 "Content-Type": "application/json",
               },
               body: JSON.stringify({ email: leadEmail }),
@@ -3059,7 +3059,7 @@ REGRAS:
           const ticketResp = await fetch(`${SUPABASE_URL}/functions/v1/create-technical-ticket`, {
             method: "POST",
             headers: {
-              Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+              Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
@@ -4436,7 +4436,7 @@ Responda à pergunta do usuário usando APENAS as fontes acima.`;
                       fetch(`${SUPABASE_URL}/functions/v1/cognitive-lead-analysis`, {
                         method: "POST",
                         headers: {
-                          Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+                          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
                           "Content-Type": "application/json",
                         },
                         body: JSON.stringify({ email: leadState.email }),

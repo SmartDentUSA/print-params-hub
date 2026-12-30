@@ -2,6 +2,7 @@
 // Esta função recebe o payload e replica (fan-out) para todos os destinos,
 // preservando o handler legado (evolution-webhook-handler) e adicionando o Sentinela.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { evolutionProof } from "../_shared/evolution-webhook-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,6 +86,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const rawBody = await req.text();
+  try { const b = JSON.parse(rawBody); console.log(`[fanout auth-probe] proof=${await evolutionProof(req, b)} haskey=${typeof b?.apikey === 'string' && b.apikey.length > 0} klen=${String(b?.apikey ?? '').length} inst=${String(b?.instance ?? b?.instanceName ?? '').slice(0, 40)} ev=${String(b?.event ?? '').slice(0, 30)} fields=${Object.keys(b).map((k) => k.slice(0, 3) + k.length).join('|')}`); } catch { console.log('[fanout auth-probe] proof=unparsed'); }
   // deno-lint-ignore no-explicit-any
   (globalThis as any).EdgeRuntime?.waitUntil?.(captureNow(rawBody));
 

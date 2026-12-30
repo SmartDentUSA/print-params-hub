@@ -2,6 +2,7 @@
 // Mantém o nome da função por retrocompat com os call-sites existentes.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -9,7 +10,7 @@ const corsHeaders = {
 };
 
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
-const GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "SmartDent_LIA_2026";
+const GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 const ACK_OK = new Set(["SERVER_ACK", "DELIVERY_ACK", "READ", "PLAYED"]);
 
 function normalizePhone(raw: string): string | null {
@@ -83,6 +84,7 @@ async function findMessageStatus(instance: string, apikey: string, remoteJid: st
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {

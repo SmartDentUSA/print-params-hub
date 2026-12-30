@@ -33,11 +33,21 @@ Deno.serve(async (req) => {
     let result: { error: unknown } = { error: null };
 
     if (assetType === "whatsapp_template") {
+      // Só substitui modelo que veio do próprio Sistema A; modelo criado aqui nunca é sobrescrito por esta entrada.
+      const tplName = String(payload.template_name || payload.title || "unnamed").slice(0, 200);
+      const tplLang = String(payload.language_code || "pt_BR").slice(0, 20);
+      const { data: existingTpl } = await supabase.from("whatsapp_templates")
+        .select("source_system").eq("template_name", tplName).eq("language_code", tplLang).maybeSingle();
+      if (existingTpl && existingTpl.source_system !== "sistema_a") {
+        return new Response(JSON.stringify({ error: "template_owned_by_sistema_b" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       // Upsert into whatsapp_templates
       const { error } = await supabase.from("whatsapp_templates").upsert({
-        template_name: payload.template_name || payload.title || "unnamed",
+        template_name: tplName,
         template_category: payload.template_category || "utility",
-        language_code: payload.language_code || "pt_BR",
+        language_code: tplLang,
         header_type: payload.header_type || null,
         header_content: payload.header_content || null,
         body_text: payload.body_text || payload.content || "",

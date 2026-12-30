@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 const EVOLUTION_BASE = Deno.env.get("EVOLUTION_BASE_URL") || "http://82.25.75.61:8080";
 const SUPABASE_URL   = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY    = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -53,7 +54,7 @@ async function getLiaConfig(
     if (chosen?.evolution_instance_name) {
       return {
         instance: chosen.evolution_instance_name as string,
-        apiKey: (chosen.evolution_api_key as string) || Deno.env.get("EVOLUTION_API_KEY") || "SmartDent_LIA_2026",
+        apiKey: (chosen.evolution_api_key as string) || Deno.env.get("EVOLUTION_API_KEY") || "",
       };
     }
     try {
@@ -85,7 +86,7 @@ async function getLiaConfig(
   const instance = member?.evolution_instance_name || "Dra. Lia";
   const { data: cfg } = await supa.from("system_config")
     .select("config_value").eq("config_key", "evolution_lia_api_key").maybeSingle();
-  let apiKey = Deno.env.get("EVOLUTION_API_KEY") || "SmartDent_LIA_2026";
+  let apiKey = Deno.env.get("EVOLUTION_API_KEY") || "";
   if (cfg?.config_value) {
     try { apiKey = JSON.parse(cfg.config_value as string); } catch { apiKey = cfg.config_value as string; }
   }
@@ -397,6 +398,7 @@ async function processLead(
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const supa = createClient(SUPABASE_URL, SERVICE_KEY);

@@ -111,6 +111,8 @@ async function timeline(leadId: string | null, type: string, hash: string, data:
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const MEETING_ENV = { supabaseUrl: SUPABASE_URL, lovableKey: Deno.env.get("LOVABLE_API_KEY") ?? "", calendarKey: Deno.env.get("GOOGLE_CALENDAR_API_KEY") ?? "", piperunKey: Deno.env.get("PIPERUN_API_KEY") ?? "" };
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+// Chamadas internas entre funções usam a chave de serviço (as funções de destino recusam visitantes).
+const INTERNAL_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 /** Formulário interno (inativo) com o nome da Origem CRM do agente: é por ele que o lead entra, como nos simuladores de WhatsApp. */
 async function ensureOriginForm(origin: string): Promise<string> {
   const { data } = await sb.from("smartops_forms").select("id").eq("name", origin).maybeSingle();
@@ -127,7 +129,7 @@ async function ensureOriginForm(origin: string): Promise<string> {
 async function registerTeamLead(o: { origin: string; name: string; phone: string; email?: string | null; product: string | null; key: string; onlyRegister?: boolean; extra?: Record<string, string>; extraLabels?: { label: string; value: string }[] }) {
   const formId = await ensureOriginForm(o.origin);
   const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
-    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${INTERNAL_KEY}` },
     body: JSON.stringify({
       source: "form", form_name: o.origin, form_id: formId, form_purpose: "captacao", nome: o.name, telefone: `+${o.phone}`, telefone_raw: o.phone, ...(o.email ? { email: o.email } : {}),
       ...(o.product ? { produto_interesse: o.product } : {}), ...(o.extra ?? {}),
@@ -681,7 +683,7 @@ async function process(inboxId: string, wantDry: boolean) {
         const leadId = lead?.id ?? conv!.lead_id ?? await supportLead(contactName, phone);
         if (leadId !== conv!.lead_id) await sb.from("crm_agent_conversations").update({ lead_id: leadId }).eq("id", conv!.id);
         const r = await fetch(`${SUPABASE_URL}/functions/v1/create-technical-ticket`, {
-          method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+          method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${INTERNAL_KEY}` },
           body: JSON.stringify({
             lead_id: leadId, equipment: marked.hit.equipment ?? adaptiveProduct,
             client_summary: history.filter((m) => m.role === "user").slice(-6).map((m) => m.content).join("\n").slice(0, 1500),

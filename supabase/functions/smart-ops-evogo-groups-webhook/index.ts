@@ -8,6 +8,7 @@
 // (o param `instance` é o nome canônico usado em team_members.evolution_instance_name)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { evolutionProof } from "../_shared/evolution-webhook-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,6 +66,7 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     let body: any = null;
     try { body = JSON.parse(raw); } catch { /* pode ser vazio/ping */ }
+    console.log(`[evogo-groups auth-probe] proof=${await evolutionProof(req, body)} keys=${Object.keys(body ?? {}).join(',')} hdr=${[...req.headers.keys()].join(',')}`);
 
     // Fallbacks p/ descobrir instance_name a partir do payload
     if (!instance && body) {

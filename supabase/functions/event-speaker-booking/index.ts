@@ -617,6 +617,10 @@ Deno.serve(async (req) => {
       return json({ error: "Celular não confere com o cadastro do profissional. Confira o número ou fale com a equipe." }, 401);
     }
 
+    // O profissional só mexe na própria agenda (pelo cadastro conferido); Instagram ou nome informados
+    // na tela só localizam palestrantes quando quem age é a equipe.
+    const byHandle = caller?.kind !== "kol";
+
     if (action === "book") {
       const name = String(body?.name ?? "").trim();
       const instagram = handleOf(body?.instagram);
@@ -644,8 +648,8 @@ Deno.serve(async (req) => {
         ((event.speakers || []) as Speaker[])
           .filter((sp) =>
             (professionalId && sp.professional_id === professionalId) ||
-            (instagram && handleOf(sp.instagram) === instagram) ||
-            (!instagram && !professionalId && normName(sp.name) === normName(name)))
+            (byHandle && instagram && handleOf(sp.instagram) === instagram) ||
+            (byHandle && !instagram && !professionalId && normName(sp.name) === normName(name)))
           .flatMap((sp) => (sp.sessions || []).map((x) => `${String(x?.date).slice(0, 10)}|${String(x?.start_time).slice(0, 5)}`)),
       );
 
@@ -688,8 +692,8 @@ Deno.serve(async (req) => {
       const list = ((event.speakers || []) as Speaker[]).map((s) => ({ ...s }));
       const idx = list.findIndex((s) =>
         (professionalId && s.professional_id === professionalId) ||
-        (instagram && handleOf(s.instagram) === instagram) ||
-        (!instagram && !professionalId && normName(s.name) === normName(name))
+        (byHandle && instagram && handleOf(s.instagram) === instagram) ||
+        (byHandle && !instagram && !professionalId && normName(s.name) === normName(name))
       );
 
       // Tempo fixo vale para horários novos; os que já estavam agendados mantêm o fim.
@@ -823,8 +827,8 @@ Deno.serve(async (req) => {
         : await idFromRef(String(body?.professional_ref ?? body?.professional_id ?? ""), true);
       const matches = (s: Speaker) =>
         (professionalId && s.professional_id === professionalId) ||
-        (instagram && handleOf(s.instagram) === instagram) ||
-        (!instagram && !professionalId && normName(s.name) === normName(name));
+        (byHandle && instagram && handleOf(s.instagram) === instagram) ||
+        (byHandle && !instagram && !professionalId && normName(s.name) === normName(name));
       const all = (event.speakers || []) as Speaker[];
       const released = all.find(matches);
       if (!released) return json({ error: "not_found" }, 404);

@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
     try {
       const result = await processCampaignReply(db, id, parsed.data.dry_run, async (payload) => {
         const response = await fetch(`${url}/functions/v1/smart-ops-ingest-lead`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', apikey: anon, Authorization: `Bearer ${anon}` },
+          method: 'POST', headers: { 'Content-Type': 'application/json', apikey: anon, Authorization: `Bearer ${serviceKey}` },
           body: JSON.stringify(payload), signal: AbortSignal.timeout(50_000),
         });
         const out = await response.json();

@@ -570,10 +570,10 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.social-inbox]
-verify_jwt = true
+verify_jwt = false
 
 [functions.social-inbox-lead-link]
-verify_jwt = true
+verify_jwt = false
 
 [functions.social-inbox-sync]
 verify_jwt = false

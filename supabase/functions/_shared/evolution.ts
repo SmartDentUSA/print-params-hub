@@ -3,7 +3,7 @@
 
 export const EVO_BASE  = Deno.env.get('EVOLUTION_API_URL')      ?? 'http://82.25.75.61:8080'
 export const EVO_INST  = Deno.env.get('EVOLUTION_INSTANCE_NAME') ?? 'Dra. Lia'
-export const EVO_KEY   = Deno.env.get('EVOLUTION_API_KEY')      ?? 'SmartDent_LIA_2026'
+export const EVO_KEY   = Deno.env.get('EVOLUTION_API_KEY')      ?? ''
 export const EVO_PHONE = '5516981158403'
 export const ADMIN_JID = `${EVO_PHONE}@s.whatsapp.net`
 // Chave global Evolution — fallback canônico para todas as chamadas.
@@ -19,7 +19,7 @@ export function resolveApiKey(opts: {
   teamMember?: { evolution_api_key?: string | null; evolution_group_key_broken_at?: string | null } | null
   isGroup: boolean
 }): string {
-  const GLOBAL = Deno.env.get('EVOLUTION_API_KEY') ?? 'SmartDent_LIA_2026'
+  const GLOBAL = Deno.env.get('EVOLUTION_API_KEY') ?? ''
   if (!opts.teamMember) return GLOBAL
   if (opts.isGroup && opts.teamMember.evolution_group_key_broken_at) return GLOBAL
   return opts.teamMember.evolution_api_key || GLOBAL

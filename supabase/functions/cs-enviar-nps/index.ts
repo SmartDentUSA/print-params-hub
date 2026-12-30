@@ -13,7 +13,7 @@ const corsHeaders = {
 const FN = "cs-enviar-nps";
 const CS_INSTANCE = Deno.env.get("CS_EVOLUTION_INSTANCE") ?? "cs_principal";
 const EVO_BASE_DEFAULT = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
-const GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "SmartDent_LIA_2026";
+const GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 // Domínio público da página /nps/:token (ajustável por secret sem redeploy).
 const NPS_BASE_URL = (Deno.env.get("NPS_PUBLIC_BASE_URL") ?? "https://admin.smartdent.com.br").replace(/\/+$/, "");
 

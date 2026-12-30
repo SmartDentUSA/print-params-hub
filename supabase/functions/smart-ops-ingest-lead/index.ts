@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { publicMayWrite } from "../_shared/lead-public-fields.ts";
+import { signLeadTicket } from "../_shared/lead-ticket.ts";
 import { touchpointKey, trackingFromPayload } from "../_shared/event-tracking.ts";
 import { sendLeadToSellFlux, sendCampaignViaSellFlux } from "../_shared/sellflux-field-map.ts";
 import { mergeSmartLead } from "../_shared/lead-enrichment.ts";
@@ -175,6 +177,8 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
     const payload = await req.json();
+    // Só o próprio servidor (chave de serviço) grava campos internos; visitantes passam pelo filtro de campos.
+    const trustedCaller = (req.headers.get("authorization") ?? "").replace(/^bearer\s+/i, "").trim() === SERVICE_ROLE_KEY;
 
     console.log("[ingest-lead] Payload recebido:", JSON.stringify(payload).slice(0, 500));
 
@@ -1391,12 +1395,28 @@ Deno.serve(async (req) => {
       "page_url", "page_title", "mensagem", "produto_id", "produto_sku",
       "produto_nome", "referrer", "user_agent", "force_new_deal",
     ]);
+    // Visitante: campos internos só entram quando o próprio formulário (configurado pela equipe) os pede.
+    let publicFormColumns = new Set<string>();
+    if (!trustedCaller && typeof payload.form_id === "string" && payload.form_id) {
+      const { data: formCols } = await supabase.from("smartops_form_fields").select("db_column").eq("form_id", payload.form_id).not("db_column", "is", null);
+      publicFormColumns = new Set((formCols ?? []).map((r: { db_column: string | null }) => String(r.db_column)));
+    }
+    const autoForwardedKeys: string[] = [];
+    const blockedPublicKeys: string[] = [];
     for (const [key, value] of Object.entries(payload)) {
       if (value == null || value === "") continue;
       if (META_KEYS.has(key)) continue;
       if (key in incomingData) continue;
       if (typeof value === "object") continue;
+      if (!trustedCaller && !publicMayWrite(key, publicFormColumns)) { blockedPublicKeys.push(key); continue; }
       incomingData[key] = value;
+      autoForwardedKeys.push(key);
+    }
+    if (blockedPublicKeys.length > 0) {
+      supabase.from("system_health_logs").insert({
+        function_name: "smart-ops-ingest-lead", severity: "warning", event_type: "public_protected_fields_blocked",
+        lead_email: email, details: { source, form_name: formName, blocked: blockedPublicKeys.slice(0, 40) },
+      }).then(() => {}, () => {});
     }
 
     // --- Column allowlist filter ---
@@ -1426,6 +1446,8 @@ Deno.serve(async (req) => {
       }
     } catch (e) {
       console.warn("[ingest-lead] column allowlist filter skipped:", e);
+      // Sem a lista de colunas, visitante não grava campo extra nenhum (as respostas seguem em form_data).
+      if (!trustedCaller) for (const key of autoForwardedKeys) delete incomingData[key];
     }
 
     // --- form_data JSONB catch-all: preserve ALL form fields (even without dedicated columns) ---
@@ -2294,6 +2316,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({
       success: true,
       lead_id: leadId,
+      lead_ticket: leadId ? await signLeadTicket(String(leadId)) : null,
       answers_stored: answersStored,
       is_existing: !!existingLead,
       fields_updated: fieldsUpdated,

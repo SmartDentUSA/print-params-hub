@@ -483,7 +483,7 @@ Deno.serve(async (req) => {
       };
       const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+        headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
         body: JSON.stringify({ ...payload, submission_id: crypto.randomUUID() }),
       });
       const out = await r.json().catch(() => ({}));

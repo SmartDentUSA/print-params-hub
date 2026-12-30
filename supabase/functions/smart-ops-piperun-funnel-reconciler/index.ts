@@ -15,6 +15,7 @@
  * for wider backfills.
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { piperunGet } from "../_shared/piperun-field-map.ts";
 
 const corsHeaders = {
@@ -53,6 +54,7 @@ async function fetchVendasDeals(apiKey: string, sinceIso: string): Promise<Piper
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;

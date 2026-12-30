@@ -5,6 +5,7 @@
 // compartilhado, que já formata com "📊 Análise SmartOps".
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { buildSellerNotification } from "../_shared/wa-messaging.ts";
 import { pickWaJid } from "../_shared/seller-summary.ts";
 import { EVO_BASE, EVO_KEY, normalizePhone } from "../_shared/evolution.ts";
@@ -25,6 +26,7 @@ const SENDER_INSTANCE = Deno.env.get("NOTIFY_SELLER_INSTANCE") ?? "smartdent_mar
 const LOCK_HOURS = 24;
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);

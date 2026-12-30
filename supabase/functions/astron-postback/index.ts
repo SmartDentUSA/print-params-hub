@@ -59,9 +59,12 @@ Deno.serve(async (req) => {
 
     // 1. Validate token
     const expectedToken = Deno.env.get("ASTRON_POSTBACK_TOKEN");
-    const receivedToken = body?.token;
+    const receivedToken = String(body?.token ?? req.headers.get("x-token") ?? "");
+    // Teste de URL da Astron (sem evento nem e-mail) não grava nada e segue respondendo 200 abaixo.
+    const isProbe = !body.event && !body.event_type && !body.email && !body.user_email;
 
-    if (expectedToken && receivedToken && expectedToken !== receivedToken) {
+    // Todo aviso que grava dados precisa trazer o token combinado com a Astron; sem token, recusa.
+    if (!isProbe && (!expectedToken || expectedToken !== receivedToken)) {
       console.warn("[astron-postback] Invalid token received");
       return new Response(
         JSON.stringify({ error: "Unauthorized" }),

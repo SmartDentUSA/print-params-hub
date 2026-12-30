@@ -76,7 +76,7 @@ async function process(kind: LojaKind, leadId: string, o: OrderInfo) {
     ...(csSellerId ? { event_consultant_team_member_id: csSellerId } : {}),
   };
   const r = await fetch(`${URL_}/functions/v1/smart-ops-ingest-lead`, {
-    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON, Authorization: `Bearer ${ANON}` },
+    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON, Authorization: `Bearer ${SRK}` },
     body: JSON.stringify(payload),
   });
   const out = await r.json().catch(() => ({}));
@@ -92,7 +92,7 @@ async function process(kind: LojaKind, leadId: string, o: OrderInfo) {
   });
   // Dados do pedido na nota do negócio (mesmo caminho dos formulários)
   await fetch(`${URL_}/functions/v1/smart-ops-deal-form-note`, {
-    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON, Authorization: `Bearer ${ANON}` },
+    method: "POST", headers: { "Content-Type": "application/json", apikey: ANON, Authorization: `Bearer ${SRK}` },
     body: JSON.stringify({ lead_id: out.lead_id, form_name: origin, responses }),
   }).catch((e) => console.warn("[loja-crm-lead] nota", e));
   return { ok: true, key, lead_id: out.lead_id, produto, categorias, cs_seller: csSellerId };

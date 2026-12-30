@@ -18,6 +18,7 @@
  * os negócios excluídos e o espelho fica com mais negócios do que a tela do PipeRun.
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { piperunGet } from "../_shared/piperun-field-map.ts";
 
@@ -45,6 +46,7 @@ async function fetchOpen(apiKey: string, pipelineId: number, deleted: 0 | 1) {
 }
 
 Deno.serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
   const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

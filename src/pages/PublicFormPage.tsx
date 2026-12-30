@@ -906,7 +906,7 @@ export default function PublicFormPage() {
         if (allResponses.length > 0) {
           supabase.functions
             .invoke("smart-ops-deal-form-note", {
-              body: { lead_id: leadId, form_name: form.name, responses: allResponses },
+              body: { lead_id: leadId, lead_ticket: ingestData?.lead_ticket ?? null, form_name: form.name, responses: allResponses },
             })
             .catch((err) => console.warn("[PublicFormPage] Deal note error:", err));
         }

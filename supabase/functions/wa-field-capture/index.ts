@@ -389,7 +389,7 @@ async function finalizeSession(sessionId: string, origin: "whatsapp" | "reproces
       form_responses: responses, submission_id: session.id,
     };
     const r = await fetch(`${SUPABASE_URL}/functions/v1/smart-ops-ingest-lead`, {
-      method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+      method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
       body: JSON.stringify(payload),
     });
     const out = await r.json().catch(() => ({}));
@@ -446,7 +446,7 @@ async function handleInbox(inboxId: string) {
   }
   if (!session && !cmd && !msg.media_url && isProductAgentTestPhone(msg.phone)) {
     // Teste do atendente de produto: AUTO e capturas abertas têm prioridade.
-    return await handleProductAgent({ db, url: SUPABASE_URL, anon: ANON_KEY || SERVICE_KEY, reply, sendCard: sendContactCard }, msg, { account_id: accountId, conversation_id: conversationId });
+    return await handleProductAgent({ db, url: SUPABASE_URL, anon: SERVICE_KEY, reply, sendCard: sendContactCard }, msg, { account_id: accountId, conversation_id: conversationId });
   }
   if (!session && cmd?.kind !== "start") return { ignored: "no_start_word" }; // só AUTO abre captura; o resto é conversa normal
   if (session && cmd?.kind === "start") {

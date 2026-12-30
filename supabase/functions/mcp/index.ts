@@ -3,11 +3,58 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { defineMcp } from "npm:@lovable.dev/mcp-js@0.20.0";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@0.20.0";
 
 // src/lib/mcp/tools/query-leads.ts
 import { defineTool } from "npm:@lovable.dev/mcp-js@0.20.0";
+
+// src/lib/mcp/supabase.ts
 import { createClient } from "npm:@supabase/supabase-js@^2.57.0";
+function runtimeEnv(name) {
+  const runtime = globalThis;
+  return runtime.Deno?.env?.get?.(name) ?? runtime.process?.env?.[name];
+}
+function configuredEnv(names) {
+  for (const name of names) {
+    const value = runtimeEnv(name)?.trim();
+    if (value) return value;
+  }
+  return void 0;
+}
+function supabaseProjectUrl() {
+  const url = configuredEnv(["SUPABASE_URL", "VITE_SUPABASE_URL"]);
+  if (!url) throw new Error("SUPABASE_URL (or VITE_SUPABASE_URL) is required");
+  return url;
+}
+function supabasePublishableKey() {
+  const direct = configuredEnv(["SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_PUBLISHABLE_KEY"]);
+  if (direct) return direct;
+  const keyset = runtimeEnv("SUPABASE_PUBLISHABLE_KEYS");
+  if (keyset) {
+    try {
+      const parsed = JSON.parse(keyset);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const keys = parsed;
+        const key = [keys.default, ...Object.values(keys)].find((v) => typeof v === "string" && v.trim().startsWith("sb_publishable_"))?.trim();
+        if (key) return key;
+      }
+    } catch {
+    }
+  }
+  const legacy = configuredEnv(["SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"]);
+  if (legacy) return legacy;
+  throw new Error("SUPABASE_PUBLISHABLE_KEY, SUPABASE_PUBLISHABLE_KEYS, or SUPABASE_ANON_KEY is required");
+}
+function supabaseForUser(ctx) {
+  const token = ctx.getToken();
+  if (!token) throw new Error("supabaseForUser requires a verified OAuth token");
+  return createClient(supabaseProjectUrl(), supabasePublishableKey(), {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+
+// src/lib/mcp/tools/query-leads.ts
 import { z } from "npm:zod@^3.25.76";
 var query_leads_default = defineTool({
   name: "query_leads",
@@ -22,12 +69,11 @@ var query_leads_default = defineTool({
     limit: z.number().int().min(1).max(50).optional().describe("Max resultados (padr\xE3o 20)")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ nome, email, telefone, uf, etapa_funil, limit }) => {
-    const supabase = createClient(
-      process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY,
-      { auth: { persistSession: false, autoRefreshToken: false } }
-    );
+  handler: async ({ nome, email, telefone, uf, etapa_funil, limit }, ctx) => {
+    if (!ctx.isAuthenticated()) {
+      return { content: [{ type: "text", text: "N\xE3o autenticado." }], isError: true };
+    }
+    const supabase = supabaseForUser(ctx);
     let q = supabase.from("lia_attendances").select(
       "id, nome, email, telefone, cidade, uf, etapa_funil, responsavel, produto_interesse, intelligence_score, temperatura, real_status, total_deals_won, ltv_total, updated_at"
     ).is("merged_into", null).order("updated_at", { ascending: false }).limit(limit ?? 20);
@@ -49,7 +95,6 @@ var query_leads_default = defineTool({
 
 // src/lib/mcp/tools/search-knowledge.ts
 import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@0.20.0";
-import { createClient as createClient2 } from "npm:@supabase/supabase-js@^2.57.0";
 import { z as z2 } from "npm:zod@^3.25.76";
 var search_knowledge_default = defineTool2({
   name: "search_knowledge",
@@ -62,12 +107,11 @@ var search_knowledge_default = defineTool2({
     limit: z2.number().int().min(1).max(50).optional()
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ query, category, language, limit }) => {
-    const supabase = createClient2(
-      process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY,
-      { auth: { persistSession: false, autoRefreshToken: false } }
-    );
+  handler: async ({ query, category, language, limit }, ctx) => {
+    if (!ctx.isAuthenticated()) {
+      return { content: [{ type: "text", text: "N\xE3o autenticado." }], isError: true };
+    }
+    const supabase = supabaseForUser(ctx);
     let q = supabase.from("knowledge_base").select("id, title, slug, category, language, status, meta_description, updated_at").order("updated_at", { ascending: false }).limit(limit ?? 20);
     if (query) q = q.ilike("title", `%${query}%`);
     if (category) q = q.eq("category", category);
@@ -84,11 +128,16 @@ var search_knowledge_default = defineTool2({
 });
 
 // src/lib/mcp/index.ts
+var projectRef = "okeogjgqijbfkudfjadz";
 var mcp_default = defineMcp({
   name: "smartdent-revenue-os-mcp",
   title: "SmartDent Revenue OS",
   version: "0.1.0",
   instructions: "Tools de leitura sobre o CDP SmartDent. Use `query_leads` para consultar leads can\xF4nicos e `search_knowledge` para achar artigos publicados.",
+  auth: auth.oauth.issuer({
+    issuer: `https://${projectRef}.supabase.co/auth/v1`,
+    acceptedAudiences: "authenticated"
+  }),
   tools: [query_leads_default, search_knowledge_default]
 });
 

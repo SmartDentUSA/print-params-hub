@@ -52,11 +52,18 @@ Deno.serve(async (req) => {
       .eq("id", turma.course_id)
       .maybeSingle();
 
-    const { data: enrollments, error: eErr } = await supabase
+    // A tela de boas-vindas só mostra os participantes perto da data da turma (15 dias antes até 3 dias depois);
+    // fora desse período a lista não é entregue, para ninguém percorrer turmas antigas pelo número.
+    const DAY = 86_400_000;
+    const startMs = turma.start_date ? new Date(`${String(turma.start_date).slice(0, 10)}T00:00:00-03:00`).getTime() : NaN;
+    const endMs = turma.end_date ? new Date(`${String(turma.end_date).slice(0, 10)}T23:59:59-03:00`).getTime() : startMs + DAY;
+    const listOpen = Number.isFinite(startMs) && Date.now() >= startMs - 15 * DAY && Date.now() <= endMs + 3 * DAY;
+
+    const { data: enrollments, error: eErr } = listOpen ? await supabase
       .from("smartops_course_enrollments")
       .select("id, person_name, status, empresa_estado, empresa_cidade, lead_id")
       .eq("turma_id", turma.id)
-      .order("person_name");
+      .order("person_name") : { data: [], error: null };
     if (eErr) throw eErr;
 
     const valid = (enrollments || []).filter(

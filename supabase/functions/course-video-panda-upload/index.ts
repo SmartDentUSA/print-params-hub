@@ -51,7 +51,9 @@ Deno.serve(async (req) => {
     } else {
       const sb = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
       const { data: { user } } = await sb.auth.getUser(authHeader.replace("Bearer ", ""));
-      allowed = !!user;
+      // Sem link do portal, só a equipe interna envia vídeos (um login qualquer não basta).
+      const { data: staff } = user ? await sb.rpc("fn_is_internal_staff") : { data: false };
+      allowed = !!user && staff === true;
     }
     if (!allowed) return json({ error: "Não autenticado" }, 401);
 

@@ -4,6 +4,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 
+import { evolutionProof } from "../_shared/evolution-webhook-auth.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -263,6 +264,7 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
+    console.log(`[sentinela-wh auth-probe] proof=${await evolutionProof(req, body)}`);
 
     // Aceita formatos da Evolution v1/v2:
     //   { event, instance, data }

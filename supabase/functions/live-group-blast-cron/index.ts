@@ -3,6 +3,7 @@
 // 2) Lembrete "estamos ao vivo": N minutos antes do início (default 5)
 // Ambos com o thumb do YouTube da live (live_thumbnail_url).
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { spDateTimeToUtc, addDaysSp } from '../_shared/timezone.ts';
 
@@ -88,6 +89,7 @@ async function shorten(sb: any, url: string, produto: string): Promise<string> {
 
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   const sb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);

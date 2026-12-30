@@ -46192,6 +46192,11 @@ export type Database = {
         }[]
       }
       fn_increment_course_view: { Args: { _id: string }; Returns: undefined }
+      fn_internal_http_headers: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      fn_internal_key_ok: { Args: { p_key: string }; Returns: boolean }
       fn_is_cliente: { Args: { p_lead: string }; Returns: boolean }
       fn_is_internal_staff:
         | { Args: Record<PropertyKey, never>; Returns: boolean }

@@ -27,15 +27,37 @@ function roleOf(token: string): string {
   }
 }
 
+let knownInternalKey = "";
+async function internalKeyOk(url: string, serviceKey: string, key: string): Promise<boolean> {
+  if (key.length < 40 || !serviceKey) return false;
+  if (knownInternalKey && same(key, knownInternalKey)) return true;
+  try {
+    const service = createClient(url, serviceKey, { auth: { persistSession: false } });
+    const { data, error } = await service.rpc("fn_internal_key_ok", { p_key: key });
+    if (error || data !== true) return false;
+    knownInternalKey = key;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function requireStaffOrService(req: Request): Promise<Response | null> {
   if (req.method === "OPTIONS") return null;
   const deny = (status: number, error: string) =>
     new Response(JSON.stringify({ error }), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const url = Deno.env.get("SUPABASE_URL")!;
+  // Rotinas agendadas e disparos do banco mandam a chave interna do sistema (guardada no cofre do banco);
+  // a conferência é feita no próprio banco e a chave nunca sai de lá.
+  const internalKey = (req.headers.get("x-internal-key") ?? "").trim();
+  if (internalKey) {
+    if (await internalKeyOk(url, serviceKey, internalKey)) return null;
+    return deny(401, "Chave interna inválida.");
+  }
   const token = bearerOf(req);
   if (!token) return deny(401, "Login necessário.");
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (serviceKey && same(token, serviceKey)) return null;
-  const url = Deno.env.get("SUPABASE_URL")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? serviceKey;
   if (same(token, anon)) return deny(401, "Login necessário.");
   // Rotinas agendadas mandam a chave de serviço guardada no cofre do banco; ela pode ter

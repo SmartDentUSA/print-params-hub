@@ -15,6 +15,7 @@
  *    Caminho da Dra. Lia inalterado.
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { evolutionProof } from "../_shared/evolution-webhook-auth.ts";
 import { inboundPhone } from './phone.ts';
 
 const corsHeaders = {
@@ -113,6 +114,7 @@ Deno.serve(async (req) => {
       const text = await req.text();
       if (!text.trim()) return ok200({ ok: true, handled: 'empty_body' });
       body = JSON.parse(text);
+      console.log(`[evo-wh auth-probe] proof=${await evolutionProof(req, body)} keys=${Object.keys(body).join(',')}`);
     } catch {
       return ok200({ ok: true, handled: 'parse_error' });
     }

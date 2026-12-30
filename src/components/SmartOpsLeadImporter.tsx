@@ -240,7 +240,7 @@ export function SmartOpsLeadImporter({ onComplete }: { onComplete?: () => void }
         `https://okeogjgqijbfkudfjadz.supabase.co/functions/v1/import-proposals-csv`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/octet-stream" },
+          headers: { "Content-Type": "application/octet-stream", Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` },
           body: buffer,
         }
       );

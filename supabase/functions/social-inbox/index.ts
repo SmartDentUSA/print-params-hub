@@ -1,6 +1,7 @@
 // social-inbox — proxy da Unified Inbox do Zernio (conversas, mensagens, envio)
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 
+import { requireStaffOrService } from "../_shared/require-staff.ts";
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -15,6 +16,7 @@ function json(body: unknown, status = 200) {
 }
 
 serve(async (req) => {
+  { const __denied = await requireStaffOrService(req); if (__denied) return __denied; }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   const key = Deno.env.get('ZERNIO_API_KEY');

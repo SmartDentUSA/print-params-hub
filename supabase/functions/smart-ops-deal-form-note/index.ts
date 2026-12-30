@@ -4,9 +4,13 @@ import { buildSellerDealSummaryHTML } from "../_shared/seller-summary.ts";
 import { claimSellerNoteSlot, releaseSellerNoteSlot } from "../_shared/seller-note-lock.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { syncFormNote } from "../_shared/form-note-sync.ts";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
+import { verifyLeadTicket } from "../_shared/lead-ticket.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
+
+const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -44,10 +48,16 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { lead_id, form_name, responses } = await req.json();
+    const { lead_id, form_name, responses, lead_ticket } = await req.json();
 
-    if (!lead_id || !responses?.length) {
+    if (!lead_id || !Array.isArray(responses) || !responses.length) {
       return json({ error: "lead_id and responses are required" }, 400);
+    }
+    // Visitante só registra a nota do cadastro que acabou de enviar (comprovante da entrada pública);
+    // sem comprovante, apenas a equipe logada ou o próprio servidor.
+    if (!(await verifyLeadTicket(lead_id, lead_ticket))) {
+      const denied = await requireStaffOrService(req);
+      if (denied) return denied;
     }
 
     const PIPERUN_API_KEY = Deno.env.get("PIPERUN_API_KEY") || Deno.env.get("PIPERUN_API_TOKEN");
@@ -125,9 +135,9 @@ Deno.serve(async (req) => {
       }
     } else {
       const lines = responses.map(
-        (r: { label: string; value: string }) => `• <b>${r.label}:</b> ${r.value}<br>`,
+        (r: { label: string; value: string }) => `• <b>${esc(r.label)}:</b> ${esc(r.value)}<br>`,
       );
-      noteText = `<b>📝 Respostas do Formulário: ${form_name || "Formulário"}</b><br><br>${lines.join("")}`;
+      noteText = `<b>📝 Respostas do Formulário: ${esc(form_name || "Formulário")}</b><br><br>${lines.join("")}`;
     }
 
     const result = await addDealNote(PIPERUN_API_KEY, dealId, noteText);

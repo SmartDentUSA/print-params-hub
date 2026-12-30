@@ -1,11 +1,22 @@
 // @ts-nocheck
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { requireStaffOrService } from "../_shared/require-staff.ts";
+import { signLeadTicket, verifyLeadTicket } from "../_shared/lead-ticket.ts";
+
+// Só a equipe logada inicia a conexão: ela recebe um comprovante de 10 minutos que o retorno do Google precisa trazer.
+const STATE_SUBJECT = "google-oauth-connect";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 
 const APP_URL = "https://admin.smartdent.com.br";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+
+  if (req.method === "POST") {
+    const denied = await requireStaffOrService(req);
+    if (denied) return denied;
+    return new Response(JSON.stringify({ state: await signLeadTicket(STATE_SUBJECT, 600) }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
 
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
@@ -15,6 +26,9 @@ Deno.serve(async (req) => {
 
   if (errorParam) {
     return Response.redirect(`${APP_URL}/social/avaliacoes?connected=false&error=${encodeURIComponent(errorParam)}`, 302);
+  }
+  if (!(await verifyLeadTicket(STATE_SUBJECT, url.searchParams.get("state")))) {
+    return Response.redirect(`${APP_URL}/social/avaliacoes?connected=false&error=invalid_state`, 302);
   }
   if (!code) {
     return new Response(JSON.stringify({ error: "Missing code" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -53,7 +67,6 @@ Deno.serve(async (req) => {
 
     const tokenBody = await tokenResp.text();
     console.log("[oauth-callback] token response status:", tokenResp.status);
-    console.log("[oauth-callback] token response body:", tokenBody);
 
     if (!tokenResp.ok) {
       return Response.redirect(
@@ -81,7 +94,7 @@ Deno.serve(async (req) => {
       .select()
       .single();
 
-    console.log("[oauth-callback] insert result:", { insertData, insertError });
+    console.log("[oauth-callback] insert result:", { ok: !!insertData, error: insertError?.message ?? null });
 
     if (insertError) {
       return Response.redirect(
