@@ -261,3 +261,7 @@
 - [ ] Antes da virada: concluir carga e comparação dos dois funis, conferir telefones suspeitos com o cadastro de origem e copiar os arquivos dos anexos (o piloto preserva referências e metadados; não fez cópia dos arquivos). O agendamento da carga ainda aguarda aprovação.
 
 - [ ] Equipamentos: corrigir classificação por modelo, separar declarações misturadas com origem preservada e ligar séries somente por correspondência única de modelo; ERP intocado.
+
+- [x] Stripe RMS (30/12/2026): pagamentos de exocad DentalCAD e exoplan conciliados com o histórico do lead por ID exato de assinatura/cliente; visão financeira por dia/mês/produto só para administradores; 4 pagamentos de dezembro (R$ 3.946,00) vinculados com trilha de auditoria; recebimento novo resolve por ID, não duplica cobrança e não regride assinatura. 36 testes de banco isolado e 11 de regras passaram.
+- [ ] Stripe RMS — depende do usuário: 3 pagamentos de dezembro (R$ 2.747,00) e 6 de setembro a novembro (R$ 7.194,00) sem candidato por ID, a identificar manualmente; 4 pagamentos de setembro a novembro (R$ 4.796,00) com lead único, fora do lote autorizado; 1 ativação de julho (R$ 2.389,83) com lead e sem registro no histórico; eventos de ciclo de vida antigos sem lead (331 com lead único, 8 em conflito, 23 sem candidato) não foram vinculados.
+- [ ] Stripe RMS — não conferido com evento real: o recebimento novo ainda não recebeu nenhum evento da Stripe desde a publicação.

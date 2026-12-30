@@ -11,6 +11,17 @@ import {
   resolveLeadSeller,
   type PaymentNotice,
 } from "../_shared/stripe-notify.ts";
+import {
+  activityDedupeKey,
+  customerIdOf,
+  decideLeadFromIds,
+  invoiceFields,
+  lineProducts,
+  paymentNoticeKind,
+  shouldApplySubscriptionState,
+  subscriptionIdOf as subscriptionIdFrom,
+  type PriceMapRow,
+} from "./logic.ts";
 
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 
@@ -106,19 +117,35 @@ function extractAmount(event: Stripe.Event): { amount: number | null; currency: 
 }
 
 function extractProducts(event: Stripe.Event): Array<{ name: string | null; price_id: string | null; product_id: string | null; qty: number | null; amount: number | null }> {
-  const obj = event.data.object as any;
-  const lines: any[] =
-    obj?.line_items?.data ??
-    obj?.lines?.data ??
-    obj?.items?.data ??
-    [];
-  return lines.map((li: any) => ({
-    name: li?.description ?? li?.price?.nickname ?? li?.price?.product?.name ?? null,
-    price_id: li?.price?.id ?? null,
-    product_id: typeof li?.price?.product === "string" ? li.price.product : li?.price?.product?.id ?? null,
-    qty: li?.quantity ?? null,
-    amount: typeof li?.amount_total === "number" ? Number((li.amount_total / 100).toFixed(2)) : (typeof li?.price?.unit_amount === "number" ? Number((li.price.unit_amount / 100).toFixed(2)) : null),
-  }));
+  return lineProducts(event.data.object as any);
+}
+
+/** Mapa provado preço → família/oferta (stripe_price_map). Falha de leitura só deixa a cobrança como "desconhecido". */
+let _priceMap: PriceMapRow[] | null = null;
+async function priceMap(): Promise<PriceMapRow[]> {
+  if (_priceMap) return _priceMap;
+  const { data, error } = await supabase.from("stripe_price_map").select("price_id, product_id, family, offer");
+  if (error) {
+    console.error("[stripe-webhook] price map read error:", error.message);
+    return [];
+  }
+  _priceMap = (data ?? []) as PriceMapRow[];
+  return _priceMap;
+}
+
+/** Lead pelo ID exato da assinatura/cliente Stripe, quando telefone, e-mail e documento não resolveram. */
+async function resolveLeadByStripeIds(subscriptionId: string | null, customerId: string | null) {
+  if (!subscriptionId && !customerId) return decideLeadFromIds(null);
+  const { data, error } = await supabase.rpc("stripe_resolve_lead", {
+    p_subscription: subscriptionId,
+    p_customer: customerId,
+    p_strict: false,
+  });
+  if (error) {
+    console.error("[stripe-webhook] stripe_resolve_lead error:", error.message);
+    return decideLeadFromIds(null);
+  }
+  return decideLeadFromIds(data);
 }
 
 async function resolveLead(
@@ -199,10 +226,7 @@ function isSubscriptionEvent(event: Stripe.Event): boolean {
 }
 
 function subscriptionIdOf(event: Stripe.Event): string | null {
-  const obj = event.data.object as any;
-  if (event.type.startsWith("customer.subscription")) return obj?.id ?? null;
-  const s = obj?.subscription ?? obj?.parent?.subscription_details?.subscription ?? null;
-  return typeof s === "string" ? s : s?.id ?? null;
+  return subscriptionIdFrom(event.type, event.data.object as any);
 }
 
 function periodEndOf(event: Stripe.Event): string | null {
@@ -221,6 +245,14 @@ async function upsertSubscription(event: Stripe.Event, leadId: string, products:
   if (!subId) return;
   const obj = event.data.object as any;
   const customerId = typeof obj?.customer === "string" ? obj.customer : obj?.customer?.id ?? null;
+
+  // Evento que chega atrasado (mais antigo que o último aplicado) não altera o estado atual da assinatura.
+  const { data: current } = await supabase
+    .from("stripe_subscriptions")
+    .select("last_event_at")
+    .eq("stripe_subscription_id", subId)
+    .maybeSingle();
+  if (current && !shouldApplySubscriptionState(event.created, (current as any).last_event_at)) return;
 
   let status: string | null = event.type.startsWith("customer.subscription") ? obj?.status ?? null : null;
   let cancelAtPeriodEnd: boolean | null = event.type.startsWith("customer.subscription")
@@ -257,6 +289,7 @@ async function upsertSubscription(event: Stripe.Event, leadId: string, products:
     cancel_at_period_end: cancelAtPeriodEnd,
     canceled_at: canceledAt,
     platform: obj?.metadata?.platform ?? null,
+    last_event_at: new Date(event.created * 1000).toISOString(),
     updated_at: new Date().toISOString(),
   };
   for (const k of Object.keys(row)) if (row[k] === null || row[k] === undefined) delete row[k];
@@ -377,6 +410,23 @@ async function handle(req: Request): Promise<Response> {
     taxIds,
   });
 
+  // Sem telefone, e-mail ou documento que resolvam: tenta o ID exato da assinatura/cliente Stripe.
+  // Conflito ou cadastro inválido fica para revisão — nunca escolhe nem cria lead nesse caso.
+  let resolvedByStripeId = false;
+  if (!leadId) {
+    const byId = await resolveLeadByStripeIds(subscriptionIdOf(event), customerIdOf(obj));
+    if (byId.action === "use") {
+      leadId = byId.leadId;
+      resolvedByStripeId = true;
+    } else if (byId.action === "review") {
+      await supabase
+        .from("stripe_webhook_events")
+        .update({ error: `lead_conflict_review:${byId.reason}` })
+        .eq("event_id", event.id);
+      return new Response(JSON.stringify({ ok: true, lead_review: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+  }
+
   if (!leadId) {
     // Comprador ainda não existe no CDP: cria lead-stub em vez de perder a venda.
     leadId = await createStubLead(supabase, {
@@ -408,13 +458,17 @@ async function handle(req: Request): Promise<Response> {
   const title = buildTitle(mapping.event_type, amount, currency, products);
   const description = products.map((p) => p.name).filter(Boolean).join(" | ") || obj?.description || obj?.failure_message || null;
 
+  // Ciclo de vida da assinatura nunca entra como pagamento: sem valor no registro.
+  const isLifecycle = mapping.activity === "subscription";
+  const dedupeKey = activityDedupeKey(event.type, event.id, obj);
   const eventData = {
     activity_type: mapping.activity,
     channel: "stripe",
     source: "stripe_webhook",
-    title,
+    title: isLifecycle ? buildTitle(mapping.event_type, null, currency, products) : title,
     description,
-    amount,
+    amount: isLifecycle ? null : amount,
+    plan_amount: isLifecycle ? amount : undefined,
     currency,
     status,
     mode,
@@ -429,7 +483,32 @@ async function handle(req: Request): Promise<Response> {
     },
     products,
     livemode: event.livemode,
+    ...invoiceFields(event.type, obj, await priceMap()),
+    lead_resolved_by: resolvedByStripeId ? "stripe_ids" : undefined,
+    dedupe_key: dedupeKey,
   };
+
+  // A cobrança (invoice.id) é a chave econômica: se ela já está no histórico, este evento só é vinculado —
+  // sem segundo registro, sem marcar mensalidade de novo e sem novo aviso.
+  if (event.type === "invoice.paid" && stripeObjectId) {
+    const { data: prior } = await supabase
+      .from("lead_activity_log")
+      .select("id")
+      .eq("entity_type", "stripe")
+      .eq("entity_id", stripeObjectId)
+      .eq("event_type", mapping.event_type)
+      .limit(1);
+    if (prior?.length) {
+      await supabase
+        .from("stripe_webhook_events")
+        .update({ lead_id: leadId, error: "invoice_already_logged" })
+        .eq("event_id", event.id);
+      return new Response(JSON.stringify({ ok: true, lead_id: leadId, duplicate_invoice: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
 
   const { error: activityErr } = await supabase
     .from("lead_activity_log")
@@ -440,8 +519,8 @@ async function handle(req: Request): Promise<Response> {
       event_data: eventData,
       entity_type: "stripe",
       entity_id: stripeObjectId,
-      entity_name: title,
-      value_numeric: amount,
+      entity_name: eventData.title,
+      value_numeric: isLifecycle ? null : amount,
       source_channel: "stripe",
     });
 
@@ -454,7 +533,7 @@ async function handle(req: Request): Promise<Response> {
   } else {
     await supabase
       .from("stripe_webhook_events")
-      .update({ lead_id: leadId })
+      .update(resolvedByStripeId ? { lead_id: leadId, error: "lead_by_stripe_id" } : { lead_id: leadId })
       .eq("event_id", event.id);
   }
 
@@ -562,8 +641,8 @@ async function handle(req: Request): Promise<Response> {
   });
 
   // Mesh: reaponta pagamentos anteriores do mesmo comprador (stubs/placeholders)
-  // para o cadastro resolvido agora.
-  await reconcileStripeToLead(supabase, leadId, { source: "stripe-webhook" });
+  // para o cadastro resolvido agora. Lead achado só pelo ID da Stripe não traz identificador novo: sem mesh.
+  if (!resolvedByStripeId) await reconcileStripeToLead(supabase, leadId, { source: "stripe-webhook" });
 
   return new Response(JSON.stringify({ ok: true, lead_id: leadId, event_type: mapping.event_type }), {
     status: 200,
@@ -583,9 +662,7 @@ async function runPaymentNotifications(args: {
   const { event, leadId } = args;
   const obj = event.data.object as any;
 
-  let kind: PaymentNotice["kind"] | null = null;
-  if (event.type === "checkout.session.completed") kind = "ativacao";
-  else if (event.type === "invoice.paid" && (obj?.subscription || obj?.parent?.subscription_details)) kind = "mensalidade";
+  const kind: PaymentNotice["kind"] | null = paymentNoticeKind(event.type, obj);
   if (!kind) return;
 
   const notice: PaymentNotice = {

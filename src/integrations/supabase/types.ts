@@ -34064,6 +34064,77 @@ export type Database = {
           },
         ]
       }
+      stripe_price_map: {
+        Row: {
+          created_at: string
+          family: string
+          label: string
+          offer: string
+          price_id: string
+          product_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          family: string
+          label: string
+          offer: string
+          price_id: string
+          product_id: string
+        }
+        Update: {
+          created_at?: string
+          family?: string
+          label?: string
+          offer?: string
+          price_id?: string
+          product_id?: string
+        }
+        Relationships: []
+      }
+      stripe_reconciliation_log: {
+        Row: {
+          action: string
+          activity_id: string | null
+          amount_paid: number | null
+          created_at: string
+          event_id: string
+          evidence: NonNullable<Json>
+          id: string
+          invoice_id: string | null
+          lead_id: string
+          previous_error: string | null
+          run_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          activity_id?: string | null
+          amount_paid?: number | null
+          created_at?: string
+          event_id: string
+          evidence?: NonNullable<Json>
+          id?: string
+          invoice_id?: string | null
+          lead_id: string
+          previous_error?: string | null
+          run_id: string
+        }
+        Update: {
+          action?: string
+          activity_id?: string | null
+          amount_paid?: number | null
+          created_at?: string
+          event_id?: string
+          evidence?: NonNullable<Json>
+          id?: string
+          invoice_id?: string | null
+          lead_id?: string
+          previous_error?: string | null
+          run_id?: string
+        }
+        Relationships: []
+      }
       stripe_subscriptions: {
         Row: {
           cancel_at_period_end: boolean | null
@@ -34071,6 +34142,7 @@ export type Database = {
           created_at: string
           current_period_end: string | null
           id: string
+          last_event_at: string | null
           lead_id: string | null
           metadata: Json | null
           payment_flow: string | null
@@ -34091,6 +34163,7 @@ export type Database = {
           created_at?: string
           current_period_end?: string | null
           id?: string
+          last_event_at?: string | null
           lead_id?: string | null
           metadata?: Json | null
           payment_flow?: string | null
@@ -34110,6 +34183,7 @@ export type Database = {
           created_at?: string
           current_period_end?: string | null
           id?: string
+          last_event_at?: string | null
           lead_id?: string | null
           metadata?: Json | null
           payment_flow?: string | null
@@ -39807,6 +39881,52 @@ export type Database = {
           active: number | null
           metric: string | null
           total: number | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      stripe_invoice_daily: {
+        Row: {
+          amount_paid: number | null
+          charge_type: string | null
+          currency: string | null
+          discount_amount: number | null
+          family: string | null
+          invoices: number | null
+          nominal_amount: number | null
+          offer: string | null
+          paid_day: string | null
+          paid_month: string | null
+          unreconciled: number | null
+          unreconciled_amount: number | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      stripe_invoice_ledger: {
+        Row: {
+          amount_paid: number | null
+          billing_reason: string | null
+          charge_type: string | null
+          currency: string | null
+          customer_id: string | null
+          discount_amount: number | null
+          event_id: string | null
+          family: string | null
+          history_rows: number | null
+          invoice_id: string | null
+          lead_id: string | null
+          nominal_amount: number | null
+          offer: string | null
+          paid_at: string | null
+          paid_day: string | null
+          paid_month: string | null
+          price_id: string | null
+          product_id: string | null
+          quantity: number | null
+          reconciliation: string | null
+          same_charge_checkout: boolean | null
+          subscription_id: string | null
         }
         ComputedFields: never
         Relationships: []
@@ -48420,6 +48540,53 @@ export type Database = {
           p_request_id?: string
         }
         Returns: number
+      }
+      stripe_canonical_lead: { Args: { p_lead: string }; Returns: string }
+      stripe_cents: { Args: { p: Json }; Returns: number }
+      stripe_charge_type: {
+        Args: {
+          p_amount_paid: number
+          p_billing_reason: string
+          p_offer: string
+        }
+        Returns: string
+      }
+      stripe_invoice_facts: {
+        Args: { p_payload: Json }
+        Returns: Record<string, unknown>
+      }
+      stripe_lead_candidates: {
+        Args: { p_customer: string; p_subscription: string }
+        Returns: {
+          key_kind: string
+          lead_id: string
+          raw_lead: string
+          source: string
+        }[]
+      }
+      stripe_reconcile_paid_invoices: {
+        Args: {
+          p_dry_run?: boolean
+          p_event_ids?: string[]
+          p_from?: string
+          p_to?: string
+        }
+        Returns: Json
+      }
+      stripe_ref_id: { Args: { p: Json }; Returns: string }
+      stripe_resolve_lead: {
+        Args: { p_customer: string; p_strict?: boolean; p_subscription: string }
+        Returns: Json
+      }
+      stripe_unlinked_report: {
+        Args: { p_from?: string; p_to?: string }
+        Returns: {
+          amount: number
+          event_type: string
+          events: number
+          reason: string
+          status: string
+        }[]
       }
       suggest_training_post_slot: {
         Args: { _format?: string; _platform: string; _window_days?: number }
