@@ -21,7 +21,9 @@ Esta pasta fica fora de `supabase/functions` e de `supabase/migrations` de prop�
 5. Fila indisponível e receptor sem comprovar: **503**; a Evolution reenvia. O handler legado só é chamado quando o aviso
    é aceito, e nunca recebe reenvio da fila (sem lead, timeline ou envio duplicado).
 6. `sentinela_buffer_report` confere por instância + ID que tudo que a fila entregou existe na tabela.
-7. Retenção: conteúdo sai na confirmação; comprovantes entregues saem após 7 dias; fila recusa acima de 20.000 avisos ou 1 GB.
+7. Retenção: conteúdo sai na confirmação; comprovantes entregues saem após 7 dias (`prune`, chamado a cada rodada de reenvio); fila recusa acima de 20.000 avisos ou 1 GB.
+8. `Deps.instances` e `Deps.enabled` devem lançar erro quando a leitura falhar, nunca copiar o valor reserva do receptor.
+   Erro ao ler a chave liga/desliga mantém a proteção; só `enabled=false` lido com sucesso desliga.
 
 ## Testes
 - `deno test supabase/staging/sentinela-ingest-buffer/buffer_test.ts`
@@ -41,4 +43,5 @@ anterior e aplicar `rollback.sql`.
 ## Limites conhecidos
 - Mensagem sem ID segue o caminho atual (sem proteção).
 - O receptor trata falha ao localizar o grupo como aviso e salva sem `group_id` (comportamento atual, mantido).
+- Tempo total até a resposta à Evolution (guardar + entrega + legado) ainda não medido contra o tempo de espera dela; medir ao ligar o fan-out.
 - Reenvio pela Evolution só cobre ~4,5 min e depende do processo dela continuar no ar.

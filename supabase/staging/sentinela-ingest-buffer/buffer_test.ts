@@ -148,7 +148,14 @@ Deno.test("resposta 200 com erro do receptor não confirma entrega", async () =>
   assertEquals(interpretReceiver(200, { ok: true, results: [] }, pl, INST).ok, false);
   assertEquals(interpretReceiver(200, { ok: true, results: [{}] }, pl, INST).ok, false);
   assertEquals(interpretReceiver(200, "ok", pl, INST).ok, false);
-  assertEquals(interpretReceiver(200, { skipped: "instance_not_active" }, pl, INST), { ok: true, savedIds: [], skipped: 1 });
+  // o receptor leu mal a própria configuração e "ignorou": o aviso continua na fila
+  assertEquals(interpretReceiver(200, { skipped: "instance_not_active" }, pl, INST).ok, false);
+  assertEquals(interpretReceiver(200, { ok: true, results: [{ skipped: "direct_capture_off" }] }, ev("inst_b", msg("Z2", "5511999990000@s.whatsapp.net")), INST).ok, false);
+  assertEquals(interpretReceiver(200, { ok: true, results: [{ skipped: "groups_capture_off" }] }, pl, INST).ok, false);
+  // instância que deixou de estar ativa depois de guardada: fecha sem salvar
+  assertEquals(interpretReceiver(200, { skipped: "instance_not_active" }, pl, []), { ok: true, savedIds: [], skipped: 1 });
+  // lote misto: a enviada pela própria instância é ignorada de forma legítima
+  assertEquals(interpretReceiver(200, { ok: true, results: [{ saved: true }, { skipped: "from_me" }] }, ev("inst_a", [msg("Z3"), msg("Z4", "1203630000@g.us", true)]), INST), { ok: true, savedIds: ["Z3"], skipped: 1 });
   assertEquals(interpretReceiver(200, { ok: true, results: [{ skipped: "monitoring_off" }] }, pl, INST), { ok: true, savedIds: [], skipped: 1 });
   assertEquals(interpretReceiver(200, { ok: true, results: [{ saved: true }] }, pl, INST), { ok: true, savedIds: ["Z1"], skipped: 0 });
 });
@@ -168,4 +175,20 @@ Deno.test("reenvio respeita o tempo da rodada", async () => {
   w.locked = false; let t = 0;
   const r = await drainOnce(deps, 10, 100, () => (t += 60));
   assertEquals([r.claimed, r.delivered], [3, 1]);
+});
+
+Deno.test("falha ao ler a chave liga/desliga não libera confirmação sem guardar", async () => {
+  const { w, deps } = world();
+  deps.enabled = () => Promise.reject(new Error("timeout"));
+  w.locked = true;
+  assertEquals((await ingest(deps, ev("inst_a", msg("Q1")))).mode, "buffered_pending");
+  w.enqueueDown = true;
+  assertEquals((await ingest(deps, ev("inst_a", msg("Q2")))).status, 503);
+  assertEquals(w.rows.length, 1);
+});
+
+Deno.test("a rodada de reenvio também limpa comprovantes antigos", async () => {
+  const { deps } = world(); let n = 0;
+  deps.prune = () => Promise.resolve(++n);
+  await drainOnce(deps); assertEquals(n, 1);
 });

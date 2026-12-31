@@ -68,14 +68,17 @@ export function interpretReceiver(status: number, json: any, payload: any, insta
   if (status < 200 || status >= 300) return { ok: false, error: `http_${status}` };
   if (!json || typeof json !== "object") return { ok: false, error: "resposta_ilegivel" };
   if (json.error) return { ok: false, error: String(json.error).slice(0, 200) };
-  if (json.skipped) return { ok: true, savedIds: [], skipped: 1 };
-  if (!Array.isArray(json.results)) return { ok: false, error: "resposta_sem_resultados" };
   const { instance, messages } = readEvent(payload);
+  const cfg = instances.find((i) => normalizeInstance(i.instance_name) === normalizeInstance(instance ?? ""));
+  // "Ignorado" só vale quando confere com as regras daqui; o receptor pode ignorar por ter lido mal a própria configuração.
+  if (json.skipped) return cfg ? { ok: false, error: `ignorado_indevido: ${String(json.skipped).slice(0, 60)}` } : { ok: true, savedIds: [], skipped: 1 };
+  if (!Array.isArray(json.results)) return { ok: false, error: "resposta_sem_resultados" };
   const list = messages.filter(Boolean);
   if (json.results.length !== list.length) return { ok: false, error: "resultado_incompleto" };
   const failed = json.results.find((r: any) => r?.error || (!r?.saved && !r?.skipped));
   if (failed) return { ok: false, error: String(failed?.error ?? "resultado_desconhecido").slice(0, 200) };
-  const cfg = instances.find((i) => normalizeInstance(i.instance_name) === normalizeInstance(instance ?? ""));
+  const wrong = json.results.find((r: any, i: number) => r?.skipped && r.skipped !== "monitoring_off" && cfg && capturable(cfg, list[i]).ok);
+  if (wrong) return { ok: false, error: `ignorado_indevido: ${String(wrong.skipped).slice(0, 60)}` };
   const savedIds: string[] = [];
   let skipped = 0;
   json.results.forEach((r: any, i: number) => {
@@ -94,6 +97,8 @@ export type Deps = {
   done: (id: number, token: string, savedIds: string[], skipped: number) => Promise<boolean>;
   fail: (id: number, token: string, error: string) => Promise<string>;
   claim: (limit: number) => Promise<{ id: number; payload: any; lease_token: string }[]>;
+  /** Remove comprovantes de entregas confirmadas e antigas (nunca pendentes). */
+  prune?: () => Promise<number>;
 };
 
 async function tryDeliver(d: Deps, payload: any, instances: InstanceCfg[]): Promise<Delivery> {
@@ -116,8 +121,9 @@ export type Ack = {
 
 /** Decide a resposta à Evolution para um aviso. Nunca confirma um aviso do Sentinela que não esteja guardado ou salvo. */
 export async function ingest(d: Deps, body: any, proof = "none"): Promise<Ack> {
-  let on = false;
-  try { on = await d.enabled(); } catch { on = false; }
+  // Falha ao ler a chave liga/desliga não vira "desligado": o aviso segue protegido (fila, entrega comprovada ou 503).
+  let on = true;
+  try { on = await d.enabled(); } catch { on = true; }
   if (!on) return { status: 200, legacy: true, mode: "passthrough", reason: "buffer_off" };
   let instances: InstanceCfg[];
   let p: Plan;
@@ -158,5 +164,6 @@ export async function drainOnce(d: Deps, limit = 10, budgetMs = 40_000, now: () 
     if (r.ok) { (await d.done(row.id, row.lease_token, r.savedIds, r.skipped)) ? out.delivered++ : out.lost_lease++; }
     else { await d.fail(row.id, row.lease_token, r.error); out.failed++; }
   }
+  try { await d.prune?.(); } catch { /* limpeza fica para a próxima rodada */ }
   return out;
 }
