@@ -29263,6 +29263,8 @@ export type Database = {
           message_row_id: string
           ok: boolean
           opened_as: string | null
+          precheck_ok: boolean | null
+          prechecked_at: string | null
           reason: string | null
           recheck_ok: boolean | null
           rechecked_at: string | null
@@ -29281,6 +29283,8 @@ export type Database = {
           message_row_id: string
           ok: boolean
           opened_as?: string | null
+          precheck_ok?: boolean | null
+          prechecked_at?: string | null
           reason?: string | null
           recheck_ok?: boolean | null
           rechecked_at?: string | null
@@ -29298,6 +29302,8 @@ export type Database = {
           message_row_id?: string
           ok?: boolean
           opened_as?: string | null
+          precheck_ok?: boolean | null
+          prechecked_at?: string | null
           reason?: string | null
           recheck_ok?: boolean | null
           rechecked_at?: string | null
@@ -48536,6 +48542,8 @@ export type Database = {
         Args: { p_max_chars: number; p_row: string }
         Returns: Json
       }
+      sentinela_postcheck_next: { Args: { p_max_bytes: number }; Returns: Json }
+      sentinela_precheck_next: { Args: { p_max_bytes: number }; Returns: Json }
       sentinela_restore_current: {
         Args: { p_ids: string[] }
         Returns: {

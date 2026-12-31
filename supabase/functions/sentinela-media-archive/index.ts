@@ -23,7 +23,7 @@ const ROOT_FOLDER = "1lxEReEHA-mWmHlN8jtKIdbjCY3f4nfvV"; // pasta oficial "# Sen
 const EVO_BASE = Deno.env.get("EVOLUTION_API_URL") ?? "http://82.25.75.61:8080";
 const EVO_GLOBAL_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? "";
 const BUDGET_MS = 105_000;
-const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck", "audio", "recover", "audit"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
+const BodyIn = z.object({ only: z.enum(["timeline", "proofs", "media", "docs", "restore", "recheck", "precheck", "postcheck", "audio", "recover", "audit"]).optional(), limit: z.number().int().min(1).max(40).optional() }).strict();
 const PRIVATE_FOLDER_NAME = "# Sentinela — mídias privadas (desde 29-12-2026)";
 const RESTORE_MAX_BYTES = 70_000_000; // maior cópia relida de uma vez
 const RESTORE_ROUND_BYTES = 45_000_000; // por chamada: a função tem limite de processamento
@@ -519,8 +519,10 @@ async function runRecover() {
 }
 
 /** Prova de restauração das mídias antigas: relê do Drive a cópia histórica, extrai os bytes de cada mídia e compara com o registro atual.
- *  Com `recheck`, relê de novo a cópia de mídias já reduzidas e confere com o hash provado. Nada é enviado nem alterado no Drive. */
-async function runRestore(deadline: number, recheck: boolean, maxJobs: number, budget: { bytes: number }) {
+ *  Com `recheck`, relê de novo a cópia de mídias já reduzidas e confere com o hash provado. Com `pre`, faz a mesma releitura ANTES da
+ *  redução, para as mídias candidatas: só `precheck_ok` verdadeiro libera a redução; qualquer falha preserva a mídia.
+ *  Nada é enviado nem alterado no Drive. */
+async function runRestore(deadline: number, recheck: boolean, maxJobs: number, budget: { bytes: number }, pre = false, post = false) {
   const out: Record<string, unknown> = { arquivos: 0, aprovadas: 0, reprovadas: 0 };
   const bump = (k: string) => { out[k] = Number(out[k] ?? 0) + 1; };
   const attempts = async (ids: string[], delta: number) => {
@@ -528,7 +530,10 @@ async function runRestore(deadline: number, recheck: boolean, maxJobs: number, b
     for (const c of cur ?? []) await sb.from("sentinela_backup_proof").update({ media_attempts: Math.max(0, c.media_attempts + delta) }).eq("drive_file_id", c.drive_file_id);
   };
   for (let n = 0; n < maxJobs && Date.now() < deadline && budget.bytes < RESTORE_ROUND_BYTES; n++) {
-    const { data: job, error } = await sb.rpc("sentinela_restore_next", { p_max_bytes: RESTORE_MAX_BYTES, p_recheck: recheck });
+    const { data: job, error } = pre
+      ? await sb.rpc("sentinela_precheck_next", { p_max_bytes: RESTORE_MAX_BYTES })
+      : post ? await sb.rpc("sentinela_postcheck_next", { p_max_bytes: RESTORE_MAX_BYTES })
+      : await sb.rpc("sentinela_restore_next", { p_max_bytes: RESTORE_MAX_BYTES, p_recheck: recheck });
     if (error) throw new Error(`prova: ${error.message}`);
     if (!job) { out.fim = true; break; }
     const files = job.files as Array<Part & { bytes: number | null; row_ids?: string[] | null }>;
@@ -592,7 +597,12 @@ async function runRestore(deadline: number, recheck: boolean, maxJobs: number, b
         bump(v.ok ? "aprovadas" : "reprovadas");
       }
       const now = new Date().toISOString();
-      if (recheck) {
+      if (pre) {
+        for (const r of rows) {
+          const { error: ue } = await sb.from("sentinela_media_restore_proof").update({ prechecked_at: now, precheck_ok: r.v.ok }).eq("message_row_id", r.id);
+          if (ue) throw new Error(`gravação: ${ue.message}`);
+        }
+      } else if (recheck) {
         for (const r of rows) {
           const { error: ue } = await sb.from("sentinela_media_restore_proof").update({ rechecked_at: now, recheck_ok: r.v.ok, ...(r.v.ok ? {} : { reason: `reconferência: ${r.v.reason}` }) }).eq("message_row_id", r.id);
           if (ue) throw new Error(`gravação: ${ue.message}`);
@@ -611,6 +621,14 @@ async function runRestore(deadline: number, recheck: boolean, maxJobs: number, b
       // Limite de uso do Drive ou instabilidade: para por agora, sem gastar tentativa. Outra falha não é prova nem reprovação.
       if (/Quota exceeded|rateLimit|Drive download (429|5\d\d)/i.test(msg)) { if (!recheck) await attempts(fileIds, -1); out.pausado = "limite do Drive"; break; }
       out.falha = msg.slice(0, 200);
+      if (pre) {
+        // Reconferência prévia: cópia que não pôde ser relida não libera nada; as mídias dela ficam preservadas e a fila segue.
+        const { error: ue } = await sb.from("sentinela_media_restore_proof").update({ prechecked_at: new Date().toISOString(), precheck_ok: false }).in("message_row_id", targets.map((t) => t.id));
+        if (ue) break;
+        out.reprovadas = Number(out.reprovadas) + targets.length;
+        out.falhas_de_leitura = Number(out.falhas_de_leitura ?? 0) + 1;
+        continue;
+      }
       break;
     }
   }
@@ -662,6 +680,9 @@ Deno.serve(async (req) => {
     });
     await step("restauracao", !only || only === "restore", () => runRestore(start + 90_000, false, parsed.data.limit ?? 12, budget));
     await step("reconferencia", !only || only === "recheck", () => runRestore(start + 98_000, true, parsed.data.limit ?? 4, budget));
+    // Só a pedido, nunca na rodada automática: relê as cópias das mídias candidatas antes de qualquer redução.
+    await step("reconferencia_previa", only === "precheck", () => runRestore(start + 100_000, true, parsed.data.limit ?? 40, budget, true));
+    await step("reconferencia_novas_reduzidas", only === "postcheck", () => runRestore(start + 100_000, true, parsed.data.limit ?? 40, budget, false, true));
     if (restricted) {
       await step("documentos", !only || only === "docs", () => runDocs(start + BUDGET_MS));
     }

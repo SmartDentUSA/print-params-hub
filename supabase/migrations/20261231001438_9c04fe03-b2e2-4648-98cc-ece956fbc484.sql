@@ -1,0 +1,2 @@
+-- Conferência nova do Sentinela legível pelas rotinas internas e pelas conferências somente leitura (o esquema segue fechado a visitantes e usuários comuns).
+grant execute on function sentinela_archive.audio_duplicate_proven(uuid) to service_role, pg_read_all_data;

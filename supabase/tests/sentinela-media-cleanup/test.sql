@@ -19,9 +19,9 @@ begin
   insert into public.sentinela_backup_proof(drive_file_id, manifest_file_id, scope, kind, expected_sha256, actual_sha256, bytes, row_ids, ok)
   values ('f-' || tag, 'm', 'fixture', 'jsonl', 'x', 'x', 1000, array[i], file_ok);
   if proof <> 'none' then
-    insert into public.sentinela_media_restore_proof(message_row_id, media_type, ok, reason, source_kind, drive_file_ids, file_sha256s, media_sha256, media_bytes, declared_match)
+    insert into public.sentinela_media_restore_proof(message_row_id, media_type, ok, reason, source_kind, drive_file_ids, file_sha256s, media_sha256, media_bytes, declared_match, prechecked_at, precheck_ok)
     values (i, mtype, proof <> 'bad', case when proof = 'bad' then 'mídia da cópia difere do registro atual' end, 'jsonl', array['f-' || tag], array['x'],
-            case when proof = 'stale' then repeat('0', 64) else s end, length(b), true);
+            case when proof = 'stale' then repeat('0', 64) else s end, length(b), true, now(), true);
   end if;
   insert into public.t_fix values (tag, i, s, p, public.t_rowh(i));
   return i;
