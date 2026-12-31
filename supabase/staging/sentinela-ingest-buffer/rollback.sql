@@ -6,3 +6,4 @@ do $$ declare f text; begin
   end loop;
 end $$;
 drop table if exists public.sentinela_ingest_buffer;
+drop table if exists public.sentinela_ingest_event;
