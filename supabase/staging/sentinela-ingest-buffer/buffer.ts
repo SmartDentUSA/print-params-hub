@@ -61,7 +61,7 @@ const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.di
 /** Corpo que não dá para ler como aviso: guardado inteiro (em base64) em quarentena; se parecer conter chave de acesso, só o resumo. */
 export async function unreadable(text: string, why: string, safe = false): Promise<Plan & { candidate: true }> {
   const base = { unreadable: true, bytes: new TextEncoder().encode(text).length, sha256: await sha256(text) };
-  const keep = safe || (!CREDENTIAL_HINT.test(text) && text.length <= 1_000_000);
+  const keep = safe || !CREDENTIAL_HINT.test(text); // tamanho não é motivo para descartar: quem limita é a fila (503)
   const clean = keep ? { ...base, raw_b64: b64(text) } : { ...base, content_kept: false };
   return { candidate: true, clean, items: [{ instance_received: null, message_id: null, remote_jid: null, from_me: false, held_reason: keep ? why : `${why}_com_chave`, item_is_envelope: true, envelope: clean }] };
 }

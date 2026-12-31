@@ -37,6 +37,12 @@ set -e
 echo "$out" | grep -E '\.\.\. |^(ok|FAILED) |^MEDIDA' || true
 [ "$rc" = 0 ] && echo "$out" | grep -qE '^ok \| [0-9]+ passed \| 0 failed' || { echo "$out" | tail -80; echo "FALHOU: teste integrado"; exit 1; }
 n="$($P -Atc "select count(*) from public.sentinela_group_messages")"
+# Remover a fila com conteúdo não resolvido tem de ser recusado, sem apagar nada.
+$P -c "insert into public.sentinela_ingest_buffer (status, reason, content_sha, envelope, proof) values ('quarantine', 'teste_rollback', 'x', '{\"a\":1}', 'service')"
+if $P -f "$here/rollback.sql" >/dev/null 2>&1; then echo "FALHOU: rollback apagou conteúdo não resolvido"; exit 1; fi
+[ "$($P -Atc "select count(*) from public.sentinela_ingest_buffer where reason = 'teste_rollback'")" = 1 ] || { echo "FALHOU: rollback recusado alterou a fila"; exit 1; }
+echo "ok: rollback recusado enquanto há conteúdo não resolvido"
+$P -c "delete from public.sentinela_ingest_buffer where reason = 'teste_rollback'"
 $P -f "$here/rollback.sql"
 [ "$($P -Atc "select to_regclass('public.sentinela_ingest_buffer') is null and to_regclass('public.sentinela_ingest_event') is null and (select count(*) from public.sentinela_group_messages)=$n and (select count(*) from pg_proc where proname like 'sentinela_buffer_%')=0")" = t ] || { echo "FALHOU: rollback"; exit 1; }
 echo "ok: rollback remove a fila e preserva as mensagens"

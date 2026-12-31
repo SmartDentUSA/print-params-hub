@@ -66,9 +66,16 @@ roteador local). Simulado: servidor da Evolution, Dra. LIA e as falhas injetadas
 4. Agendar `?drain=1` (1/min = 1.440 execuções/dia — decisão do Danilo) só durante a janela.
 
 ## Rollback
-`ingest_buffer.enabled=false` devolve o caminho atual na hora. Com `unresolved = 0` e `legacy_unconfirmed = 0`: republicar o encaminhador anterior e aplicar `rollback.sql`.
+`ingest_buffer.enabled=false` devolve o caminho atual na hora. Com `unresolved = 0` e `legacy_unconfirmed = 0`: republicar o encaminhador anterior e aplicar `rollback.sql` (ele mesmo recusa se houver algo em aberto).
 
 ## Limites conhecidos
+- Resposta 503 (fila cheia, fila indisponível, conferência de origem indisponível): nada foi guardado e a mensagem depende do
+  reenvio do provedor. Só a regra da Evolution 2.2.3 foi lida; a do Evolution GO é desconhecida.
+- Corpo que não é JSON e contém texto parecido com chave de acesso (`apikey`, `token`, `authorization`, `bearer`): só tamanho e
+  sha256 ficam guardados, não o conteúdo — não dá para retirar a chave de um texto ilegível. É o único caso de conteúdo não guardado sem prova de inelegibilidade.
+- Antes do 200 ainda há a conferência de origem (igual à de hoje; até 6 s quando precisa consultar o servidor da Evolution, depois fica em memória por 6 h).
+- Aviso sem origem comprovada, evento que o receptor ignora pelo nome e proteção desligada seguem o caminho de hoje, que espera os dois destinos (até 15 s).
+- `rollback.sql` recusa-se a rodar com conteúdo não resolvido ou aviso sem confirmação do caminho de leads.
 - Mensagem antiga já reduzida que o provedor reenviar cai em quarentena como variante (seguro, aumenta pendências).
 - Bloqueio que começa depois do teste de 300 ms deixa a gravação do receptor presa até o limite de 8 s do REST; a linha fica pendente e o banco fecha depois sem reenviar.
 - Linhas em quarentena sem instância confirmada não têm entrega automática nem liberação: são evidência para decisão manual.
