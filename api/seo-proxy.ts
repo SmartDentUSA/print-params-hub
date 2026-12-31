@@ -31,6 +31,9 @@ export default async function handler(req: Request): Promise<Response> {
       'Cache-Control': res.headers.get('Cache-Control') || 'public, max-age=300, s-maxage=300',
       'X-SSR-Source': 'seo-proxy-internal',
     });
+    const robots = res.headers.get('X-Robots-Tag');
+    if (robots) headers.set('X-Robots-Tag', robots);
+    if (res.status >= 400) headers.set('Cache-Control', 'no-store');
     const location = res.headers.get('Location');
     if (location) headers.set('Location', location);
     return new Response(html, {
@@ -39,12 +42,14 @@ export default async function handler(req: Request): Promise<Response> {
     });
   } catch (err) {
     return new Response(
-      `<!doctype html><html><head><title>SSR error</title></head><body>upstream error: ${String(err)}</body></html>`,
+      '<!doctype html><html><head><title>Service unavailable</title></head><body>Service temporarily unavailable.</body></html>',
       {
-        status: 502,
+        status: 503,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'X-SSR-Source': 'seo-proxy-internal-error',
+          'Cache-Control': 'no-store',
+          'Retry-After': '120',
         },
       },
     );
