@@ -37,6 +37,17 @@ export function makeFanout(cfg: FanoutCfg) {
       return r.ok ? "ok" : `http_${r.status}`;
     } catch (e) { return (e as any)?.name === "TimeoutError" ? "timeout" : "rede"; }
   };
+  /** O handler legado responde 200 até quando engole um erro no meio do trabalho: esse 200 não é confirmação. */
+  const postLegacy = async (body: string): Promise<string> => {
+    try {
+      const r = await fetch(cfg.legacyUrl, { method: "POST", body, signal: AbortSignal.timeout(T.legacy),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.serviceKey}`, apikey: cfg.serviceKey } });
+      const text = await r.text();
+      if (!r.ok) return `http_${r.status}`;
+      let handled: unknown; try { handled = JSON.parse(text)?.handled; } catch { return "resposta_ilegivel"; }
+      return handled === "error_suppressed" ? "erro_suprimido" : "ok";
+    } catch (e) { return (e as any)?.name === "TimeoutError" ? "timeout" : "rede"; }
+  };
   const rpc = (fn: string, args: Record<string, unknown>) => cfg.rpc(fn, args, T.rpc);
 
   /** Exatamente o comportamento atual: os dois destinos em paralelo, sempre 200. */
@@ -52,7 +63,7 @@ export function makeFanout(cfg: FanoutCfg) {
     try { began = (await rpc("sentinela_buffer_legacy_begin", { p_event_id: eventId, p_token: token })) === true; }
     catch { return "inicio_nao_registrado"; }        // não saiu: a rotina de reenvio faz o primeiro envio depois
     if (!began) return "sem_reserva";
-    const code = await post(cfg.legacyUrl, payload, T.legacy);
+    const code = await postLegacy(payload);
     try { await rpc("sentinela_buffer_legacy_finish", { p_event_id: eventId, p_token: token, p_code: code }); }
     catch { cfg.log?.("warning", "legacy_sem_registro_do_resultado"); } // fica "sending": vira ambíguo, sem reenvio automático
     if (code !== "ok") cfg.log?.("warning", "legacy_ambiguo", { code });

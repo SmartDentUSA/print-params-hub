@@ -24,7 +24,7 @@ const SERVICE_KEY = await jwt("service_role"); const ANON_KEY = await jwt("anon"
 const INSTANCE_KEY = "CHAVE-SINTETICA-DA-INSTANCIA-A-0001"; const SERVER_OK_KEY = "CHAVE-SINTETICA-ACEITA-PELO-SERVIDOR";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const flags = { recv: "ok" as "ok" | "500" | "lie" | number, legacy: "ok" as "ok" | "500" | number, rpcFail: new Set<string>(), proofDown: false, maxRows: 20000, maxBytes: 1073741824 };
+const flags = { recv: "ok" as "ok" | "500" | "lie" | number, legacy: "ok" as "ok" | "500" | "suppressed" | number, rpcFail: new Set<string>(), proofDown: false, maxRows: 20000, maxBytes: 1073741824 };
 const recvHits = new Map<string, number>(); let recvCalls = 0, legacyCalls = 0, liaCalls = 0, evoChecks = 0;
 let receiverReal: (req: Request) => Promise<Response>; let legacyReal: (req: Request) => Promise<Response>;
 
@@ -49,6 +49,7 @@ const router = realServe({ port: 0, hostname: "127.0.0.1", onListen: () => {} },
   if (p === "/functions/v1/evolution-webhook-handler") {
     legacyCalls++; const text = await req.text();
     if (flags.legacy === "500") return new Response("x", { status: 500 });
+    if (flags.legacy === "suppressed") return Response.json({ ok: true, handled: "error_suppressed" }); // o 200 que o handler real dá ao engolir um erro
     if (typeof flags.legacy === "number") await sleep(flags.legacy);
     return legacyReal(new Request(req.url, { method: "POST", headers: req.headers, body: text }));
   }
@@ -202,13 +203,16 @@ t("leads sem confirmação clara (erro ou tempo esgotado): fica ambíguo com o c
   assertEquals(e.map((x: any) => [x.legacy_state, x.legacy_note, !!x.body]), [["ambiguous", "http_500", true], ["ambiguous", "timeout", true]]);
   for (let i = 0; i < 40 && (await inbox()) < 1; i++) await sleep(100);
   assertEquals(await inbox(), 1);                                                           // Y2 teve efeito apesar de "sem confirmação": por isso não reenvia
+  flags.legacy = "suppressed"; await go(ev("inst_b", msg("Y3", D)));                         // 200 com erro engolido não é confirmação
+  assertEquals((await events()).map((x: any) => x.legacy_note)[2], "erro_suprimido");
+  await admin`delete from public.sentinela_ingest_event where legacy_note = 'erro_suprimido'`; // só no banco descartável, para os números abaixo
   flags.legacy = "ok";
   await go(ev("inst_b", msg("Y1", D))); await go(ev("inst_b", msg("Y2", D)));               // repetição do provedor não aciona de novo
   await due(); assertEquals((await drain()).json.legacy, {});
-  assertEquals([legacyCalls, (await report() as any).legacy_unconfirmed, logs.includes("legacy_ambiguo")], [2, 2, true]);
+  assertEquals([legacyCalls, (await report() as any).legacy_unconfirmed, logs.includes("legacy_ambiguo")], [3, 2, true]);
   assertEquals(await rpc("sentinela_buffer_legacy_release", { p_event_id: Number(e[0].id), p_note: "liberado_pelo_operador" }, 6000), true); // decisão explícita
   assertEquals((await drain()).json.legacy, { ok: 1 });
-  e = await events(); assertEquals([e[0].legacy_state, e[0].body, e[0].legacy_calls, legacyCalls, await inbox()], ["done", null, 2, 3, 2]);
+  e = await events(); assertEquals([e[0].legacy_state, e[0].body, e[0].legacy_calls, legacyCalls, await inbox()], ["done", null, 2, 4, 2]);
   assertEquals((await report() as any).legacy_unconfirmed, 1);
 });
 
