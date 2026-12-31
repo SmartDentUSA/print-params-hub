@@ -350,7 +350,8 @@ Deno.serve(async (req) => {
     // ───── MODO 2: orquestrador — renderiza slide 01 + dispara 02..09 fire-and-forget ─────
     const slide01 = await renderAndPersist(1);
 
-    const auth = ANON_KEY || SERVICE_ROLE;
+    // A própria função exige equipe ou sistema: os demais slides são pedidos com a chave do sistema.
+    const auth = SERVICE_ROLE;
     const dispatched: number[] = [];
     for (let n = 2; n <= 9; n++) {
       try {
@@ -363,6 +364,9 @@ Deno.serve(async (req) => {
             "apikey": auth,
           },
           body: JSON.stringify({ run_id, slide: n }),
+        }).then(async (r) => {
+          if (!r.ok) console.error(`dispatch slide ${n} recusado: ${r.status}`);
+          await r.body?.cancel();
         }).catch((e) => console.warn(`dispatch slide ${n} falhou:`, e));
         dispatched.push(n);
       } catch (e) {

@@ -385,7 +385,7 @@ export default function ProfessionalCoursePortal({ variant }: { variant?: "beyon
 
             {section === "dados" && (
               <section className="space-y-4">
-                <PortalMyData profile={profile} onProfileChange={(p) => setProfile(p)} call={call} />
+                <PortalMyData profile={profile} onProfileChange={(p) => setProfile(p)} call={call} showContract={!beyond} />
               </section>
             )}
 

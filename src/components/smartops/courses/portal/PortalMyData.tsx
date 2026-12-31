@@ -63,11 +63,13 @@ interface Props {
   profile: PortalProfile;
   onProfileChange: (p: PortalProfile) => void;
   call: (action: string, extra?: Record<string, unknown>) => Promise<any>;
+  /** Página da comunidade (sem contrato): esconde e não grava os dados do contrato. */
+  showContract?: boolean;
 }
 
 /** Seção "Meus dados" do Portal Profissional Parceiro: perfil, dados do contrato,
  *  endereço, contatos, redes sociais, qualificações e funções universitárias. */
-export default function PortalMyData({ profile, onProfileChange, call }: Props) {
+export default function PortalMyData({ profile, onProfileChange, call, showContract = true }: Props) {
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -84,6 +86,7 @@ export default function PortalMyData({ profile, onProfileChange, call }: Props) 
   const set = (patch: Partial<PortalProfile>) => onProfileChange({ ...profile, ...patch });
 
   const loadContractData = useCallback(async () => {
+    if (!showContract) return;
     try {
       const d = await call("contract_data");
       const c = d.contract;
@@ -100,7 +103,7 @@ export default function PortalMyData({ profile, onProfileChange, call }: Props) 
     } catch {
       /* sem contrato: bloco aparece com fallback do lead */
     }
-  }, [call]);
+  }, [call, showContract]);
 
   useEffect(() => {
     void loadContractData();
@@ -110,7 +113,7 @@ export default function PortalMyData({ profile, onProfileChange, call }: Props) 
     setSaving(true);
     try {
       await call("save_profile", { professional: profile });
-      if (!contractData.locked && contractData.person_type) {
+      if (showContract && !contractData.locked && contractData.person_type) {
         await call("save_contract_data", {
           contract_data: {
             person_type: contractData.person_type,
@@ -222,7 +225,7 @@ export default function PortalMyData({ profile, onProfileChange, call }: Props) 
       </Card>
 
       {/* 2. Dados do contrato */}
-      <Card>
+      {showContract && <Card>
         <CardHeader>
           <CardTitle className="text-base">Dados do contrato</CardTitle>
         </CardHeader>
@@ -311,7 +314,7 @@ export default function PortalMyData({ profile, onProfileChange, call }: Props) 
             Estes dados são usados na geração do seu contrato de parceria e no pagamento das comissões.
           </p>
         </CardContent>
-      </Card>
+      </Card>}
 
       {/* 3. Endereço profissional */}
       <Card>
