@@ -266,7 +266,7 @@ Uso: substituir leituras diretas de lia_attendances no WorkflowPortfolio.tsx
 ### Golden Rule (NÃO violar)
 Se existe um deal **aberto no pipeline de VENDAS** no PipeRun → **NUNCA** sobrescrever `owner_id` nem `stage_id`.
 
-**Exceção (nov/2026) — reconversão em etapa inicial:** nova conversão confirmada (formulário de produto, indicação, evento, Meta, simulador WhatsApp) com deal VENDAS aberto em Sem contato/C1/C2/C3/SDR-Nutrição → cria novo deal VENDAS (vendedor sorteado; consultor de evento/vendedor fixo de indicação têm prioridade), move o antigo para Estagnados etapa 708585 e fecha como Perdido "Converteu em outra campanha". Etapas avançadas, ganhos e CS intocados. Cada novo cadastro Meta (novo leadgen_id, mesmo que na mesma campanha) conta como conversão nova; só o reenvio técnico do mesmo leadgen_id é ignorado. Formulários do sistema idem: cada envio leva submission_id único (sem ele, formulário+identidade em janela de 10 min). Código: `findReconversionEarlyStageDeals` em `_shared/golden-rule-guard.ts`.
+**Nova conversão (31/12/2026, substitui a exceção de nov/2026):** negócio aberto em Estagnados é fechado e um novo é aberto em Vendas. Negócio aberto em Vendas ou no CS nunca é fechado: o de Vendas mantém vendedor, etapa e histórico e recebe o novo interesse. Cada novo cadastro Meta (novo leadgen_id, mesmo que na mesma campanha) conta como conversão nova; só o reenvio técnico do mesmo leadgen_id é ignorado. Formulários do sistema idem: cada envio leva submission_id único (sem ele, formulário+identidade em janela de 10 min).
 
 ### Governança do Catálogo de Produtos (NÃO violar)
 
