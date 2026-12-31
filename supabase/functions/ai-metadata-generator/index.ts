@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SYSTEM_SUPER_PROMPT } from '../_shared/system-prompt.ts';
@@ -170,7 +171,7 @@ serve(async (req) => {
       await logAIUsage({
         functionName: "ai-metadata-generator",
         actionLabel: `metadata-generation`,
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         promptTokens: totalPromptTokens,
         completionTokens: totalCompletionTokens,
         metadata: { regenerate },
@@ -253,11 +254,11 @@ Regras obrigatórias:
 Conteúdo: ${contentPreview}
 Retorne APENAS o título, sem aspas ou formatação.`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [
         { role: 'system', content: SYSTEM_SUPER_PROMPT },
         { role: 'user', content: `TAREFA: Gerar Título SEO\n\n${prompt}` }
@@ -294,11 +295,11 @@ Título: ${title}
 Conteúdo: ${contentPreview}
 Retorne APENAS o resumo (excerpt), sem aspas ou formatação.`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [
         { role: 'system', content: SYSTEM_SUPER_PROMPT },
         { role: 'user', content: `TAREFA: Gerar Resumo (Excerpt)\n\n${prompt}` }
@@ -335,11 +336,11 @@ Título: ${title}
 Conteúdo: ${contentPreview}
 Retorne APENAS a meta description, sem aspas ou formatação.`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [
         { role: 'system', content: SYSTEM_SUPER_PROMPT },
         { role: 'user', content: `TAREFA: Gerar Meta Description\n\n${prompt}` }
@@ -375,11 +376,11 @@ Regras:
 Título: ${title}
 Conteúdo: ${contentPreview}`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [
         { role: 'system', content: SYSTEM_SUPER_PROMPT },
         { role: 'user', content: `TAREFA: Extrair Keywords SEO\n\n${prompt}` }
@@ -429,11 +430,11 @@ Regras:
 Título: ${title}
 Conteúdo: ${contentPreview}`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [
         { role: 'system', content: SYSTEM_SUPER_PROMPT },
         { role: 'user', content: `TAREFA: Gerar FAQs\n\n${prompt}` }

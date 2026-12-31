@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 /**
  * training-testimonial-transcribe
  *
@@ -272,7 +273,7 @@ async function transcribeBytes(bytes: Uint8Array, filename: string): Promise<str
   const form = new FormData();
   form.append("model", STT_MODEL);
   form.append("file", new Blob([bytes]), filename);
-  const res = await fetch(`${GATEWAY}/audio/transcriptions`, {
+  const res = await migratedGatewayFetch(`${GATEWAY}/audio/transcriptions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}` },
     body: form,

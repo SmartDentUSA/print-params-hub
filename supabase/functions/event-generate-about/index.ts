@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { z } from "npm:zod";
@@ -68,14 +69,14 @@ Regras: NUNCA cite preços, valores comerciais, descontos ou ofertas. Não inven
       `\nProduza um texto pronto para publicação em "Artigos — Ciência & Tecnologia", cobrindo: Sobre o evento + Importância para a Smart Dent + Posicionamento da Smart Dent como líder em fluxo digital odontológico no Brasil e no exterior.`,
     ].filter(Boolean).join("\n");
 
-    const aiRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const aiRes = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           { role: "system", content: sys },
           { role: "user", content: user },

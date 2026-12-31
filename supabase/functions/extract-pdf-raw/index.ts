@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
@@ -106,14 +107,14 @@ LEMBRE-SE:
     }
     console.log(`🔧 Usando max_completion_tokens: ${maxTokens} (otimizado para evitar timeout)`);
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${lovableApiKey}`
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           {
             role: "system",
@@ -151,7 +152,7 @@ LEMBRE-SE:
     await logAIUsage({
       functionName: "extract-pdf-raw",
       actionLabel: "extract-pdf-raw",
-      model: "google/gemini-2.5-flash",
+      model: "google/gemini-3.8-flash",
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
     });

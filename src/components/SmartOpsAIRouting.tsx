@@ -38,9 +38,9 @@ const MODEL_PRESETS: Record<Provider, string[]> = {
     "gemini-3.5-flash", "deepseek-v3.2", "grok-4.3", "nano-banana-pro", "gpt-image-2",
   ],
   lovable: [
-    "google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite-preview",
-    "google/gemini-2.5-flash", "google/gemini-2.5-flash-lite", "google/gemini-2.5-pro",
-    "openai/gpt-5", "openai/gpt-5-mini", "openai/gpt-5-nano",
+    "google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite",
+    "google/gemini-3.8-flash", "google/gemini-3.1-pro-preview",
+    "openai/gpt-6-sol", "openai/gpt-6-luna",
   ],
   deepseek: ["deepseek-chat", "deepseek-reasoner"],
   google: ["gemini-2.5-flash", "gemini-2.5-pro"],

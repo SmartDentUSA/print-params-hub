@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -70,14 +71,14 @@ serve(async (req) => {
               .map((i) => `User: ${i.user_message}\nAssistant: ${i.agent_response || ""}`)
               .join("\n");
 
-            const llmRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+            const llmRes = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${LOVABLE_API_KEY}`,
               },
               body: JSON.stringify({
-                model: "google/gemini-2.5-flash",
+                model: "google/gemini-3.8-flash",
                 messages: [
                   { role: "system", content: "Resuma em 1 frase curta (max 15 palavras) o assunto principal desta conversa. Apenas o tema, sem saudações." },
                   { role: "user", content: conversationText },
@@ -93,7 +94,7 @@ serve(async (req) => {
               await logAIUsage({
                 functionName: "backfill-lia-leads",
                 actionLabel: "summarize-lead-chat",
-                model: "google/gemini-2.5-flash",
+                model: "google/gemini-3.8-flash",
                 promptTokens: usage.prompt_tokens,
                 completionTokens: usage.completion_tokens,
               });

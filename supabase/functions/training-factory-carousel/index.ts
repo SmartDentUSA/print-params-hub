@@ -1,3 +1,4 @@
+import { slideDispatchHeaders } from "./dispatch.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { z } from "npm:zod";
@@ -16,7 +17,6 @@ const BodySchema = z.object({
 });
 
 const SELF_URL = `${SUPABASE_URL}/functions/v1/training-factory-carousel`;
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
 
 const MESES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
 
@@ -351,18 +351,14 @@ Deno.serve(async (req) => {
     const slide01 = await renderAndPersist(1);
 
     // A própria função exige equipe ou sistema: os demais slides são pedidos com a chave do sistema.
-    const auth = SERVICE_ROLE;
+    const dispatchHeaders = slideDispatchHeaders(SERVICE_ROLE);
     const dispatched: number[] = [];
     for (let n = 2; n <= 9; n++) {
       try {
         // fire-and-forget: não dá await na response, só dispara
         fetch(SELF_URL, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${auth}`,
-            "apikey": auth,
-          },
+          headers: dispatchHeaders,
           body: JSON.stringify({ run_id, slide: n }),
         }).then(async (r) => {
           if (!r.ok) console.error(`dispatch slide ${n} recusado: ${r.status}`);

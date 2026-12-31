@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { z } from "npm:zod";
@@ -155,7 +156,7 @@ async function generateImageWithLovable(prompt: string, imageUrls: string[] = []
 
   let resp: Response;
   try {
-    resp = await fetch("https://ai.gateway.lovable.dev/v1/images/generations", {
+    resp = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/images/generations", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${LOVABLE_API_KEY}`,
@@ -163,7 +164,7 @@ async function generateImageWithLovable(prompt: string, imageUrls: string[] = []
       },
       signal: controller.signal,
       body: JSON.stringify({
-        model: "google/gemini-3-pro-image-preview",
+        model: "google/gemini-3-pro-image",
         messages: [{ role: "user", content }],
         modalities: ["image", "text"],
         stream: false,
@@ -376,7 +377,7 @@ Deno.serve(async (req) => {
       url: pub.publicUrl,
       path,
       prompt_used: fullPrompt,
-      model: "google/gemini-3-pro-image-preview (Lovable AI Gateway)",
+      model: "google/gemini-3-pro-image (Lovable AI Gateway)",
     }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (e: any) {
     console.error("[event-generate-image] erro:", e);

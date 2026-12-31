@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "./migrated-gateway.ts";
 /**
  * WhatsApp Messaging — send messages, build notifications, AI greetings.
  * Extracted from smart-ops-lia-assign for reuse.
@@ -204,14 +205,14 @@ Regras:
 - Assine como ${firstName} da Smart Dent`;
 
   try {
-    const res = await fetch(CHAT_API, {
+    const res = await migratedGatewayFetch(CHAT_API, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash-lite",
+        model: "google/gemini-3.1-flash-lite",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.6,
         max_tokens: 200,
@@ -225,7 +226,7 @@ Regras:
     await logAIUsage({
       functionName: "wa-messaging",
       actionLabel: "generate-greeting",
-      model: "google/gemini-2.5-flash-lite",
+      model: "google/gemini-3.1-flash-lite",
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
     });
@@ -300,14 +301,14 @@ REGRAS OBRIGATÓRIAS:
 - Use a data exata em "Primeiro contato" — não escolha datas intermediárias.
 Retorne APENAS JSON: {"historico":"...","oportunidade":"..."}`;
 
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+  const res = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${LOVABLE_API_KEY}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash-lite",
+      model: "google/gemini-3.1-flash-lite",
       messages: [
         { role: "system", content: "Retorne APENAS JSON válido. Sem markdown. Use EXCLUSIVAMENTE os dados fornecidos. NÃO invente nomes, datas ou valores." },
         { role: "user", content: prompt },
@@ -324,7 +325,7 @@ Retorne APENAS JSON: {"historico":"...","oportunidade":"..."}`;
   await logAIUsage({
     functionName: "wa-messaging",
     actionLabel: "generate-briefing-gemini-lite",
-    model: "google/gemini-2.5-flash-lite",
+    model: "google/gemini-3.1-flash-lite",
     promptTokens: usage.prompt_tokens,
     completionTokens: usage.completion_tokens,
   });

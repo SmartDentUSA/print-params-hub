@@ -1,10 +1,11 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { requireStaffOrService } from "../_shared/require-staff.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { getValidAccessToken } from "../_shared/google-oauth.ts";
 
 const PROVIDERS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.8-flash",
   "deepseek/deepseek-chat",
   "poe/claude-sonnet",
 ];
@@ -13,7 +14,7 @@ async function callLovableAI(model: string, prompt: string): Promise<string> {
   const apiKey = Deno.env.get("LOVABLE_API_KEY");
   if (!apiKey) throw new Error("LOVABLE_API_KEY ausente");
 
-  const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+  const resp = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

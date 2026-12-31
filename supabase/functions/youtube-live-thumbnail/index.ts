@@ -1,6 +1,7 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // youtube-live-thumbnail — gera a capa (thumbnail 1280x720) da live no YouTube
 // com gancho de dor/ganho do produto, usando fotos reais do catálogo como referência.
-// Texto: google/gemini-3.6-flash · Imagem: google/gemini-3-pro-image (AI Gateway).
+// Texto: google/gemini-3.8-flash · Imagem: google/gemini-3-pro-image (AI Gateway).
 import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS" };
 import { z } from "npm:zod";
@@ -220,11 +221,11 @@ async function buildCopy(
   };
   if (!LOVABLE_API_KEY) return fallback;
   try {
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const resp = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "google/gemini-3.6-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           {
             role: "system",

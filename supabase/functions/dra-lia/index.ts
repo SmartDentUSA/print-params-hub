@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -390,14 +391,14 @@ REGRAS:
 5. Seja breve e direta — máximo 3 frases.
 6. ${langInstruction[lang] || langInstruction["pt-BR"]}`;
 
-    const aiResp = await fetch(CHAT_API, {
+    const aiResp = await migratedGatewayFetch(CHAT_API, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash-lite",
+        model: "google/gemini-3.1-flash-lite",
         messages: [{ role: "user", content: prompt }],
         max_tokens: 150,
         temperature: 0.9,
@@ -423,7 +424,7 @@ REGRAS:
       logAIUsage({
         functionName: "dra-lia",
         actionLabel: "dynamic-greeting",
-        model: "google/gemini-2.5-flash-lite",
+        model: "google/gemini-3.1-flash-lite",
         promptTokens: usage.prompt_tokens || 0,
         completionTokens: usage.completion_tokens || 0,
       }).catch(() => {});
@@ -1089,14 +1090,14 @@ REGRAS OBRIGATÓRIAS:
 9. NÃO invente dados, especialidades, áreas ou nomes de produtos que não foram fornecidos acima.
 10. Retorne APENAS a mensagem, sem explicações`;
 
-          const greetResp = await fetch(CHAT_API, {
+          const greetResp = await migratedGatewayFetch(CHAT_API, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${LOVABLE_API_KEY}`,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "google/gemini-2.5-flash-lite",
+              model: "google/gemini-3.1-flash-lite",
               messages: [{ role: "user", content: greetPrompt }],
               temperature: 0.6,
               max_tokens: 200,
@@ -1369,14 +1370,14 @@ serve(async (req) => {
         }).join("\n\n");
 
         // 4. Call AI for summary with history merge
-        const aiResp = await fetch(CHAT_API, {
+        const aiResp = await migratedGatewayFetch(CHAT_API, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${LOVABLE_API_KEY}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "google/gemini-2.5-flash-lite",
+            model: "google/gemini-3.1-flash-lite",
             messages: [
               { role: "system", content: `Você DEVE responder EXATAMENTE neste formato, sem exceção:
 ASSUNTOS: [tópicos discutidos separados por vírgula] | PENDÊNCIAS: [dúvidas não resolvidas, próximos passos, ou "Nenhuma"] | INTERESSE: [1=pesquisando, 2=comparando, 3=pronto para comprar]
@@ -1476,14 +1477,14 @@ REGRAS:
                 const assuntosMatch = summary.match(/ASSUNTOS:\s*(.+?)(?:\s*\||$)/i);
                 const assuntos = assuntosMatch?.[1]?.trim() || "";
                 
-                const classifyResp = await fetch(CHAT_API, {
+                const classifyResp = await migratedGatewayFetch(CHAT_API, {
                   method: "POST",
                   headers: {
                     Authorization: `Bearer ${LOVABLE_API_KEY}`,
                     "Content-Type": "application/json",
                   },
                   body: JSON.stringify({
-                    model: "google/gemini-2.5-flash-lite",
+                    model: "google/gemini-3.1-flash-lite",
                     messages: [
                       { role: "system", content: `Classifique esta pendência de um usuário de odontologia digital. Responda APENAS com JSON válido, sem markdown.
 Campos:
@@ -1616,11 +1617,11 @@ Campos:
     if (image_data && image_data.base64 && image_data.mime_type) {
       try {
         // Gatekeeper: lightweight classification via Gemini Flash Lite
-        const classifyResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const classifyResp = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "google/gemini-2.5-flash-lite",
+            model: "google/gemini-3.1-flash-lite",
             messages: [{
               role: "user",
               content: [
@@ -1672,7 +1673,7 @@ Campos:
         await logAIUsage({
           functionName: "dra-lia",
           actionLabel: "image-gatekeeper",
-          model: "google/gemini-2.5-flash-lite",
+          model: "google/gemini-3.1-flash-lite",
           promptTokens: 100,
           completionTokens: 5,
         }).catch(() => {});
@@ -1945,11 +1946,11 @@ Campos:
                 }).join("\n\n");
 
               const previousSummary = returningLeadSummary || "";
-              const aiResp = await fetch(CHAT_API, {
+              const aiResp = await migratedGatewayFetch(CHAT_API, {
                 method: "POST",
                 headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  model: "google/gemini-2.5-flash-lite",
+                  model: "google/gemini-3.1-flash-lite",
                   messages: [
                     { role: "system", content: `Você DEVE responder EXATAMENTE neste formato, sem exceção:
 ASSUNTOS: [tópicos discutidos separados por vírgula] | PENDÊNCIAS: [dúvidas não resolvidas, próximos passos, ou "Nenhuma"] | INTERESSE: [1=pesquisando, 2=comparando, 3=pronto para comprar]
@@ -1990,7 +1991,7 @@ REGRAS:
                   logAIUsage({
                     functionName: "dra-lia",
                     actionLabel: "server_side_summarize",
-                    model: "google/gemini-2.5-flash-lite",
+                    model: "google/gemini-3.1-flash-lite",
                     promptTokens: usage.prompt_tokens || Math.ceil(convoText.length / 4),
                     completionTokens: usage.completion_tokens || Math.ceil(newSummary.length / 4),
                   }).catch(() => {});
@@ -4107,7 +4108,7 @@ Responda à pergunta do usuário usando APENAS as fontes acima.`;
       if (!apiKey) {
         return new Response(JSON.stringify({ error: `${provider} api key missing` }), { status: 500 });
       }
-      const resp = await fetch(apiUrl, {
+      const resp = await migratedGatewayFetch(apiUrl, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -4123,27 +4124,20 @@ Responda à pergunta do usuário usando APENAS as fontes acima.`;
       return resp;
     };
 
-    let usedModel = "google/gemini-2.5-flash";
+    let usedModel = "google/gemini-3.8-flash";
     let aiResponse = await callAI(usedModel);
 
     // Se 500 no modelo primário → retry com flash-lite
     if (!aiResponse.ok && aiResponse.status === 500) {
       console.error(`Primary model failed with 500, retrying with flash-lite...`);
-      usedModel = "google/gemini-2.5-flash-lite";
+      usedModel = "google/gemini-3.1-flash-lite";
       aiResponse = await callAI(usedModel);
     }
 
     // Se ainda falhar → fallback com OpenAI gpt-5-mini (com contexto truncado)
     if (!aiResponse.ok && aiResponse.status !== 429) {
-      console.error(`Gemini models failed, retrying with openai/gpt-5-mini (truncated)...`);
-      usedModel = "openai/gpt-5-mini";
-      aiResponse = await callAI(usedModel, true);
-    }
-
-    // Último fallback: openai/gpt-5-nano com contexto mínimo
-    if (!aiResponse.ok && aiResponse.status !== 429) {
-      console.error(`gpt-5-mini failed, last resort: openai/gpt-5-nano...`);
-      usedModel = "openai/gpt-5-nano";
+      console.error(`Gemini models failed, retrying with openai/gpt-6-luna (truncated)...`);
+      usedModel = "openai/gpt-6-luna";
       aiResponse = await callAI(usedModel, true);
     }
 

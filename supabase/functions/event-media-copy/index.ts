@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 // Gera a copy contextual de cada mídia enviada ao Drive do evento.
 // Contexto usado: Smart Dent + objetivo da pasta (destination) + dados do evento
@@ -17,8 +18,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
-const CHAT_MODEL = "google/gemini-2.5-flash";
-const STT_MODEL = "openai/gpt-4o-transcribe";
+const CHAT_MODEL = "google/gemini-3.8-flash";
+const STT_MODEL = "openai/gpt-transcribe";
 const STT_MAX_BYTES = 24 * 1024 * 1024;
 
 function json(body: unknown, status = 200) {
@@ -50,7 +51,7 @@ async function transcribe(bytes: Uint8Array, filename: string): Promise<string> 
   const form = new FormData();
   form.append("model", STT_MODEL);
   form.append("file", new Blob([bytes]), filename);
-  const res = await fetch(`${GATEWAY}/audio/transcriptions`, {
+  const res = await migratedGatewayFetch(`${GATEWAY}/audio/transcriptions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}` },
     body: form,
@@ -63,7 +64,7 @@ async function transcribe(bytes: Uint8Array, filename: string): Promise<string> 
 async function chatJson(system: string, user: string): Promise<any> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY ausente");
-  const res = await fetch(`${GATEWAY}/chat/completions`, {
+  const res = await migratedGatewayFetch(`${GATEWAY}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({

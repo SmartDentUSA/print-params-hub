@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 // form-hero-brief — monta o briefing do banner Hero a partir da RAG do produto
 // (system_a_catalog + API live do Sistema A) usando Lovable AI Gateway.
@@ -96,11 +97,11 @@ Deno.serve(async (req) => {
       'Responda SOMENTE com JSON: {"headline":"","subheadline":"","badge_text":"","cta_text":"","bullets":["","","",""],"style_notes":""}',
     ].filter(Boolean).join("\n");
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const resp = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "google/gemini-3.7-flash",
+        model: "google/gemini-3.8-flash",
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
       }),

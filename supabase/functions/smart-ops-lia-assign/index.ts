@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
 import { evaluateCommercialIntent } from "../_shared/commercial-intent.ts";
@@ -1565,14 +1566,14 @@ Regras:
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
 
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const res = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash-lite",
+        model: "google/gemini-3.1-flash-lite",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.6,
         max_tokens: 200,
@@ -1587,7 +1588,7 @@ Regras:
     await logAIUsage({
       functionName: "smart-ops-lia-assign",
       actionLabel: "generate-greeting",
-      model: "google/gemini-2.5-flash-lite",
+      model: "google/gemini-3.1-flash-lite",
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
     });

@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
@@ -90,14 +91,14 @@ serve(async (req) => {
           : "produtos Smart Dent (geral)";
 
         // Call AI with tool calling for structured extraction
-        const aiRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const aiRes = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${LOVABLE_API_KEY}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "google/gemini-2.5-flash",
+            model: "google/gemini-3.8-flash",
             messages: [
               {
                 role: "system",
@@ -174,7 +175,7 @@ Produtos mencionados: ${productContext}`,
         await logAIUsage({
           functionName: "extract-commercial-expertise",
           actionLabel: "extract-expertise",
-          model: "google/gemini-2.5-flash",
+          model: "google/gemini-3.8-flash",
           promptTokens: usage.prompt_tokens,
           completionTokens: usage.completion_tokens,
         });

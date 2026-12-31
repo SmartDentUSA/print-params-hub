@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -130,7 +131,7 @@ async function pingHttp(
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), init.timeoutMs ?? 8_000);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    const res = await migratedGatewayFetch(url, { ...init, signal: controller.signal });
     const text = await res.text().catch(() => "");
     return { status: res.status, latency_ms: Date.now() - start, bodyText: text, ok: res.ok };
   } catch (e) {
@@ -284,7 +285,7 @@ async function checkSpecial(
     case "api_lovable_ai_gemini": {
       const apiKey = Deno.env.get("LOVABLE_API_KEY");
       if (!apiKey) return { status: "inactive", error_message: "LOVABLE_API_KEY ausente" };
-      const model = key === "api_lovable_ai_gemini" ? "google/gemini-2.5-flash-lite" : "google/gemini-2.5-flash";
+      const model = key === "api_lovable_ai_gemini" ? "google/gemini-3.1-flash-lite" : "google/gemini-3.8-flash";
       const r = await pingHttp("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: {

@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -44,14 +45,14 @@ Retorne JSON com esta estrutura exata:
 IMPORTANTE: Retorne APENAS o array JSON, sem explicações ou texto adicional.`;
 
   try {
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+    const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${LOVABLE_API_KEY}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: 'google/gemini-3.8-flash',
         messages: [
           { role: 'system', content: 'Você é um tradutor especializado. Retorne APENAS JSON válido sem markdown ou explicações.' },
           { role: 'user', content: prompt }
@@ -69,7 +70,7 @@ IMPORTANTE: Retorne APENAS o array JSON, sem explicações ou texto adicional.`;
     await logAIUsage({
       functionName: "sync-google-reviews",
       actionLabel: `translate-reviews-${targetLanguage}`,
-      model: "google/gemini-2.5-flash",
+      model: "google/gemini-3.8-flash",
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
     });

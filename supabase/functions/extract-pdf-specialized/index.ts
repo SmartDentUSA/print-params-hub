@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAIUsage, extractUsage } from "../_shared/log-ai-usage.ts";
@@ -319,43 +320,43 @@ const PROMPTS: Record<string, PromptConfig> = {
   guia: {
     template: PROMPT_GUIA,
     temperature: 0.1,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: false
   },
   laudo: {
     template: PROMPT_LAUDO,
     temperature: 0.0,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: false
   },
   catalogo: {
     template: PROMPT_CATALOGO,
     temperature: 0.1,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: true
   },
   ifu: {
     template: PROMPT_IFU,
     temperature: 0.1,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: true
   },
   fds: {
     template: PROMPT_FDS,
     temperature: 0.0,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: false
   },
   perfil_tecnico: {
     template: PROMPT_PERFIL_TECNICO,
     temperature: 0.3,
-    model: 'google/gemini-2.5-pro',
+    model: 'google/gemini-3.8-flash',
     needsTarget: false
   },
   certificado: {
     template: PROMPT_CERTIFICADO,
     temperature: 0.0,
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     needsTarget: false
   }
 };
@@ -431,7 +432,7 @@ serve(async (req) => {
 
     console.log('🤖 Chamando Lovable AI Gateway...');
     
-    const aiResponse = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+    const aiResponse = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${LOVABLE_API_KEY}`,

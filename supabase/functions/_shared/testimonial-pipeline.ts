@@ -13,7 +13,7 @@ export const CATEGORY_E_ID = "ff524477-c553-4518-868e-8435e16a5c57";
 export const TESTIMONIAL_DESTINATION_KEY = "videos_depoimentos";
 export const GATEWAY = "https://ai.gateway.lovable.dev/v1";
 export const CHAT_MODEL = "openai/gpt-5.6-sol";
-export const STT_MODEL = "openai/gpt-4o-transcribe";
+export const STT_MODEL = "openai/gpt-transcribe";
 /** Limite do gateway de transcrição (25 MiB). */
 export const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
 

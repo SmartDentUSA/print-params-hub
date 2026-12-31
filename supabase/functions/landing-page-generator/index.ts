@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { requireStaffOrService } from "../_shared/require-staff.ts";
 
@@ -530,7 +531,7 @@ Deno.serve(async (req) => {
       };
       if (!model.startsWith("openai/")) body.temperature = 0.55;
       if (opts.priority) body.service_tier = "priority";
-      return fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      return migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -570,7 +571,7 @@ Deno.serve(async (req) => {
     };
 
     const cascade: Array<{ model: string; priority?: boolean }> = [
-      { model: "google/gemini-3.6-flash" },
+      { model: "google/gemini-3.8-flash" },
       { model: "openai/gpt-5.6-sol", priority: true },
       { model: "google/gemini-3.1-pro-preview" },
     ];

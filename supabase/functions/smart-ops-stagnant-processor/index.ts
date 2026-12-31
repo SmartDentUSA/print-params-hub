@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendCampaignViaSellFlux, mergeTagsCrm, computeStagnationTag } from "../_shared/sellflux-field-map.ts";
 import { moveDealToStage, ETAPA_TO_STAGE } from "../_shared/piperun-field-map.ts";
@@ -207,14 +208,14 @@ Deno.serve(async (req) => {
       let aiMessage: string | null = null;
       if (aiStrategy && LOVABLE_API_KEY) {
         try {
-          const msgRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+          const msgRes = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
             method: "POST",
             headers: {
               Authorization: `Bearer ${LOVABLE_API_KEY}`,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "google/gemini-2.5-flash-lite",
+              model: "google/gemini-3.1-flash-lite",
               messages: [{
                 role: "user",
                 content: `Escreva uma mensagem WhatsApp de reativação para ${lead.nome}.\nEstratégia:\n- Ângulo: ${aiStrategy.angulo}\n- Tom: ${aiStrategy.tom}\n- CTA: ${aiStrategy.cta}\n- Produto: ${lead.produto_interesse || "odontologia digital"}\nRegras: máximo 3 linhas, linguagem natural, NÃO mencionar que é automático.`,
@@ -230,7 +231,7 @@ Deno.serve(async (req) => {
             await logAIUsage({
               functionName: "smart-ops-stagnant-processor",
               actionLabel: "gemini-reactivation-message",
-              model: "google/gemini-2.5-flash-lite",
+              model: "google/gemini-3.1-flash-lite",
               promptTokens: msgUsage.prompt_tokens,
               completionTokens: msgUsage.completion_tokens,
             });

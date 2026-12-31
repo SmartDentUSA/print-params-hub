@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { logAIUsage, extractUsage } from '../_shared/log-ai-usage.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -121,14 +122,14 @@ Regras:
 - Apenas palavras-chave em português
 - Formato: array de strings simples`;
 
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await migratedGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.8-flash',
       messages: [{ role: 'user', content: prompt }],
       tools: [
         {
@@ -165,7 +166,7 @@ Regras:
   await logAIUsage({
     functionName: "backfill-keywords",
     actionLabel: "extract-keywords",
-    model: "google/gemini-2.5-flash",
+    model: "google/gemini-3.8-flash",
     promptTokens: usage.prompt_tokens,
     completionTokens: usage.completion_tokens,
   });

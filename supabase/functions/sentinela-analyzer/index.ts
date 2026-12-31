@@ -1,3 +1,4 @@
+import { migratedGatewayFetch } from "../_shared/migrated-gateway.ts";
 // sentinela-analyzer — processa mensagens não classificadas dos grupos
 // em lotes de 50 usando Lovable AI Gateway (DeepSeek), atualiza
 // classificações em sentinela_group_messages e gera insights consolidados
@@ -16,7 +17,7 @@ const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
 const BATCH_SIZE = 50;
-const MODEL = "google/gemini-2.5-flash";
+const MODEL = "google/gemini-3.8-flash";
 
 interface Classification {
   id: string;
@@ -70,7 +71,7 @@ async function callAI(items: Array<{ id: string; group_name: string | null; text
     `Classifique as ${items.length} mensagens abaixo. Retorne SOMENTE o array JSON, sem comentários.\n\n` +
     items.map((m) => `[id=${m.id}] grupo="${m.group_name ?? ""}" :: ${m.text}`).join("\n---\n");
 
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+  const res = await migratedGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
