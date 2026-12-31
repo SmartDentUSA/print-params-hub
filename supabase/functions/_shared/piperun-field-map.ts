@@ -6,6 +6,7 @@
 
 import { normalizeAreaAtuacao, normalizeEspecialidade } from "./zernio-field-normalizer.ts";
 import { isValidEquipmentLabel, sanitizeEquipmentLabel } from "./equipment-field-guard.ts";
+import { equipmentAnswerFields } from "./equipment-answer.ts";
 import { equipmentType } from "./equipment-classification.ts";
 import { normalizeBrazilianPhone } from "./phone-normalize.ts";
 
@@ -1014,10 +1015,10 @@ export function mapDealToAttendance(
   if (produtoInteresse) fields.produto_interesse = produtoInteresse;
 
   const temScanner = getCustomFieldValue(cf, DEAL_CUSTOM_FIELDS.TEM_SCANNER);
-  if (temScanner) fields.tem_scanner = temScanner;
+  Object.assign(fields, equipmentAnswerFields("tem_scanner", temScanner, currentLead as Record<string, unknown> | null | undefined));
 
   const temImpressora = getCustomFieldValue(cf, DEAL_CUSTOM_FIELDS.TEM_IMPRESSORA);
-  if (temImpressora) fields.tem_impressora = temImpressora;
+  Object.assign(fields, equipmentAnswerFields("tem_impressora", temImpressora, currentLead as Record<string, unknown> | null | undefined));
 
   const paisOrigem = getCustomFieldValue(cf, DEAL_CUSTOM_FIELDS.PAIS_ORIGEM);
   if (paisOrigem) fields.pais_origem = paisOrigem;

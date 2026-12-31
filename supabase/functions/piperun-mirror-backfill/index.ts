@@ -161,8 +161,11 @@ Deno.serve(async (req) => {
       // 2) Lote de negócios da fila
       let processed = 0, failed = 0;
       const limit = rateLimited ? 0 : batchSize(new Date());
+      // Só restam repetições: um negócio por chamada, para um negócio pesado não derrubar os vizinhos.
+      const { count: fresh } = await db.from("piperun_mirror_backfill_queue").select("piperun_deal_id", { count: "exact", head: true }).eq("status", "pending").is("last_error", null);
+      const chunk = fresh === 0 ? 1 : SYNC_CHUNK;
       while (processed + failed < limit && Date.now() - startedAt < TICK_BUDGET_MS) {
-        const { data: claimed, error } = await db.rpc("fn_claim_piperun_mirror_backfill", { p_limit: Math.min(SYNC_CHUNK, limit - processed - failed) });
+        const { data: claimed, error } = await db.rpc("fn_claim_piperun_mirror_backfill", { p_limit: Math.min(chunk, limit - processed - failed) });
         if (error) throw new Error(error.message);
         const items = (claimed ?? []) as Array<{ deal_id: string; reason: string; attempts: number }>;
         if (!items.length) break;
