@@ -1,8 +1,8 @@
--- Desfaz o estágio. Rodar só com a fila vazia de pendentes (sentinela_buffer_report → pending = 0 e dead = 0).
-drop function if exists public.sentinela_buffer_report();
-drop function if exists public.sentinela_buffer_prune(integer,integer);
-drop function if exists public.sentinela_buffer_fail(bigint,uuid,text,integer);
-drop function if exists public.sentinela_buffer_done(bigint,uuid,text[],integer);
-drop function if exists public.sentinela_buffer_claim(integer,integer);
-drop function if exists public.sentinela_buffer_enqueue(text,text,text[],jsonb,text,integer,integer,bigint);
+-- Desfaz o estágio. Rodar só com sentinela_buffer_report → unresolved = 0. Não toca na tabela de mensagens.
+do $$ declare f text; begin
+  for f in select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname like 'sentinela\_buffer\_%' loop
+    execute format('drop function if exists %s cascade', f);
+  end loop;
+end $$;
 drop table if exists public.sentinela_ingest_buffer;
