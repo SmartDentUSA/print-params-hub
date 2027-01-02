@@ -1,137 +1,37 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { SYSTEM_SUPER_PROMPT } from '../_shared/system-prompt.ts';
-import { logAIUsage, extractUsage } from '../_shared/log-ai-usage.ts';
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { createHandler } from "./handler.ts";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-};
+const url = Deno.env.get("SUPABASE_URL")!;
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const service = () => createClient(url, serviceKey, { auth: { persistSession: false } });
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
-  }
-
-  try {
-    const { title, excerpt, htmlContent, faqs, targetLanguage } = await req.json();
-    
-    if (!targetLanguage) {
-      return new Response(
-        JSON.stringify({ error: 'Missing required field: targetLanguage' }), 
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+Deno.serve(createHandler({
+  publicKeys: [Deno.env.get("SUPABASE_ANON_KEY") ?? "", Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? ""],
+  // O servidor de login confere assinatura, validade e existência da sessão.
+  getUserId: async (token) => {
+    const { data, error } = await service().auth.getUser(token);
+    if (error || !data?.user) {
+      const status = (error as { status?: number } | null)?.status ?? 0;
+      if (error && (status >= 500 || status === 0)) throw error;
+      return null;
     }
-
-    const languageNames: Record<string, string> = {
-      'es': 'Spanish (Español)',
-      'en': 'English (United States)'
-    };
-
-    const targetLangName = languageNames[targetLanguage] || targetLanguage;
-
-    // Prepare system prompt
-    const systemPrompt = `You are a professional translator specialized in HTML content translation.
-
-**CRITICAL RULES:**
-1. Preserve ALL HTML structure exactly (tags, attributes, classes, IDs)
-2. Preserve ALL links (href, src attributes) - DO NOT translate URLs
-3. Preserve ALL image URLs - DO NOT change src attributes
-4. Translate ONLY text content inside HTML tags
-5. Maintain formatting (bold, italic, lists, etc.)
-6. Return ONLY the translated HTML, no explanations
-
-**FOR FAQs (if provided):**
-- Translate both "question" and "answer" fields
-- Maintain exact JSON structure: [{"question": "...", "answer": "..."}]
-- Return as valid JSON array`;
-
-    let userPrompt = `Translate the following content from Portuguese to ${targetLangName}:\n\n`;
-    
-    if (title) {
-      userPrompt += `**TITLE:**\n${title}\n\n`;
-    }
-    
-    if (excerpt) {
-      userPrompt += `**EXCERPT (max 160 chars):**\n${excerpt}\n\n`;
-    }
-    
-    if (htmlContent) {
-      userPrompt += `**HTML CONTENT:**\n${htmlContent}\n\n`;
-    }
-    
-    if (faqs && Array.isArray(faqs) && faqs.length > 0) {
-      userPrompt += `**FAQs:**\n${JSON.stringify(faqs, null, 2)}\n\n`;
-    }
-    
-    userPrompt += `\nReturn ONLY a JSON object in this exact format:\n{\n  "title": "translated title here",\n  "excerpt": "translated excerpt (max 160 chars)",\n  "html": "translated HTML content",\n  "faqs": [{"question": "...", "answer": "..."}]\n}`;
-
-    console.log(`Translating to ${targetLanguage}...`);
-
+    return data.user.id;
+  },
+  // Mesma regra de quem pode gravar em knowledge_contents: admin ou autor.
+  isContentEditor: async (userId) => {
+    const { data, error } = await service().from("user_roles")
+      .select("role").eq("user_id", userId).in("role", ["admin", "author"]).limit(1);
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  },
+  complete: async (messages) => {
     const { aiComplete } = await import("../_shared/ai-router.ts");
-    const r = await aiComplete({
+    return await aiComplete({
       task: "content_seo",
       functionName: "translate-content",
-      messages: [
-        { role: 'system', content: `${SYSTEM_SUPER_PROMPT}\n\n---\n\nTAREFA ESPECÍFICA: Tradução Profissional\n${systemPrompt}` },
-        { role: 'user', content: userPrompt }
-      ],
+      messages,
       temperature: 0.3,
       maxTokens: 16000,
     });
-    if (!r.ok) {
-      if (r.error_code === 'rate_limited') {
-        return new Response(JSON.stringify({ error: 'Rate limit em todos os provedores.' }), { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-      }
-      if (r.error_code === 'credits_exhausted') {
-        return new Response(JSON.stringify({ error: 'Créditos esgotados em todos os provedores (Lovable + Poe).' }), { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-      }
-      throw new Error(`AI translation failed: ${r.error}`);
-    }
-    const fullResponse = r.text || '';
-
-    console.log('Translation completed successfully');
-
-    // Try to parse as JSON
-    let parsedResponse: any = {};
-    
-    // Remove markdown code fences if present
-    let cleanResponse = fullResponse.trim();
-    if (cleanResponse.startsWith('```json')) {
-      cleanResponse = cleanResponse.replace(/^```json\s*/, '').replace(/\s*```$/, '');
-    } else if (cleanResponse.startsWith('```')) {
-      cleanResponse = cleanResponse.replace(/^```\s*/, '').replace(/\s*```$/, '');
-    }
-    
-    try {
-      parsedResponse = JSON.parse(cleanResponse);
-    } catch (e) {
-      console.error('Failed to parse AI response as JSON:', e);
-      console.log('Raw response:', fullResponse);
-      
-      // Fallback: extract parts manually
-      parsedResponse = {
-        title: title || '',
-        excerpt: excerpt || '',
-        html: htmlContent || '',
-        faqs: faqs || null
-      };
-    }
-
-    return new Response(
-      JSON.stringify({ 
-        translatedTitle: parsedResponse.title || title || '',
-        translatedExcerpt: parsedResponse.excerpt || excerpt || '',
-        translatedHTML: parsedResponse.html || htmlContent || '',
-        translatedFAQs: parsedResponse.faqs || faqs || null
-      }), 
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
-
-  } catch (error) {
-    console.error('Error in translate-content function:', error);
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : 'Translation failed' }), 
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
-  }
-});
+  },
+}));

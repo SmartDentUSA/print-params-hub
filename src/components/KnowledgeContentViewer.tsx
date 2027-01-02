@@ -103,6 +103,10 @@ export function KnowledgeContentViewer({ content }: KnowledgeContentViewerProps)
 
     let cancelled = false;
     const translate = async () => {
+      // Gerar tradução usa IA paga e é restrito a editores de conteúdo.
+      // Visitantes veem a tradução já salva ou o texto original, sem aviso de erro.
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData?.session || cancelled) return;
       setTranslating(true);
       try {
         const { data, error } = await supabase.functions.invoke('translate-content', {
@@ -116,6 +120,11 @@ export function KnowledgeContentViewer({ content }: KnowledgeContentViewerProps)
         });
 
         if (error || !data) {
+          const status = (error as { context?: { status?: number } } | null)?.context?.status;
+          if (status === 401 || status === 403) {
+            setTranslating(false);
+            return;
+          }
           console.error('Translation error:', error);
           toast.error(language === 'en' 
             ? 'Failed to translate content. Showing original.' 
